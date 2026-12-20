@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  # Pull requests only run the build and tests, never the deploy job.
+  pull_request:
   workflow_dispatch:
     inputs:
       ref:
@@ -13,9 +15,8 @@ on:
         type: string
 
 jobs:
-  # Nothing reaches the server unless both apps build. Tests are skipped for now
-  # because the only test needs a running MySQL; switch to `mvn -B verify` once
-  # real tests exist.
+  # Nothing reaches the server unless both apps build and the backend tests pass.
+  # Tests use an in-memory H2 database (src/test/resources), so no MySQL is needed.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -29,8 +30,8 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Build backend
-        run: mvn -B -DskipTests package
+      - name: Build and test backend
+        run: mvn -B verify
 
       - uses: actions/setup-node@v4
         with:
@@ -46,6 +47,7 @@ jobs:
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
 
     steps:
