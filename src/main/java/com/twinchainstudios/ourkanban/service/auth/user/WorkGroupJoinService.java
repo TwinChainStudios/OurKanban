@@ -26,6 +26,14 @@ public class WorkGroupJoinService {
     private final WorkGroupJoinRequestRepository workGroupJoinRequestRepository;
     private final EmailService emailService;
     private final WorkGroupService workGroupService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.twinchainstudios.ourkanban.api.service.WebAudit audit;
+
+    private void audit(String event, WorkGroup g, WorkGroupJoin j, User actor) {
+        if (audit == null) return;
+        audit.workGroup(event, g.getId(), "INVITATION", j.getId() == null ? null : "inv_" + j.getId(), j.getUser().getUsername(),
+                java.util.Map.of("username", j.getUser().getUsername()), actor.getId(), actor.getUsername());
+    }
 
     public WorkGroupJoinService(WorkGroupRepository workGroupRepository, UserRepository userRepository,
             WorkGroupJoinRequestRepository workGroupJoinRequestRepository, EmailService emailService, WorkGroupService workGroupService) {
@@ -77,8 +85,9 @@ public class WorkGroupJoinService {
         }
 
         joinRequest.setRespondedAt(java.time.LocalDateTime.now());
-
         workGroupJoinRequestRepository.save(joinRequest);
+        audit(accept ? "invitation.accepted" : "invitation.declined", workGroup, joinRequest, invitedUser);
+        if (accept) audit("workgroup.member_joined", workGroup, joinRequest, invitedUser);
     }
 
     @Transactional
@@ -95,6 +104,7 @@ public class WorkGroupJoinService {
         workGroupService.requireLeader(workGroup, actorUser);
         joinRequest.setStatus(JoinRequestStatus.CANCELED);
         workGroupJoinRequestRepository.save(joinRequest);
+        audit("invitation.revoked", workGroup, joinRequest, actorUser);
     }
 @Transactional
 public void sendJoinRequest(Long workGroupId, String invitedUsername, String invitorUsername) {
@@ -124,6 +134,7 @@ public void sendJoinRequest(Long workGroupId, String invitedUsername, String inv
     joinRequest.setCreatedAt(java.time.LocalDateTime.now());
     joinRequest.setRespondedAt(null);
     workGroupJoinRequestRepository.save(joinRequest);
+    audit("invitation.created", workGroup, joinRequest, invitor);
 
     emailService.sendJoinRequestEmail(user.getEmail(), workGroup.getName(), invitor.getUsername());
 }

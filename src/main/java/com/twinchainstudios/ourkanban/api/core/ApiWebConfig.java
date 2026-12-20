@@ -13,9 +13,17 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class ApiWebConfig implements WebMvcConfigurer {
 
+    private final com.twinchainstudios.ourkanban.api.service.LegacyAudit legacyAudit;
+
+    public ApiWebConfig(com.twinchainstudios.ourkanban.api.service.LegacyAudit legacyAudit) {
+        this.legacyAudit = legacyAudit;
+    }
+
     @Override
     public void addInterceptors(@NonNull InterceptorRegistry registry) {
         registry.addInterceptor(new ScopeInterceptor()).addPathPatterns("/v1/**", "/v1");
+        // Web-app REST actions go to the activity log too.
+        registry.addInterceptor(legacyAudit).excludePathPatterns("/v1/**", "/v1");
     }
 
     static class ScopeInterceptor implements HandlerInterceptor {
