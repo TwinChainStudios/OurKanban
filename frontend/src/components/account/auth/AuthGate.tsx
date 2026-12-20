@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@context/AuthContext'
 
-const PUBLIC_PATHS = ['/', '/login', '/privacy', '/terms', '/verify-email']
+const PUBLIC_PATHS = ['/', '/login', '/privacy', '/terms', '/verify-email', '/docs/api']
 
 export function AuthGate() {
   const { isAuthenticated } = useAuth()

@@ -131,6 +131,8 @@ const LandingPage: React.FC = () => {
         <Link to="/privacy" className="hover:text-foreground-secondary">Privacy</Link>
         <span className="mx-3">·</span>
         <Link to="/terms" className="hover:text-foreground-secondary">Terms</Link>
+        <span className="mx-3">·</span>
+        <Link to="/docs/api" className="hover:text-foreground-secondary">API</Link>
       </footer>
     </div>
   )
