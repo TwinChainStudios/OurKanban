@@ -74,7 +74,7 @@ public class BlackboardService {
         element.setHeight(request.height());
         element.setTextContent(request.textContent());
         if (request.attachmentType() == AttachmentType.LINK) {
-            element.setLinkUrl(request.linkUrl().trim());
+            element.setLinkUrl(LinkPreviewService.parseWebUrl(request.linkUrl()).toString());
         }
 
         if (request.row() != null && request.col() != null) {
@@ -163,7 +163,7 @@ public class BlackboardService {
             throw new ConflictException("This element isn't a link element");
         }
 
-        element.setLinkUrl(request.linkUrl().trim());
+        element.setLinkUrl(LinkPreviewService.parseWebUrl(request.linkUrl()).toString());
         return BlackboardElementDto.from(element);
     }
 
