@@ -102,7 +102,7 @@ public ProjectCapsuleResponse renameProject(Long projectId, UpdateProjectRequest
 }
 
     private void requireLeader(WorkGroup workGroup, User user) {
-        if (!workGroup.getLeader().getId().equals(user.getId())) {
+        if (!workGroup.isLeader(user.getId())) {
             throw new ForbiddenOperationException("Only the group leader can do this");
         }
     }
@@ -128,9 +128,7 @@ public ProjectCapsuleResponse renameProject(Long projectId, UpdateProjectRequest
         }
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new NotFoundException("Project not found"));
-        boolean isMember = project.getWorkGroup().getUsers().stream()
-                .anyMatch(u -> u.getId().equals(userId));
-        if (!isMember) {
+        if (!project.getWorkGroup().hasMember(userId)) {
             throw new ForbiddenOperationException("You are not a member of this project's group");
         }
         return project;

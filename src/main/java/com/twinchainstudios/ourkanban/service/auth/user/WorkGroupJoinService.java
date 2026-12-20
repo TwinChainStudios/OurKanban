@@ -104,9 +104,7 @@ public void sendJoinRequest(Long workGroupId, String invitedUsername, String inv
     User invitor = getUserOrThrow(invitorUsername);
     workGroupService.requireLeader(workGroup, invitor);
 
-    boolean alreadyMember = workGroup.getUsers().stream()
-            .anyMatch(u -> u.getId().equals(user.getId()));
-    if (alreadyMember) {
+    if (workGroup.hasMember(user.getId())) {
         throw new ConflictException("User is already a member of this group");
     }
 

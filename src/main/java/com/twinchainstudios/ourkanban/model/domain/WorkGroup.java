@@ -74,4 +74,12 @@ public class WorkGroup {
     public void setProjects(List<Project> projects) {
         this.projects = projects;
     }
+
+    public boolean isLeader(Long userId) {
+        return leader != null && leader.getId().equals(userId);
+    }
+
+    public boolean hasMember(Long userId) {
+        return users.stream().anyMatch(u -> u.getId().equals(userId));
+    }
 }
