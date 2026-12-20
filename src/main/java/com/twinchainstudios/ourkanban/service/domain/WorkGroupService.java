@@ -66,7 +66,7 @@ public class WorkGroupService {
             return;
         }
 
-        if (workGroup.getLeader().getId().equals(user.getId())) {
+        if (workGroup.isLeader(user.getId())) {
             User newLeader = workGroup.getUsers().iterator().next();
             workGroup.setLeader(newLeader);
         }
@@ -78,9 +78,7 @@ public class WorkGroupService {
     @Transactional
     public void addMember(WorkGroup workGroup, User newMember) {
 
-        boolean alreadyMember = workGroup.getUsers().stream()
-                .anyMatch(u -> u.getId().equals(newMember.getId()));
-        if (alreadyMember) {
+        if (workGroup.hasMember(newMember.getId())) {
             throw new ConflictException("User is already a member of this group");
         }
 
@@ -100,7 +98,7 @@ public class WorkGroupService {
 
         requireLeader(workGroup, requester);
 
-        if (workGroup.getLeader().getId().equals(memberUserId)) {
+        if (workGroup.isLeader(memberUserId)) {
             throw new ForbiddenOperationException(
                     "The leader cannot be removed. Transfer leadership or leave the group instead.");
         }
@@ -115,7 +113,7 @@ public class WorkGroupService {
     }
 
     public void requireLeader(WorkGroup workGroup, User user) {
-        if (!workGroup.getLeader().getId().equals(user.getId())) {
+        if (!workGroup.isLeader(user.getId())) {
             throw new ForbiddenOperationException("Only the group leader can do this");
         }
     }
@@ -138,7 +136,7 @@ public class WorkGroupService {
                 wg.getId(),
                 wg.getName(),
                 wg.getLeader().getUsername(),
-                wg.getLeader().getId().equals(currentUser.getId()),
+                wg.isLeader(currentUser.getId()),
                 projects,
                 members);
     }

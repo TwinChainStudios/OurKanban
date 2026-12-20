@@ -502,19 +502,11 @@ function BoardColumnView({
                         {...taskProvided.dragHandleProps}
                         data-task-item="true"
                         onClick={() => !isBeingMovedByOther && onSelectTask(task)}
-                        className={`group relative rounded-2xl border bg-background p-4 transition ${
+                        className={`group relative rounded-2xl border bg-background p-4 transition ${priorityBorder} ${
                           isBeingMovedByOther
                             ? 'opacity-40 cursor-not-allowed border-amber-500/50 ring-2 ring-amber-500/30'
-                            : 'cursor-pointer hover:border-border-hover'
-                        } ${priorityBorder} ${
-                          isAssignedToMe
-                            ? 'ring-2 ring-indigo-500/80 shadow-md shadow-indigo-950/50'
-                            : ''
-                        } ${
-                          isSelected
-                            ? 'border-input ring-2 ring-zinc-500/40 shadow-lg shadow-black/80'
-                            : 'border-border'
-                        } ${taskSnapshot.isDragging ? 'shadow-lg shadow-black/60 ring-1 ring-zinc-700' : ''}`}
+                            : `cursor-pointer hover:border-border-hover ${taskRingClass(isSelected, isAssignedToMe)}`
+                        } ${taskSnapshot.isDragging ? 'shadow-lg shadow-black/60' : ''}`}
                       >
                         {isBeingMovedByOther && task.moverName && (
                           <span
@@ -539,7 +531,7 @@ function BoardColumnView({
                         {task.assignee && (
                           <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-indigo-300 bg-indigo-950/50 px-2 py-0.5 rounded-full w-max border border-indigo-800/40">
                             <UserIcon className="h-3 w-3 text-indigo-400" />
-                            <span className="truncate">{task.assignee.username} {task.assignee.id}</span>
+                            <span className="truncate">{task.assignee.username}</span>
                           </div>
                         )}
 
@@ -644,7 +636,7 @@ function BoardColumnView({
                       </option>
                       {groupMembers.map((member) => (
                         <option key={member.id} value={member.id}>
-                          {member.username} {member.id}{member.id === currentUser.id ? '(You)' : ''}
+                          {member.username}{member.id === currentUser.id ? ' (You)' : ''}
                         </option>
                       ))}
                     </select>
@@ -717,4 +709,15 @@ function BoardColumnView({
       </Droppable>
     </div>
   )
+}
+
+// One ring per state so the classes never fight: Tailwind can't stack two ring-* utilities,
+// which made a selected task that is assigned to you lose its indigo outline.
+function taskRingClass(isSelected: boolean, isAssignedToMe: boolean): string {
+  if (isSelected && isAssignedToMe) {
+    return 'border-input ring-2 ring-indigo-400 ring-offset-2 ring-offset-background shadow-lg shadow-indigo-950/60'
+  }
+  if (isSelected) return 'border-input ring-2 ring-zinc-500/40 shadow-lg shadow-black/80'
+  if (isAssignedToMe) return 'border-border ring-2 ring-indigo-500/80 shadow-md shadow-indigo-950/50'
+  return 'border-border'
 }

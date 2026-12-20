@@ -38,6 +38,7 @@ export const CreateGroupDialog: React.FC<Props> = ({ open, onOpenChange, onCreat
           <DialogTitle className="font-heading text-2xl font-medium tracking-tight">New working group</DialogTitle>
         </DialogHeader>
         <Input
+          onKeyDown={(e) => { if (e.key === 'Enter' && !busy && name.trim()) submit() }}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Group name"
