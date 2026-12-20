@@ -32,26 +32,26 @@ public class SecurityConfig {
         return config.getAuthenticationManager();
     }
 
-   @Bean
-SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-    http 
-    
-        .csrf(csrf -> csrf.disable())
-        .sessionManagement(session -> session
-            .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-        )
-        .exceptionHandling(exceptionHandling -> exceptionHandling
-            .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
-        )
-        .authorizeHttpRequests(auth -> auth
-            .requestMatchers("/", "/error", "/auth/register", "/auth/login", "/auth/login/google",
-                              "/auth/verify-email", "/uploads/**").permitAll()
-            .requestMatchers("/ws/**", "/ws").permitAll()
-            .requestMatchers("/auth/**").permitAll()
-            .anyRequest().authenticated()
-        )
-        .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+            // Stateless JWT in the Authorization header, no cookies: CSRF does not apply.
+            .csrf(csrf -> csrf.disable())
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+            .authorizeHttpRequests(auth -> auth
+                // Only the endpoints that must work before logging in are public.
+                .requestMatchers("/", "/error",
+                        "/auth/register", "/auth/login", "/auth/login/google", "/auth/verify-email").permitAll()
+                // Uploaded files are loaded by img tags, which cannot send the JWT.
+                .requestMatchers("/uploads/**").permitAll()
+                // The SockJS handshake is public; the STOMP CONNECT frame is authenticated
+                // by JwtChannelInterceptor.
+                .requestMatchers("/ws", "/ws/**").permitAll()
+                .anyRequest().authenticated()
+            )
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
-    return http.build();
-}
+        return http.build();
+    }
 }
