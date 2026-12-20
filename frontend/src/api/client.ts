@@ -39,7 +39,7 @@ async function request<TResponse>(
 
   if (!res.ok) {
     const errorBody = await res.json().catch(() => null)
-    throw new Error(errorBody?.error ?? `Request failed with status ${res.status}`)
+    throw new Error(errorBody?.error ?? errorBody?.detail ?? `Request failed with status ${res.status}`)
   }
 
   if (res.status === 204) {
@@ -80,7 +80,7 @@ export async function apiUpload<TResponse>(path: string, file: File): Promise<TR
 
   if (!res.ok) {
     const errorBody = await res.json().catch(() => null)
-    throw new Error(errorBody?.error ?? `Request failed with status ${res.status}`)
+    throw new Error(errorBody?.error ?? errorBody?.detail ?? `Request failed with status ${res.status}`)
   }
 
   return res.json() as Promise<TResponse>

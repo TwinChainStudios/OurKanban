@@ -96,7 +96,8 @@ export const resources: Resource[] = [
       })),
       ep('listMySessions', 'GET', '/me/sessions', 'Active browser sessions', 'profile:read', list()),
       ep('revokeAllSessions', 'POST', '/me/sessions/revoke-all', 'Sign out everywhere (bumps token version)', 'profile:write', { status: 204 }),
-      ep('deleteMe', 'DELETE', '/me', 'Delete your account (asynchronous, 7-day grace period)', 'admin', { status: 202, returns: 'Job' }),
+      ep('deleteMe', 'DELETE', '/me', 'Schedule account deletion (7-day grace period)', 'admin', { status: 202 }),
+      ep('cancelAccountDeletion', 'POST', '/me/cancel-deletion', 'Cancel a scheduled account deletion', 'profile:write', {}),
       ep('getUser', 'GET', '/users/{userId}', 'Public profile of a user you share a group with', 'profile:read', { returns: 'PublicUser' }),
       ep('searchUsers', 'GET', '/users', 'Search users by username or email to invite them', 'workgroups:read', list({
         params: [q('q', 'string', 'Search text, min 2 chars.', true)],
@@ -332,7 +333,9 @@ export const resources: Resource[] = [
         flags: ['bulk', 'dry-run'],
       }),
       ep('bulkDeleteTasks', 'POST', `${P}/tasks/bulk-delete`, 'Delete many tasks', 'tasks:write', { body: [f('ids', 'string[]', '', true)], flags: ['bulk', 'dry-run'] }),
-      ep('listTrash', 'GET', `${P}/trash`, 'Deleted tasks, events and elements (30-day retention)', 'tasks:read', list()),
+      ep('listTrash', 'GET', `${P}/trash`, 'Deleted tasks, events and elements (30-day retention)', 'tasks:read', list({ params: [q('type', 'string', '`TASK`, `EVENT` or `ELEMENT`.')] })),
+      ep('restoreFromTrash', 'POST', `${P}/trash/{trashId}/restore`, 'Restore a deleted task, event or element (gets a new id; `restoredFromId` links the old one)', 'tasks:write', { status: 201 }),
+      ep('purgeTrashItem', 'DELETE', `${P}/trash/{trashId}`, 'Delete a trash item for good', 'tasks:write', { status: 204 }),
     ],
   },
   {
@@ -403,6 +406,7 @@ export const resources: Resource[] = [
       ep('respondToEvent', 'POST', `${P}/events/{eventId}/rsvp`, 'Accept / decline / tentative', 'events:write', { body: [f('response', 'string', '`ACCEPTED`, `DECLINED`, `TENTATIVE`.', true)] }),
       ep('getIcsFeed', 'GET', `${P}/calendar.ics`, 'Subscribable iCalendar feed (token in query for calendar apps)', 'events:read', { params: [q('token', 'string', 'Feed token from `POST /me/calendar-feeds`.')] }),
       ep('createCalendarFeed', 'POST', '/me/calendar-feeds', 'Create a private ICS feed URL (one project or all)', 'events:read', { status: 201, body: [f('projectIds', 'string[]', '')] }),
+      ep('deleteCalendarFeed', 'DELETE', '/me/calendar-feeds/{feedId}', 'Revoke an ICS feed token', 'events:read', { status: 204 }),
     ],
   },
   {

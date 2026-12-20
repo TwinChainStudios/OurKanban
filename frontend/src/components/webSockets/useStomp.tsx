@@ -4,6 +4,8 @@ import stompService from "./StompService";
 export type BoardMessageType = 'Task' | 'Column' | 'Event'
 export type TaskAction = 'CREATE' | 'MOVE' | 'UPDATE' | 'DELETE'
 export type EventAction = 'CREATE' | 'MOVE' | 'UPDATE' | 'DELETE'
+/** The server broadcasts past-tense actions (CREATED, DELETED, ...); older clients sent the imperative form. */
+export type EventBroadcastAction = EventAction | 'CREATED' | 'MOVED' | 'UPDATED' | 'DELETED'
 
 export type TaskMessage = {
   action: TaskAction
@@ -46,7 +48,7 @@ export type EventDto = {
   projectId?: number
   authorId?: number
   authorName?: string
-  action?: EventAction
+  action?: EventBroadcastAction
   moverName?: string
   positionX?: number
   positionY?: number

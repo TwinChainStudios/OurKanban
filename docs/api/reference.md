@@ -1,6 +1,6 @@
 # OurKanban API 1.0.0-draft
 
-> Design preview: the contract is published for feedback; endpoints are being implemented.
+> Available: every endpoint below is served at /api/v1.
 
 Base URL: `/api/v1`. All paths below are relative to it.
 
@@ -16,7 +16,7 @@ It is a resource-oriented JSON-over-HTTPS API with predictable URLs, standard HT
 | Format | JSON (`application/json`), UTF-8, camelCase keys |
 | Auth | API key or OAuth access token in `Authorization: Bearer ...` |
 | Machine-readable spec | `GET /api/v1/openapi.json` (OpenAPI 3.1) and the Markdown / OpenAPI export on this page |
-| Status | Design preview. The `/api/v1` endpoints are not served yet; the web app still uses the internal `/api` endpoints. |
+| Status | Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB. |
 
 ## Quickstart
 
@@ -134,7 +134,7 @@ Errors use RFC 9457 Problem Details (`application/problem+json`) with a stable m
 
 Limits are applied per API key (or per user for session tokens). Every response includes:
 
-- `RateLimit-Limit`: requests allowed in the window (default 600/min for keys, 120/min for unverified accounts).
+- `RateLimit-Limit`: requests allowed in the window (600 per minute per API key or user).
 - `RateLimit-Remaining`: requests left in the window.
 - `RateLimit-Reset`: seconds until the window resets.
 - On `429`, wait `Retry-After` seconds. Bulk and batch endpoints count as one request per 25 operations.
@@ -960,10 +960,17 @@ Returns: `204`
 
 #### `DELETE /me`
 
-**Delete your account (asynchronous, 7-day grace period)**  
+**Schedule account deletion (7-day grace period)**  
 operationId: `deleteMe` · scope: `admin`
 
-Returns: `202` Job
+Returns: `202`
+
+#### `POST /me/cancel-deletion`
+
+**Cancel a scheduled account deletion**  
+operationId: `cancelAccountDeletion` · scope: `profile:write`
+
+Returns: `200`
 
 #### `GET /users/{userId}`
 
@@ -2007,6 +2014,7 @@ operationId: `listTrash` · scope: `tasks:read` · paginated
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
+| `type` | query | string |  | `TASK`, `EVENT` or `ELEMENT`. |
 | `limit` | query | integer |  | Page size, 1-200. Default 50. |
 | `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
 | `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
@@ -2014,6 +2022,30 @@ operationId: `listTrash` · scope: `tasks:read` · paginated
 | `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
 
 Returns: `200`
+
+#### `POST /projects/{projectId}/trash/{trashId}/restore`
+
+**Restore a deleted task, event or element (gets a new id; `restoredFromId` links the old one)**  
+operationId: `restoreFromTrash` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `trashId` | path | string | yes | ID |
+
+Returns: `201`
+
+#### `DELETE /projects/{projectId}/trash/{trashId}`
+
+**Delete a trash item for good**  
+operationId: `purgeTrashItem` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `trashId` | path | string | yes | ID |
+
+Returns: `204`
 
 ### Task details
 
@@ -2461,6 +2493,17 @@ operationId: `createCalendarFeed` · scope: `events:read`
 | `projectIds` | body | string[] |  |  |
 
 Returns: `201`
+
+#### `DELETE /me/calendar-feeds/{feedId}`
+
+**Revoke an ICS feed token**  
+operationId: `deleteCalendarFeed` · scope: `events:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `feedId` | path | string | yes | ID |
+
+Returns: `204`
 
 ### Blackboard
 

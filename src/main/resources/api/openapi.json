@@ -3,7 +3,7 @@
   "info": {
     "title": "OurKanban API",
     "version": "1.0.0-draft",
-    "description": "Design preview: the contract is published for feedback; endpoints are being implemented."
+    "description": "Available: every endpoint below is served at /api/v1."
   },
   "servers": [
     {
@@ -1807,7 +1807,7 @@
       },
       "delete": {
         "operationId": "deleteMe",
-        "summary": "Delete your account (asynchronous, 7-day grace period)",
+        "summary": "Schedule account deletion (7-day grace period)",
         "tags": [
           "Me & users"
         ],
@@ -1821,7 +1821,7 @@
         ],
         "responses": {
           "202": {
-            "description": "Job"
+            "description": "OK"
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -2165,6 +2165,31 @@
         ],
         "responses": {
           "204": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/me/cancel-deletion": {
+      "post": {
+        "operationId": "cancelAccountDeletion",
+        "summary": "Cancel a scheduled account deletion",
+        "tags": [
+          "Me & users"
+        ],
+        "parameters": [],
+        "security": [
+          {
+            "bearer": [
+              "profile:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
             "description": "OK"
           },
           "default": {
@@ -6160,6 +6185,15 @@
             }
           },
           {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "`TASK`, `EVENT` or `ELEMENT`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -6217,6 +6251,90 @@
         ],
         "responses": {
           "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/trash/{trashId}/restore": {
+      "post": {
+        "operationId": "restoreFromTrash",
+        "summary": "Restore a deleted task, event or element (gets a new id; `restoredFromId` links the old one)",
+        "tags": [
+          "Tasks"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "trashId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/trash/{trashId}": {
+      "delete": {
+        "operationId": "purgeTrashItem",
+        "summary": "Delete a trash item for good",
+        "tags": [
+          "Tasks"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "trashId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "responses": {
+          "204": {
             "description": "OK"
           },
           "default": {
@@ -7995,6 +8113,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/me/calendar-feeds/{feedId}": {
+      "delete": {
+        "operationId": "deleteCalendarFeed",
+        "summary": "Revoke an ICS feed token",
+        "tags": [
+          "Calendar & events"
+        ],
+        "parameters": [
+          {
+            "name": "feedId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "events:read"
+            ]
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
           }
         }
       }

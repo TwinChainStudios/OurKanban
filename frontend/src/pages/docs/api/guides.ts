@@ -19,7 +19,7 @@ export const guides: Guide[] = [
             ['Format', 'JSON (`application/json`), UTF-8, camelCase keys'],
             ['Auth', 'API key or OAuth access token in `Authorization: Bearer ...`'],
             ['Machine-readable spec', '`GET /api/v1/openapi.json` (OpenAPI 3.1) and the Markdown / OpenAPI export on this page'],
-            ['Status', 'Design preview. The `/api/v1` endpoints are not served yet; the web app still uses the internal `/api` endpoints.'],
+            ['Status', 'Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB.'],
           ],
         },
       },
@@ -177,7 +177,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
       { p: 'Limits are applied per API key (or per user for session tokens). Every response includes:' },
       {
         list: [
-          '`RateLimit-Limit`: requests allowed in the window (default 600/min for keys, 120/min for unverified accounts).',
+          '`RateLimit-Limit`: requests allowed in the window (600 per minute per API key or user).',
           '`RateLimit-Remaining`: requests left in the window.',
           '`RateLimit-Reset`: seconds until the window resets.',
           'On `429`, wait `Retry-After` seconds. Bulk and batch endpoints count as one request per 25 operations.',

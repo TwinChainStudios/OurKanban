@@ -9,3 +9,5 @@ const out = new URL('../../docs/api/', import.meta.url)
 writeFileSync(new URL('reference.md', out), specToMarkdown(apiSpec) + '\n')
 writeFileSync(new URL('openapi.json', out), JSON.stringify(specToOpenApi(apiSpec), null, 2) + '\n')
 console.log('docs/api/reference.md and docs/api/openapi.json written')
+// The backend serves the same spec at /api/v1/openapi.json and builds its MCP tools from it.
+writeFileSync(new URL('../../src/main/resources/api/openapi.json', import.meta.url), JSON.stringify(specToOpenApi(apiSpec), null, 2) + '\n')

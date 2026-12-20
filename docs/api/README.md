@@ -1,6 +1,14 @@
 # OurKanban public API (v1) — design
 
-Status: **design preview**. This folder holds the contract of the public API; the endpoints are not implemented yet.
+Status: **implemented**. Every endpoint in `openapi.json` is served at `/api/v1` by the backend (`com.twinchainstudios.ourkanban.api`). The spec is generated from `frontend/src/pages/docs/api/` with `npm run docs:api`, which also refreshes `src/main/resources/api/openapi.json` (served at `/api/v1/openapi.json` and used to build the MCP tools).
+
+Implementation notes:
+- Restored tasks, events and elements get a new id; the response carries `restoredFromId`.
+- Account deletion has a 7-day grace period; `POST /me/cancel-deletion` cancels it.
+- Uploads are limited to 20 MB (the nginx and Spring multipart limits).
+- Tasks support one assignee for now (`assigneeIds` accepts at most one id).
+- The OAuth authorization flow is not built yet; only the grant listing/revoking endpoints exist.
+- Actions taken in the web app (REST and WebSocket) are written to the same activity log with `source: WEB`.
 
 | File | What it is |
 | --- | --- |
