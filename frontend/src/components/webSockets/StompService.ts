@@ -1,6 +1,6 @@
 import type { EventDto, EventMessage, TaskDto, TaskMessage } from "@/components/webSockets/useStomp";
 import { TOKEN_STORAGE_KEY } from "@/constants";
-import { Client, type IFrame } from "@stomp/stompjs";
+import { Client } from "@stomp/stompjs";
 import SockJS from "sockjs-client";
 
 export type TaskListener = (message: TaskDto) => void;
@@ -42,7 +42,7 @@ class StompService {
             },
             reconnectDelay: 5000,
 
-            onConnect: (_frame: IFrame) => {
+            onConnect: () => {
                 this.connected = true;
                 this.activeProjectId = subscriptionProjectId;
                 this.notifyConnection();

@@ -41,6 +41,7 @@ export const CreateProjectDialog: React.FC<Props> = ({ group, onClose, onCreated
           <DialogTitle className="font-heading text-2xl font-medium tracking-tight">New project in {group?.name}</DialogTitle>
         </DialogHeader>
         <Input
+          onKeyDown={(e) => { if (e.key === 'Enter' && !busy && name.trim()) submit() }}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Project name"
