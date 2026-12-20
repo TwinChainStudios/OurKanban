@@ -20,6 +20,8 @@ import org.springframework.stereotype.Controller;
 @Controller
 public class WebSocketController {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(WebSocketController.class);
+
     private final TaskService taskService;
     private final EventService eventService;
     private final ObjectMapper objectMapper;
@@ -50,7 +52,6 @@ public class WebSocketController {
         }
 
         if (userPrincipal == null) {
-            System.out.println("WebSocket message received without authenticated principal; principal=" + principal);
             return;
         }
 
@@ -71,6 +72,7 @@ public class WebSocketController {
                         messagingTemplate.convertAndSend("/topic/projects/" + taskDto.projectId + "/tasks", taskDto);
                     }
                 } catch (Exception ex) {
+                    log.warn("Rejected task message from {}: {}", principal.getName(), ex.getMessage());
                     // Envía el error únicamente al usuario que ejecutó la acción
                     messagingTemplate.convertAndSendToUser(
                         principal.getName(),
@@ -92,6 +94,7 @@ public class WebSocketController {
                         messagingTemplate.convertAndSend("/topic/projects/" + eventsDto.projectId + "/events", eventsDto);
                     }
                 } catch (Exception ex) {
+                    log.warn("Rejected event message from {}: {}", principal.getName(), ex.getMessage());
                     // Envía el error únicamente al usuario que ejecutó la acción
                     messagingTemplate.convertAndSendToUser(
                         principal.getName(),

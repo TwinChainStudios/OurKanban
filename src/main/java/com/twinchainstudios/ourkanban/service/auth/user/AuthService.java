@@ -39,6 +39,8 @@ import java.util.UUID;
 @Service
 public class AuthService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AuthService.class);
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
@@ -180,7 +182,7 @@ public class AuthService {
                 newUser.setProfilePicture(localUrl);
                 userRepository.save(newUser);
             } catch (Exception e) {
-                System.err.println("Failed to fetch initial Google profile picture: " + e.getMessage());
+                log.warn("Failed to fetch initial Google profile picture: {}", e.getMessage());
             }
         }
 
@@ -252,7 +254,7 @@ public class AuthService {
         try {
             emailService.sendVerificationEmail(email, token);
         } catch (Exception e) {
-            System.err.println("Failed to send verification email: " + e.getMessage());
+            log.warn("Failed to send verification email: {}", e.getMessage());
         }
     }
 
