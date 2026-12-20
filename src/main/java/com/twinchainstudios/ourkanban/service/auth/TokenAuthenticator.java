@@ -1,8 +1,10 @@
 package com.twinchainstudios.ourkanban.service.auth;
 
-import com.twinchainstudios.ourkanban.service.auth.user.CustomUserDetailsService;
+import com.twinchainstudios.ourkanban.dto.auth.UserPrincipal;
+import com.twinchainstudios.ourkanban.model.auth.User;
+import com.twinchainstudios.ourkanban.repository.auth.UserRepository;
+import io.jsonwebtoken.Claims;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -17,11 +19,11 @@ public class TokenAuthenticator {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
-    private final CustomUserDetailsService userDetailsService;
+    private final UserRepository userRepository;
 
-    public TokenAuthenticator(JwtService jwtService, CustomUserDetailsService userDetailsService) {
+    public TokenAuthenticator(JwtService jwtService, UserRepository userRepository) {
         this.jwtService = jwtService;
-        this.userDetailsService = userDetailsService;
+        this.userRepository = userRepository;
     }
 
     /** Accepts a raw "Authorization" header value ("Bearer <jwt>"). Empty if missing or invalid. */
@@ -34,16 +36,19 @@ public class TokenAuthenticator {
 
     public Optional<UsernamePasswordAuthenticationToken> authenticate(String token) {
         try {
-            // extractUsername verifies the signature and expiry, and throws if either fails.
-            String username = jwtService.extractUsername(token);
-            if (username == null) {
+            Claims claims = jwtService.parseClaims(token); // throws if forged or expired
+            Long userId = Long.valueOf(claims.getSubject());
+            Integer version = claims.get(JwtService.VERSION_CLAIM, Integer.class);
+
+            Optional<User> user = userRepository.findById(userId);
+            if (user.isEmpty() || version == null || version != user.get().getTokenVersion()) {
+                return Optional.empty(); // user gone, or token revoked by a password change
+            }
+            UserPrincipal principal = new UserPrincipal(user.get());
+            if (!principal.isEnabled()) {
                 return Optional.empty();
             }
-            UserDetails user = userDetailsService.loadUserByUsername(username);
-            if (!jwtService.isTokenValid(token, user.getUsername())) {
-                return Optional.empty();
-            }
-            return Optional.of(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+            return Optional.of(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
         } catch (Exception e) {
             return Optional.empty();
         }

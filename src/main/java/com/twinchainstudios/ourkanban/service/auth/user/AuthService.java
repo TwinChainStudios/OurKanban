@@ -111,7 +111,7 @@ public class AuthService {
         String token = createVerificationToken(user);
         trySendVerificationEmail(user.getEmail(), token);
 
-        String jwt = jwtService.generateToken(user.getUsername());
+        String jwt = jwtService.generateToken(user);
         return new AuthResponse(jwt, null);
     }
 
@@ -128,7 +128,7 @@ public class AuthService {
                     "Please verify your email to finish setting up password login for this account.");
         }
 
-        String token = jwtService.generateToken(authentication.getName());
+        String token = jwtService.generateToken(user);
         return new AuthResponse(token, null);
     }
 
@@ -145,7 +145,7 @@ public class AuthService {
         User user = userRepository.findByProviderId(googleId)
                 .orElseGet(() -> linkOrCreateGoogleUser(payload));
 
-        String token = jwtService.generateToken(user.getUsername());
+        String token = jwtService.generateToken(user);
         return new AuthResponse(token, null);
     }
 
@@ -309,9 +309,8 @@ public class AuthService {
         user.setUsername(request.newUsername());
         userRepository.save(user);
 
-        // The JWT subject is the username, so anything signed under the old
-        // name is now stale — issue a fresh token under the new one.
-        String token = jwtService.generateToken(user.getUsername());
+        // The JWT subject is the user id, so existing tokens stay valid after a rename.
+        String token = jwtService.generateToken(user);
         return new AuthResponse(token, null);
     }
 
@@ -332,9 +331,10 @@ public class AuthService {
             user.setLocalPasswordSet(true);
             user.setLocalCredentialsPending(false);
             user.setEmailVerified(true);
+            user.incrementTokenVersion(); // log out every other session
             userRepository.save(user);
 
-            String token = jwtService.generateToken(user.getUsername());
+            String token = jwtService.generateToken(user);
             return new AuthResponse(token, "Password updated");
         }
 
@@ -349,9 +349,10 @@ public class AuthService {
 
         user.setPassword(passwordEncoder.encode(request.newPassword()));
         user.setLocalPasswordSet(true);
+        user.incrementTokenVersion(); // log out every other session
         userRepository.save(user);
 
-        String token = jwtService.generateToken(user.getUsername());
+        String token = jwtService.generateToken(user);
         return new AuthResponse(token, "Password updated");
     }
 
