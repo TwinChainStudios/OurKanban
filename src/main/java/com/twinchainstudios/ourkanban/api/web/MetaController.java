@@ -1,0 +1,86 @@
+package com.twinchainstudios.ourkanban.api.web;
+
+import com.twinchainstudios.ourkanban.api.core.*;
+import com.twinchainstudios.ourkanban.api.service.ActivityService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.bind.annotation.*;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/v1")
+public class MetaController {
+
+    public static final String VERSION = "1.0.0";
+    private final ApiRequestFilter rateLimits;
+
+    public MetaController(ApiRequestFilter rateLimits) {
+        this.rateLimits = rateLimits;
+    }
+
+    @GetMapping({"", "/"})
+    @RequireScope("public")
+    public Map<String, Object> info() {
+        return J.obj("name", "OurKanban API", "version", VERSION,
+                "openapi", "/api/v1/openapi.json", "mcp", "/api/v1/mcp", "docs", "/docs/api",
+                "capabilities", List.of("api-keys", "idempotency", "dry-run", "optimistic-locking", "batch", "webhooks", "sse", "mcp", "jobs"));
+    }
+
+    @GetMapping(value = "/openapi.json", produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequireScope("public")
+    public ResponseEntity<String> openapi() throws IOException {
+        ClassPathResource r = new ClassPathResource("api/openapi.json");
+        if (!r.exists()) throw ApiException.notFound("OpenAPI document");
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                .body(StreamUtils.copyToString(r.getInputStream(), StandardCharsets.UTF_8));
+    }
+
+    @GetMapping("/health")
+    @RequireScope("public")
+    public Map<String, Object> health() {
+        return J.obj("status", "ok", "version", VERSION);
+    }
+
+    @GetMapping("/changelog")
+    @RequireScope("public")
+    public Map<String, Object> changelog() {
+        return J.obj("data", List.of(J.obj("version", "1.0.0", "date", "2026-12-20",
+                "changes", List.of("First public version of the OurKanban API."), "deprecations", List.of())));
+    }
+
+    @GetMapping("/auth/whoami")
+    @RequireScope("any")
+    public Map<String, Object> whoami() {
+        ApiContext c = ApiContext.require();
+        String bucket = c.apiKeyId != null ? "key:" + c.apiKeyId : "user:" + c.userId;
+        return J.obj(
+                "userId", Ids.enc(Ids.USER, c.userId),
+                "username", c.username,
+                "tokenType", c.tokenType.name(),
+                "apiKeyId", Ids.enc(Ids.KEY, c.apiKeyId),
+                "scopes", c.isKey() ? c.scopes.stream().sorted().toList() : List.of("*"),
+                "projectIds", c.keyProjectIds == null ? null : c.keyProjectIds.stream().sorted().map(id -> Ids.enc(Ids.PROJECT, id)).toList(),
+                "workGroupIds", c.keyWorkGroupIds == null ? null : c.keyWorkGroupIds.stream().sorted().map(id -> Ids.enc(Ids.WORKGROUP, id)).toList(),
+                "rateLimit", rateLimits.status(bucket));
+    }
+
+    @GetMapping("/webhooks/event-types")
+    @RequireScope("public")
+    public Map<String, Object> eventTypes() {
+        return ListQuery.all(ActivityService.EVENT_TYPES);
+    }
+
+    /** Unknown /v1 routes answer with problem details instead of the generic error page. */
+    @RequestMapping("/**")
+    @RequireScope("public")
+    public ResponseEntity<Object> unknown(HttpServletRequest request) {
+        throw new ApiException(404, "not_found", "No such endpoint: " + request.getMethod() + " " + ApiPaths.path(request));
+    }
+}

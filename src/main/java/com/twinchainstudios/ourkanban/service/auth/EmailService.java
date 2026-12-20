@@ -49,4 +49,14 @@ public class EmailService {
 
         mailSender.send(message);
     }
+
+    /** Plain notification email (announcements and other API-triggered messages). */
+    @Async
+    public void sendPlain(String to, String subject, String text) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(to);
+        message.setSubject("[OurKanban] " + subject);
+        message.setText(text);
+        mailSender.send(message);
+    }
 }
