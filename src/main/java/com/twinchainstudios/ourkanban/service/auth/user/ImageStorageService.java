@@ -1,5 +1,6 @@
 package com.twinchainstudios.ourkanban.service.auth.user;
 
+import com.twinchainstudios.ourkanban.service.SafeImageIO;
 import com.twinchainstudios.ourkanban.exception.ForbiddenOperationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -32,7 +33,7 @@ public class ImageStorageService {
     public String store(MultipartFile file, Long userId) {
         BufferedImage original;
         try {
-            original = ImageIO.read(file.getInputStream());
+            original = SafeImageIO.read(file.getInputStream());
         } catch (IOException e) {
             throw new ForbiddenOperationException("Could not read uploaded file");
         }
@@ -108,7 +109,7 @@ public class ImageStorageService {
     public String storeFromUrl(String imageUrl, Long userId) {
     BufferedImage original;
     try (InputStream in = new URI(imageUrl).toURL().openStream()) {
-        original = ImageIO.read(in);
+        original = SafeImageIO.read(in);
     } catch (Exception e) {
         throw new ForbiddenOperationException("Could not fetch image from URL");
     }

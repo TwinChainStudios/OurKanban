@@ -1,5 +1,6 @@
 package com.twinchainstudios.ourkanban.service.domain;
 
+import com.twinchainstudios.ourkanban.service.SafeImageIO;
 import com.twinchainstudios.ourkanban.exception.ForbiddenOperationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -21,7 +22,7 @@ import java.util.Iterator;
 @Service
 public class BlackboardImageStorageService {
 
-    private static final int MAX_DIMENSION = 16000;
+    private static final int MAX_DIMENSION = 4096; // longest edge stored; plenty for a board card
 
     @Value("${app.upload-dir-blackboard}")
     private String uploadDir;
@@ -29,7 +30,7 @@ public class BlackboardImageStorageService {
     public String store(MultipartFile file, Long elementId) {
         BufferedImage original;
         try {
-            original = ImageIO.read(file.getInputStream());
+            original = SafeImageIO.read(file.getInputStream());
         } catch (IOException e) {
             throw new ForbiddenOperationException("Could not read uploaded file");
         }
