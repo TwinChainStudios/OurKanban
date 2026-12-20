@@ -39,6 +39,8 @@ import java.util.UUID;
 @Service
 public class AuthService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AuthService.class);
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
@@ -77,21 +79,14 @@ public class AuthService {
                 throw new AlreadyExistsException("Email is already registered");
             }
 
-            // Existing account originated via Google. Owning a Google session doesn't
-            // prove whoever submitted THIS form controls the mailbox, so password
-            // login stays locked until they re-verify via email.
-            existing.setPassword(passwordEncoder.encode(request.password()));
-            existing.setLocalCredentialsPending(true);
-            existing.setLocalPasswordSet(true);
-            userRepository.save(existing);
-
-            String token = createVerificationToken(existing);
-            trySendVerificationEmail(existing.getEmail(), token);
-
-            return new AuthResponse(null,
-                    "This email is already linked to a Google account (username: " +
-                            existing.getUsername() + "). We've sent a verification email — " +
-                            "confirm it to enable password login for that account.");
+            // Existing account originated via Google. The public register form must not
+            // touch it: whoever submits this form hasn't proven they own the mailbox, and a
+            // password set here could later be activated by the real owner clicking a
+            // verification link. The owner can add a password from Account settings after
+            // signing in with Google (see updatePassword).
+            throw new AlreadyExistsException(
+                    "This email already has an account that signs in with Google. "
+                            + "Sign in with Google, then set a password in Account settings.");
         }
 
         if (userRepository.existsByUsername(request.username())) {
@@ -111,7 +106,7 @@ public class AuthService {
         String token = createVerificationToken(user);
         trySendVerificationEmail(user.getEmail(), token);
 
-        String jwt = jwtService.generateToken(user.getUsername());
+        String jwt = jwtService.generateToken(user);
         return new AuthResponse(jwt, null);
     }
 
@@ -128,7 +123,7 @@ public class AuthService {
                     "Please verify your email to finish setting up password login for this account.");
         }
 
-        String token = jwtService.generateToken(authentication.getName());
+        String token = jwtService.generateToken(user);
         return new AuthResponse(token, null);
     }
 
@@ -145,7 +140,7 @@ public class AuthService {
         User user = userRepository.findByProviderId(googleId)
                 .orElseGet(() -> linkOrCreateGoogleUser(payload));
 
-        String token = jwtService.generateToken(user.getUsername());
+        String token = jwtService.generateToken(user);
         return new AuthResponse(token, null);
     }
 
@@ -187,7 +182,7 @@ public class AuthService {
                 newUser.setProfilePicture(localUrl);
                 userRepository.save(newUser);
             } catch (Exception e) {
-                System.err.println("Failed to fetch initial Google profile picture: " + e.getMessage());
+                log.warn("Failed to fetch initial Google profile picture: {}", e.getMessage());
             }
         }
 
@@ -259,7 +254,7 @@ public class AuthService {
         try {
             emailService.sendVerificationEmail(email, token);
         } catch (Exception e) {
-            System.err.println("Failed to send verification email: " + e.getMessage());
+            log.warn("Failed to send verification email: {}", e.getMessage());
         }
     }
 
@@ -309,9 +304,8 @@ public class AuthService {
         user.setUsername(request.newUsername());
         userRepository.save(user);
 
-        // The JWT subject is the username, so anything signed under the old
-        // name is now stale — issue a fresh token under the new one.
-        String token = jwtService.generateToken(user.getUsername());
+        // The JWT subject is the user id, so existing tokens stay valid after a rename.
+        String token = jwtService.generateToken(user);
         return new AuthResponse(token, null);
     }
 
@@ -332,9 +326,10 @@ public class AuthService {
             user.setLocalPasswordSet(true);
             user.setLocalCredentialsPending(false);
             user.setEmailVerified(true);
+            user.incrementTokenVersion(); // log out every other session
             userRepository.save(user);
 
-            String token = jwtService.generateToken(user.getUsername());
+            String token = jwtService.generateToken(user);
             return new AuthResponse(token, "Password updated");
         }
 
@@ -349,9 +344,10 @@ public class AuthService {
 
         user.setPassword(passwordEncoder.encode(request.newPassword()));
         user.setLocalPasswordSet(true);
+        user.incrementTokenVersion(); // log out every other session
         userRepository.save(user);
 
-        String token = jwtService.generateToken(user.getUsername());
+        String token = jwtService.generateToken(user);
         return new AuthResponse(token, "Password updated");
     }
 

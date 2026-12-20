@@ -4,6 +4,7 @@ import com.twinchainstudios.ourkanban.dto.domain.projects.ColumnResponse;
 import com.twinchainstudios.ourkanban.dto.domain.projects.CreateColumnRequest;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Tasks.TaskDto;
 import com.twinchainstudios.ourkanban.exception.ConflictException;
+import com.twinchainstudios.ourkanban.exception.NotFoundException;
 
 import com.twinchainstudios.ourkanban.model.domain.DashboardColumn;
 import com.twinchainstudios.ourkanban.model.domain.Project;
@@ -57,18 +58,15 @@ public class DashboardColumnService {
     }
 
     @Transactional
-    public void deleteColumn(Long projectId, Long columnIndex, String username) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
- 
-        DashboardColumn column = dashboardColumnRepository.findById(columnIndex).orElseThrow();
-        if(column.getProject()== project){
-            
+    public void deleteColumn(Long projectId, Long columnId, String username) {
+        projectService.getProjectAndVerifyMembership(projectId, username);
+        DashboardColumn column = dashboardColumnRepository.findById(columnId)
+                .filter(c -> c.getProject().getId().equals(projectId))
+                .orElseThrow(() -> new NotFoundException("Column not found"));
+        if (!column.getTasks().isEmpty()) {
+            throw new ConflictException("Move or delete the tasks in this column before deleting it");
         }
-
         dashboardColumnRepository.delete(column);
-
-
-        return;
     }
 
     private int calculateNextPosition(Long projectId) {

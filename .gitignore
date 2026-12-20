@@ -22,3 +22,5 @@ application-secrets.properties
 
 *.key
 uploads/
+# Stray build output from git worktrees
+*.worktrees_*/

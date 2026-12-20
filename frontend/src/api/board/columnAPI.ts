@@ -9,6 +9,6 @@ export function addColumn(projectId: number, name: string): Promise<BoardColumn>
   return apiPost<BoardColumn>(`/projects/${projectId}/columns`, { name })
 }
 
-export function deleteColumn(projectId: Number, columnIndex: Number ){
+export function deleteColumn(projectId: number, columnIndex: number){
   return apiDelete<void>(`/projects/${projectId}/columns/${columnIndex}`)
 }
