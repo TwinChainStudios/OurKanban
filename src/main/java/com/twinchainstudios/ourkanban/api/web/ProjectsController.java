@@ -193,9 +193,14 @@ public class ProjectsController {
         Concurrency.check(req, views.ext(p).revision, () -> views.project(p));
         Map<String, Object> impact = J.obj("tasks", p.getTasks().size(), "events", p.getEvents().size(), "columns", p.getColumns().size(), "members", p.getMembers().size());
         log("project.deleted", p, null, impact);
-        p.getWorkGroup().getProjects().remove(p);
-        projects.delete(p);
-        projects.flush();
+        Long id = p.getId();
+        if (!dryRun) {
+            views.flushAndClear();
+            Project fresh = projects.findById(id).orElseThrow();
+            fresh.getWorkGroup().getProjects().remove(fresh);
+            projects.delete(fresh);
+            projects.flush();
+        }
         return DryRun.finish(dryRun, 204, dryRun ? J.obj("wouldDelete", impact) : null);
     }
 

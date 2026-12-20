@@ -65,6 +65,24 @@ public class Views {
         this.access = access;
     }
 
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager em;
+
+    /**
+     * Removes the side-table row of an object that is about to be deleted. A managed ext row
+     * (it shares its id with the object through @MapsId) would otherwise silently cancel the
+     * object's deletion at flush time.
+     */
+    public void dropExt(Class<?> extType, Long id) {
+        Object e = em.find(extType, id);
+        if (e != null) em.remove(e);
+    }
+
+    /** Writes pending changes and empties the persistence context, before deleting a whole tree. */
+    public void flushAndClear() {
+        em.flush();
+        em.clear();
+    }
+
     // ---------- JSON helpers ----------
 
     public Object readJson(String json) {

@@ -35,6 +35,7 @@ public class TaskOps {
     private final LiveSync live;
     private final Notifier notifier;
     private final CustomFields customFields;
+    @org.springframework.beans.factory.annotation.Autowired private EventTaskLinkRepo links;
 
     public TaskOps(TaskRepository tasks, DashboardColumnRepository columns, ProjectMemberRepository members,
                    TaskExtRepo taskExt, LabelRepo labels, TaskLabelRepo taskLabels, ChecklistRepo checklist,
@@ -113,7 +114,10 @@ public class TaskOps {
         t.setEndDate(b.date("endDate"));
         checkDates(t.getStartDate(), t.getEndDate());
         t.setAssignee(assignee(p, b));
+        ColumnWip.check(views, col, 1);
         tasks.save(t);
+        p.getTasks().add(t);
+        col.getTasks().add(t);
 
         ProjectExt pe = views.ext(p);
         TaskExt e = new TaskExt();
@@ -286,7 +290,9 @@ public class TaskOps {
         if (columnChanged) {
             ColumnWip.check(views, target, 1);
             d.put("columnId", from == null ? null : Ids.enc(Ids.COLUMN, from.getId()), Ids.enc(Ids.COLUMN, target.getId()));
+            if (from != null) from.getTasks().remove(t);
             t.setColumn(target);
+            target.getTasks().add(t);
             Set<Long> done = views.doneColumnIds(p);
             if (done.contains(target.getId())) {
                 if (e.completedAt == null) e.completedAt = Instant.now();
@@ -351,6 +357,19 @@ public class TaskOps {
         live.taskDeleted(t);
         activity.event("task.deleted").project(p.getWorkGroup().getId(), p.getId())
                 .subject("TASK", Ids.enc(Ids.TASK, t.getId()), label(t, e)).data(J.obj("trashId", Ids.enc("trash", item.id))).save();
+        p.getTasks().remove(t);
+        if (t.getColumn() != null) t.getColumn().getTasks().remove(t);
+        // Child rows are removed explicitly: managed ones still pointing at the task would fail the flush.
+        Long tid = t.getId();
+        taskLabels.deleteAll(taskLabels.findByTaskId(tid));
+        checklist.deleteAll(checklist.findByTaskIdOrderByPositionAscIdAsc(tid));
+        comments.deleteAll(comments.findByTaskIdOrderByIdAsc(tid));
+        attachments.deleteAll(attachments.findByTaskId(tid));
+        dependencies.deleteAll(dependencies.findByTaskId(tid));
+        dependencies.deleteAll(dependencies.findByBlockedById(tid));
+        watchers.deleteAll(watchers.findByTaskId(tid));
+        links.deleteAll(links.findByTaskId(tid));
+        views.dropExt(TaskExt.class, tid);
         tasks.delete(t);
         tasks.flush();
     }

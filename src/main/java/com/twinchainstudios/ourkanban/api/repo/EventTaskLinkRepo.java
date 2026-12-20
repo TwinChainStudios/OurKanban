@@ -12,5 +12,6 @@ import java.util.Optional;
 
 public interface EventTaskLinkRepo extends JpaRepository<EventTaskLink, Long> {
     List<EventTaskLink> findByEventIdIn(Collection<Long> ids);
+    List<EventTaskLink> findByTaskId(Long taskId);
     @Modifying @Query("delete from EventTaskLink a where a.eventId = :eventId") int deleteByEvent(@Param("eventId") Long eventId);
 }

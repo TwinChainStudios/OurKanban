@@ -203,6 +203,7 @@ public class ColumnsController {
         Map<String, Object> impact = J.obj("column", view(p, c), "tasksMoved", inside.size(), "movedTo", moveTasksTo);
         log("column.deleted", p, c, null, J.obj("tasksMoved", inside.size(), "movedTo", moveTasksTo));
         p.getColumns().remove(c);
+        views.dropExt(ColumnExt.class, c.getId());
         columns.delete(c);
         columns.flush();
         List<DashboardColumn> rest = new ArrayList<>(ordered(p));

@@ -218,6 +218,9 @@ public class EventOps {
         activity.event("event.deleted").project(p.getWorkGroup().getId(), p.getId())
                 .subject("EVENT", Ids.enc(Ids.EVENT, e.getId()), label(e, x)).save();
         p.getEvents().remove(e);
+        attendees.deleteAll(attendees.findByEventId(e.getId()));
+        links.deleteAll(links.findByEventIdIn(List.of(e.getId())));
+        views.dropExt(com.twinchainstudios.ourkanban.api.model.EventExt.class, e.getId());
         events.delete(e);
         events.flush();
     }

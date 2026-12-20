@@ -208,6 +208,7 @@ public class MembersController {
         roles.assign(m, List.of());
         log("member.removed", p, "MEMBER", Ids.enc(Ids.MEMBER, m.getId()), m.getDisplayName(), null);
         p.getMembers().remove(m);
+        views.dropExt(MemberExt.class, m.getId());
         members.delete(m);
         members.flush();
         return J.obj("tasksReassigned", reassigned, "reassignedTo", reassignTo);

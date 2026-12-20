@@ -151,6 +151,7 @@ public class ProjectOps {
             for (DashboardColumn c : columns.findByProjectIdOrderByPosition(p.getId())) {
                 if (c.getTasks().isEmpty()) {
                     p.getColumns().remove(c);
+                    views.dropExt(com.twinchainstudios.ourkanban.api.model.ColumnExt.class, c.getId());
                     columns.delete(c);
                 }
             }
