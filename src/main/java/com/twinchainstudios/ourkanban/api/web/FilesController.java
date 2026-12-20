@@ -1,0 +1,177 @@
+package com.twinchainstudios.ourkanban.api.web;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.twinchainstudios.ourkanban.api.core.*;
+import com.twinchainstudios.ourkanban.api.model.StoredFile;
+import com.twinchainstudios.ourkanban.api.model.TaskAttachment;
+import com.twinchainstudios.ourkanban.api.repo.AttachmentRepo;
+import com.twinchainstudios.ourkanban.api.repo.StoredFileRepo;
+import com.twinchainstudios.ourkanban.api.service.*;
+import com.twinchainstudios.ourkanban.model.domain.Project;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.*;
+
+@RestController
+@RequestMapping("/v1")
+@Transactional
+public class FilesController {
+
+    private final Access access;
+    private final StoredFileRepo files;
+    private final FileStore store;
+    private final AttachmentRepo attachments;
+    private final ActivityService activity;
+
+    public FilesController(Access access, StoredFileRepo files, FileStore store, AttachmentRepo attachments, ActivityService activity) {
+        this.access = access;
+        this.files = files;
+        this.store = store;
+        this.attachments = attachments;
+        this.activity = activity;
+    }
+
+    private Project owner(String projectId) {
+        return projectId == null || projectId.isBlank() ? null : access.writable(projectId, "PROJECT_VIEW");
+    }
+
+    private Map<String, Object> created(StoredFile f, Project p) {
+        if (p != null) {
+            activity.event("file.uploaded").project(p.getWorkGroup().getId(), p.getId())
+                    .subject("FILE", Ids.enc(Ids.FILE, f.id), f.name).data(J.obj("size", f.size, "mimeType", f.mimeType)).save();
+        }
+        return store.view(f);
+    }
+
+    @PostMapping(value = "/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequireScope("files:write")
+    public ResponseEntity<Object> upload(@RequestParam("file") MultipartFile file, @RequestParam(required = false) String projectId) throws IOException {
+        Project p = owner(projectId);
+        if (file.isEmpty()) throw ApiException.invalid("file", "empty", "the file is empty");
+        StoredFile f = store.store(file.getInputStream(), file.getOriginalFilename(), file.getContentType(), access.ctx().userId, p == null ? null : p.getId());
+        return ResponseEntity.status(201).body(created(f, p));
+    }
+
+    @PostMapping(value = "/files", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @RequireScope("files:write")
+    public ResponseEntity<Object> importUrl(@RequestBody(required = false) JsonNode body) {
+        Patch b = new Patch(body);
+        Project p = owner(b.str("projectId"));
+        String url = b.requireStr("url");
+        SafeHttp.Result r;
+        try {
+            r = SafeHttp.request("GET", url, Map.of(), null, FileStore.MAX_BYTES, Duration.ofSeconds(30));
+        } catch (IllegalArgumentException e) {
+            throw ApiException.invalid("url", "unsafe", e.getMessage());
+        } catch (IOException e) {
+            throw new ApiException(422, "fetch_failed", "Could not download the URL: " + e.getMessage());
+        }
+        if (r.status() >= 400) throw new ApiException(422, "fetch_failed", "The URL answered HTTP " + r.status());
+        String name = b.str("name");
+        if (name == null) {
+            String path = URI.create(r.finalUrl()).getPath();
+            name = path == null || path.isBlank() || path.endsWith("/") ? "download" : path.substring(path.lastIndexOf('/') + 1);
+        }
+        String mime = r.contentType() == null ? null : r.contentType().split(";")[0].trim();
+        StoredFile f = store.store(r.body(), name, mime, access.ctx().userId, p == null ? null : p.getId());
+        return ResponseEntity.status(201).body(created(f, p));
+    }
+
+    /** Owner, or a member of the file's project, can see a file. */
+    private StoredFile visible(String fileId) {
+        StoredFile f = files.findById(Ids.dec(Ids.FILE, fileId)).orElseThrow(() -> ApiException.notFound("File"));
+        if (f.projectId != null) {
+            access.projectById(f.projectId, "PROJECT_VIEW");
+        } else if (!f.ownerUserId.equals(access.ctx().userId)) {
+            throw ApiException.notFound("File");
+        }
+        return f;
+    }
+
+    @GetMapping("/files/{fileId}")
+    @RequireScope("files:read")
+    public Map<String, Object> get(@PathVariable String fileId) {
+        StoredFile f = visible(fileId);
+        Map<String, Object> m = store.view(f);
+        m.put("attachedTo", attachments.findByFileId(f.id).stream().map(a -> Ids.enc(Ids.TASK, a.taskId)).toList());
+        return m;
+    }
+
+    @GetMapping("/files/{fileId}/content")
+    @RequireScope("public")
+    public ResponseEntity<Resource> content(@PathVariable String fileId, @RequestParam(required = false) String expires,
+                                            @RequestParam(required = false) String token, HttpServletRequest req) {
+        StoredFile f;
+        if (token != null) {
+            Long id = Ids.dec(Ids.FILE, fileId);
+            if (!store.validSignature(id, expires, token)) throw new ApiException(403, "invalid_signature", "The link is invalid or has expired");
+            f = files.findById(id).orElseThrow(() -> ApiException.notFound("File"));
+        } else {
+            ApiContext c = ApiContext.current();
+            if (c == null) throw new ApiException(401, "unauthenticated", "Pass a signed link or an Authorization header");
+            c.requireScope("files:read");
+            f = visible(fileId);
+        }
+        String etag = "\"" + f.sha256 + "\"";
+        if (etag.equals(req.getHeader("If-None-Match"))) return ResponseEntity.status(304).eTag(etag).build();
+        boolean inline = f.mimeType.startsWith("image/") || f.mimeType.equals("application/pdf") || f.mimeType.startsWith("text/plain");
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(f.mimeType))
+                .contentLength(f.size)
+                .eTag(etag)
+                .header(HttpHeaders.CONTENT_DISPOSITION, (inline ? ContentDisposition.inline() : ContentDisposition.attachment())
+                        .filename(f.name, StandardCharsets.UTF_8).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=3600")
+                .body(new FileSystemResource(store.path(f)));
+    }
+
+    @DeleteMapping("/files/{fileId}")
+    @RequireScope("files:write")
+    public ResponseEntity<Void> delete(@PathVariable String fileId) {
+        StoredFile f = visible(fileId);
+        boolean own = f.ownerUserId.equals(access.ctx().userId);
+        Project p = f.projectId == null ? null : access.projectById(f.projectId, "PROJECT_VIEW");
+        if (!own && p != null && !p.getWorkGroup().isLeader(access.ctx().userId) && !access.has(p, "PROJECT_EDIT")) {
+            throw ApiException.forbidden("Only the uploader or project editors can delete this file");
+        }
+        if (p != null) access.requireNotArchived(p);
+        List<TaskAttachment> links = attachments.findByFileId(f.id);
+        attachments.deleteAll(links);
+        if (p != null) {
+            activity.event("file.deleted").project(p.getWorkGroup().getId(), p.getId())
+                    .subject("FILE", fileId, f.name).data(J.obj("detachedFrom", links.size())).save();
+        }
+        store.delete(f);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/projects/{projectId}/files")
+    @RequireScope("files:read")
+    public Map<String, Object> projectFiles(@PathVariable String projectId, HttpServletRequest req) {
+        Project p = access.project(projectId, "PROJECT_VIEW");
+        ListQuery q = ListQuery.of(req);
+        String mime = q.param("mimeType");
+        List<StoredFile> list = files.findByProjectIdOrderByIdDesc(p.getId()).stream()
+                .filter(f -> mime == null || f.mimeType.startsWith(mime)).toList();
+        Map<String, Comparator<StoredFile>> sorts = Map.of(
+                "createdAt", Comparator.comparing((StoredFile f) -> f.createdAt),
+                "name", Comparator.comparing((StoredFile f) -> f.name.toLowerCase()),
+                "size", Comparator.comparingLong((StoredFile f) -> f.size));
+        return q.page(list, sorts, store::view);
+    }
+}

@@ -25,7 +25,7 @@ import java.util.Map;
 @Service
 public class FileStore {
 
-    public static final long MAX_BYTES = 50L * 1024 * 1024;
+    public static final long MAX_BYTES = 20L * 1024 * 1024;
 
     private final StoredFileRepo repo;
     private final Path root;
@@ -46,7 +46,7 @@ public class FileStore {
             long size = Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
             if (size > MAX_BYTES) {
                 Files.deleteIfExists(target);
-                throw new ApiException(413, "payload_too_large", "Files can be at most 50 MB");
+                throw new ApiException(413, "payload_too_large", "Files can be at most 20 MB");
             }
             StoredFile f = new StoredFile();
             f.ownerUserId = ownerUserId;
