@@ -46,7 +46,7 @@ public class BlackboardImageStorageService {
         deleteExisting(elementId);
 
         String extension = hasAlpha ? "png" : "jpg";
-        String filename = elementId + "-" + System.currentTimeMillis() + "." + extension;
+        String filename = elementId + "-" + unguessableSuffix() + "." + extension;
         Path targetPath = Path.of(uploadDir, filename);
 
         try {
@@ -119,5 +119,14 @@ public class BlackboardImageStorageService {
         } finally {
             writer.dispose();
         }
+    }
+
+    /**
+     * Blackboard files are served publicly from /uploads/blackboard (img tags and
+     * window.open cannot send the JWT), so the file name itself must be unguessable.
+     * 128 random bits make the URL a capability: only people who were shown it can open it.
+     */
+    private static String unguessableSuffix() {
+        return java.util.UUID.randomUUID().toString().replace("-", "");
     }
 }

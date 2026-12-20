@@ -39,7 +39,7 @@ public class PdfStorageService {
 
         deleteExisting(elementId);
 
-        String pdfFilename = elementId + "-" + System.currentTimeMillis() + ".pdf";
+        String pdfFilename = elementId + "-" + unguessableSuffix() + ".pdf";
         Path pdfPath = Path.of(uploadDir, pdfFilename);
 
         try {
@@ -79,7 +79,7 @@ public class PdfStorageService {
             PDFRenderer renderer = new PDFRenderer(document);
             BufferedImage page = renderer.renderImageWithDPI(0, THUMBNAIL_DPI, ImageType.RGB);
 
-            String thumbFilename = elementId + "-" + System.currentTimeMillis() + "-thumb.jpg";
+            String thumbFilename = elementId + "-" + unguessableSuffix() + "-thumb.jpg";
             Path thumbPath = Path.of(uploadDir, thumbFilename);
             writeJpeg(page, thumbPath.toFile(), 0.8f);
 
@@ -114,5 +114,14 @@ public class PdfStorageService {
                 f.delete();
             }
         }
+    }
+
+    /**
+     * Blackboard files are served publicly from /uploads/blackboard (img tags and
+     * window.open cannot send the JWT), so the file name itself must be unguessable.
+     * 128 random bits make the URL a capability: only people who were shown it can open it.
+     */
+    private static String unguessableSuffix() {
+        return java.util.UUID.randomUUID().toString().replace("-", "");
     }
 }
