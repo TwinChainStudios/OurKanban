@@ -29,6 +29,13 @@ export function LinkPreviewCard({ projectId, url }: Props) {
   }, [projectId, url])
 
   function open() {
+    // Never open javascript:, data: or other non-web schemes, even for old saved links.
+    try {
+      const protocol = new URL(url).protocol
+      if (protocol !== 'http:' && protocol !== 'https:') return
+    } catch {
+      return
+    }
     window.open(url, '_blank', 'noopener,noreferrer')
   }
 

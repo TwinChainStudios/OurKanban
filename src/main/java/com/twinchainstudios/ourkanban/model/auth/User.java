@@ -68,6 +68,21 @@ public class User {
 
     private boolean deleted = false;
 
+    /**
+     * Embedded in every JWT. Bumping it (on password change) invalidates all tokens
+     * issued before, i.e. logs the user out everywhere.
+     */
+    @Column(name = "token_version", nullable = false, columnDefinition = "INT NOT NULL DEFAULT 0")
+    private int tokenVersion = 0;
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void incrementTokenVersion() {
+        this.tokenVersion++;
+    }
+
     @ManyToMany(mappedBy = "users")
     private Set<WorkGroup> workGroups = new HashSet<>();
 

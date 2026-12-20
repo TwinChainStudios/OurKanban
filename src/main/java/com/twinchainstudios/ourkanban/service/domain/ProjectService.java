@@ -112,19 +112,28 @@ public ProjectCapsuleResponse renameProject(Long projectId, UpdateProjectRequest
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
     }
 
+    /**
+     * Single source of truth for "can this user touch this project?": the user must be a
+     * current member of the project's work group. Every REST and WebSocket service should
+     * go through one of these two overloads.
+     */
     public Project getProjectAndVerifyMembership(Long projectId, String username) {
-    User user = getUserOrThrow(username);
-    Project project = projectRepository.findById(projectId)
-            .orElseThrow(() -> new NotFoundException("Project not found"));
-
-    boolean isMember = project.getWorkGroup().getUsers().stream()
-            .anyMatch(u -> u.getId().equals(user.getId()));
-
-    if (!isMember) {
-        throw new ForbiddenOperationException("You are not a member of this project's group");
+        return getProjectAndVerifyMembership(projectId, getUserOrThrow(username).getId());
     }
 
-    return project;
+    @Transactional(readOnly = true)
+    public Project getProjectAndVerifyMembership(Long projectId, Long userId) {
+        if (projectId == null) {
+            throw new NotFoundException("Project not found");
+        }
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new NotFoundException("Project not found"));
+        boolean isMember = project.getWorkGroup().getUsers().stream()
+                .anyMatch(u -> u.getId().equals(userId));
+        if (!isMember) {
+            throw new ForbiddenOperationException("You are not a member of this project's group");
+        }
+        return project;
     }
 
     @Transactional(readOnly = true)

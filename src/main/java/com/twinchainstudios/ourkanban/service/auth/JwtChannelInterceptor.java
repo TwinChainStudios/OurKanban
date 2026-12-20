@@ -1,96 +1,93 @@
 package com.twinchainstudios.ourkanban.service.auth;
 
+import com.twinchainstudios.ourkanban.dto.auth.UserPrincipal;
+import com.twinchainstudios.ourkanban.service.domain.ProjectService;
+import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
-import org.springframework.stereotype.Component;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.messaging.Message;
-import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Component;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+/**
+ * Authenticates and authorizes every inbound STOMP frame.
+ *
+ * CONNECT   must carry a valid "Authorization: Bearer <jwt>" native header.
+ * SUBSCRIBE is only allowed to the caller's own /user queues or to
+ *           /topic/projects/{id}/(tasks|events) for projects the caller belongs to.
+ * SEND      is only allowed to /app destinations by an authenticated session.
+ */
 @Component
 public class JwtChannelInterceptor implements ChannelInterceptor {
 
-    private final JwtService jwtService;
-    private final UserDetailsService userDetailsService;
+    private static final Pattern PROJECT_TOPIC = Pattern.compile("^/topic/projects/(\\d+)/(tasks|events)$");
 
-    public JwtChannelInterceptor(
-            JwtService jwtService,
-            UserDetailsService userDetailsService) {
+    private final TokenAuthenticator tokenAuthenticator;
+    private final ProjectService projectService;
 
-        this.jwtService = jwtService;
-        this.userDetailsService = userDetailsService;
+    public JwtChannelInterceptor(TokenAuthenticator tokenAuthenticator, ProjectService projectService) {
+        this.tokenAuthenticator = tokenAuthenticator;
+        this.projectService = projectService;
     }
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
-
-        StompHeaderAccessor accessor =
-                MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
-
-        if (accessor == null) {
+        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        if (accessor == null || accessor.getCommand() == null) {
             return message;
         }
 
-        System.out.println("Comando: " + accessor.getCommand());
-        System.out.println("User antes = " + accessor.getUser());
-
-        System.out.println(accessor.getCommand());
-
-        if (StompCommand.CONNECT.equals(accessor.getCommand())) {
-            String authHeader =
-                    accessor.getFirstNativeHeader("Authorization");
-
-            if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                String token = authHeader.substring(7);
-                String username = jwtService.extractUsername(token);
-                UserDetails user =
-                        userDetailsService.loadUserByUsername(username);
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(
-                                user,
-                                null,
-                                user.getAuthorities());
-                                
-                System.out.println(authentication.getClass().getName());           // después de crear authentication
-                System.out.println(authentication.getPrincipal().getClass().getName());
-                accessor.setLeaveMutable(true);
-                accessor.setUser(authentication);
-                
-                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(authentication);
-                System.out.println("Username: " + username);
-                System.out.println("UserDetails: " + user);
-                System.out.println("Authentication: " + authentication);
-
-                System.out.println("User después = " + accessor.getUser());
-                
-                System.out.println("Session Atributes = " + accessor.getSessionAttributes());
-                System.out.println("Session Id = " + accessor.getSessionId());
-
-            }else {
-            // For non-CONNECT frames ensure the SecurityContextHolder contains the user from the message headers
-                if (accessor.getUser() instanceof org.springframework.security.core.Authentication) {
-                    org.springframework.security.core.context.SecurityContextHolder.getContext()
-                            .setAuthentication((org.springframework.security.core.Authentication) accessor.getUser());
+        switch (accessor.getCommand()) {
+            case CONNECT -> {
+                Authentication auth = tokenAuthenticator
+                        .authenticateHeader(accessor.getFirstNativeHeader("Authorization"))
+                        .orElseThrow(() -> new AccessDeniedException("Missing or invalid token"));
+                accessor.setUser(auth);
+            }
+            case SUBSCRIBE -> authorizeSubscribe(accessor);
+            case SEND -> {
+                requireUser(accessor);
+                String destination = accessor.getDestination();
+                if (destination == null || !destination.startsWith("/app/")) {
+                    throw new AccessDeniedException("Destination not allowed");
                 }
             }
-
-            System.out.println("Authorization = " + authHeader);
+            default -> { }
         }
-        if (StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
-            System.out.println("Session Atributes = " + accessor.getSessionAttributes());
-            System.out.println("Session Id = " + accessor.getSessionId());
-        }
+        return message;
+    }
 
-        return MessageBuilder.createMessage(
-            message.getPayload(),
-            accessor.getMessageHeaders()
-        );
-        
+    private void authorizeSubscribe(StompHeaderAccessor accessor) {
+        UserPrincipal user = requireUser(accessor);
+        String destination = accessor.getDestination();
+        if (destination == null) {
+            throw new AccessDeniedException("Destination required");
+        }
+        if (destination.startsWith("/user/")) {
+            return; // Spring resolves /user/... to the caller's own session queues.
+        }
+        Matcher m = PROJECT_TOPIC.matcher(destination);
+        if (!m.matches()) {
+            throw new AccessDeniedException("Destination not allowed");
+        }
+        try {
+            projectService.getProjectAndVerifyMembership(Long.valueOf(m.group(1)), user.getId());
+        } catch (RuntimeException e) {
+            throw new AccessDeniedException("Not a member of this project");
+        }
+    }
+
+    private UserPrincipal requireUser(StompHeaderAccessor accessor) {
+        if (accessor.getUser() instanceof Authentication auth
+                && auth.getPrincipal() instanceof UserPrincipal principal) {
+            return principal;
+        }
+        throw new AccessDeniedException("Not authenticated");
     }
 }

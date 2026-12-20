@@ -58,15 +58,16 @@ class StompService {
                         this.eventListeners.forEach((listener) => listener(dto));
                     });
 
-                    this.client?.subscribe(`/topic/projects/errors`, (msg) => {
-                        const errorMessage = JSON.parse(msg.body);
-                        this.errorListeners.forEach((listener) => listener(errorMessage));
-                    });
                     this.client?.subscribe("/user/queue/errors", (msg) => {
-                        const parsed = JSON.parse(msg.body);
-                        const errorMessage = typeof parsed === "string"
-                            ? parsed
-                            : parsed?.message || "El servidor rechazó la acción.";
+                        // The server sends a plain-text message; fall back to JSON just in case.
+                        let errorMessage = msg.body || "El servidor rechazó la acción.";
+                        try {
+                            const parsed = JSON.parse(msg.body);
+                            if (typeof parsed === "string") errorMessage = parsed;
+                            else if (parsed?.message) errorMessage = parsed.message;
+                        } catch {
+                            // not JSON: keep the plain text
+                        }
                         this.errorListeners.forEach((listener) => listener(errorMessage));
                     });
                 }
