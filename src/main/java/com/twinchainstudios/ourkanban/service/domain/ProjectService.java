@@ -121,6 +121,7 @@ public ProjectCapsuleResponse renameProject(Long projectId, UpdateProjectRequest
         return getProjectAndVerifyMembership(projectId, getUserOrThrow(username).getId());
     }
 
+    @Transactional(readOnly = true)
     public Project getProjectAndVerifyMembership(Long projectId, Long userId) {
         if (projectId == null) {
             throw new NotFoundException("Project not found");
