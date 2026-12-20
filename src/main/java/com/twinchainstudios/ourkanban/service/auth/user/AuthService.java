@@ -77,21 +77,14 @@ public class AuthService {
                 throw new AlreadyExistsException("Email is already registered");
             }
 
-            // Existing account originated via Google. Owning a Google session doesn't
-            // prove whoever submitted THIS form controls the mailbox, so password
-            // login stays locked until they re-verify via email.
-            existing.setPassword(passwordEncoder.encode(request.password()));
-            existing.setLocalCredentialsPending(true);
-            existing.setLocalPasswordSet(true);
-            userRepository.save(existing);
-
-            String token = createVerificationToken(existing);
-            trySendVerificationEmail(existing.getEmail(), token);
-
-            return new AuthResponse(null,
-                    "This email is already linked to a Google account (username: " +
-                            existing.getUsername() + "). We've sent a verification email — " +
-                            "confirm it to enable password login for that account.");
+            // Existing account originated via Google. The public register form must not
+            // touch it: whoever submits this form hasn't proven they own the mailbox, and a
+            // password set here could later be activated by the real owner clicking a
+            // verification link. The owner can add a password from Account settings after
+            // signing in with Google (see updatePassword).
+            throw new AlreadyExistsException(
+                    "This email already has an account that signs in with Google. "
+                            + "Sign in with Google, then set a password in Account settings.");
         }
 
         if (userRepository.existsByUsername(request.username())) {
