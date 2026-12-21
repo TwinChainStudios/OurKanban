@@ -1,5 +1,6 @@
 package com.twinchainstudios.ourkanban.service.domain.websockets;
 
+import java.util.Map;
 import com.twinchainstudios.ourkanban.dto.auth.UserPrincipal;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Tasks.TaskDto;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Tasks.TaskMessage;
@@ -31,6 +32,8 @@ public class TaskService {
     private final DashboardColumnRepository columnRepository;
     private final ProjectMemberRepository memberRepository;
     private final ProjectService projectService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.twinchainstudios.ourkanban.api.service.WebAudit audit;
 
     public TaskService(TaskRepository taskRepository,
             DashboardColumnRepository columnRepository,
@@ -49,18 +52,45 @@ public class TaskService {
         }
         Project project = projectService.getProjectAndVerifyMembership(msg.projectId, userPrincipal.getId());
 
-        switch (msg.action.toUpperCase()) {
-            case "CREATE":
-                return createTask(msg, project, userPrincipal.getId());
-            case "MOVE":
-                return moveTask(msg, project, userPrincipal.getUsername());
-            case "UPDATE":
-                return updateTask(msg, project);
-            case "DELETE":
-                return deleteTask(msg, project);
-            default:
-                throw new IllegalArgumentException("Unknown action: " + msg.action);
+        String action = msg.action.toUpperCase();
+        Task before = msg.taskId == null || action.equals("CREATE") ? null : taskRepository.findById(msg.taskId).orElse(null);
+        Map<String, Object> old = before == null ? null : auditState(before);
+        TaskDto dto = switch (action) {
+            case "CREATE" -> createTask(msg, project, userPrincipal.getId());
+            case "MOVE" -> moveTask(msg, project, userPrincipal.getUsername());
+            case "UPDATE" -> updateTask(msg, project);
+            case "DELETE" -> deleteTask(msg, project);
+            default -> throw new IllegalArgumentException("Unknown action: " + msg.action);
+        };
+        if (audit != null) {
+            String event = switch (action) {
+                case "CREATE" -> "task.created";
+                case "MOVE" -> "task.moved";
+                case "DELETE" -> "task.deleted";
+                default -> "task.updated";
+            };
+            com.twinchainstudios.ourkanban.api.service.Diff diff = null;
+            if (old != null && !action.equals("DELETE")) {
+                diff = new com.twinchainstudios.ourkanban.api.service.Diff();
+                Map<String, Object> now = auditState(taskRepository.findById(dto.id).orElseThrow());
+                for (Map.Entry<String, Object> e : now.entrySet()) diff.put(e.getKey(), old.get(e.getKey()), e.getValue());
+            }
+            audit.project(event, project, "TASK", "tsk", dto.id, dto.title, diff, null, userPrincipal.getId(), userPrincipal.getUsername());
         }
+        return dto;
+    }
+
+    /** The fields the activity log diffs for web-app edits. */
+    private static Map<String, Object> auditState(Task t) {
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("title", t.getTitle());
+        m.put("description", t.getDescription());
+        m.put("priority", t.getPriority() == null ? null : t.getPriority().name());
+        m.put("columnId", t.getColumn() == null ? null : "col_" + t.getColumn().getId());
+        m.put("assigneeIds", t.getAssignee() == null ? java.util.List.of() : java.util.List.of("mem_" + t.getAssignee().getId()));
+        m.put("startDate", t.getStartDate() == null ? null : t.getStartDate().toString());
+        m.put("endDate", t.getEndDate() == null ? null : t.getEndDate().toString());
+        return m;
     }
 
     private TaskDto createTask(TaskMessage msg, Project project, Long userId) {

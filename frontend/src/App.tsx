@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { AuthProvider } from '@context/AuthContext'
@@ -14,6 +15,9 @@ import PrivacyPolicyPage from '@pages/auth/PrivacyPolicyPage'
 import ErrorPage from '@pages/ErrorPage'
 import { AuthGate } from '@components/account/auth/AuthGate'
 import { AppErrorBoundary } from '@components/shared/ErrorBoundary'
+
+// Public and large, so it is loaded only when visited.
+const ApiDocsPage = lazy(() => import('@pages/docs/ApiDocsPage'))
 
 export default function App() {
 
@@ -34,6 +38,7 @@ export default function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/terms" element={<TermsPage />} />
+          <Route path="/docs/api" element={<Suspense fallback={null}><ApiDocsPage /></Suspense>} />
           <Route
             path="*"
             element={

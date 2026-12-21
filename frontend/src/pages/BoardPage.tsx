@@ -100,7 +100,7 @@ export default function BoardPage() {
   const handleWebSocketEventMessage = useCallback((rawDto: EventDto) => {
     if (!rawDto || rawDto.id == null) return
     setEvents((previous) => {
-      if (rawDto.action === 'DELETE') {
+      if (rawDto.action === 'DELETE' || rawDto.action === 'DELETED') {
         return previous.filter((event) => event.id !== String(rawDto.id))
       }
       const mapped: CalendarEvent = {

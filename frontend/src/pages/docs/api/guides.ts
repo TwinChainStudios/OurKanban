@@ -1,0 +1,307 @@
+import type { Guide } from './types.ts'
+
+export const guides: Guide[] = [
+  {
+    id: 'introduction',
+    title: 'Introduction',
+    blocks: [
+      {
+        p: 'The OurKanban API gives you programmatic, full-power access to everything you can do in the web app: working groups, projects, columns, tasks, calendar events, blackboards, members, roles, files, notifications and the activity log. Anything a person can do by clicking, a script or an AI agent can do through the API.',
+      },
+      {
+        p: 'It is a resource-oriented JSON-over-HTTPS API with predictable URLs, standard HTTP verbs and status codes, cursor pagination, webhooks and a realtime event stream. It is designed to be equally comfortable for humans writing integrations and for LLM agents that discover and call tools on their own.',
+      },
+      {
+        table: {
+          head: ['Property', 'Value'],
+          rows: [
+            ['Base URL', '`https://<your-host>/api/v1`'],
+            ['Format', 'JSON (`application/json`), UTF-8, camelCase keys'],
+            ['Auth', 'API key or OAuth access token in `Authorization: Bearer ...`'],
+            ['Machine-readable spec', '`GET /api/v1/openapi.json` (OpenAPI 3.1) and the Markdown / OpenAPI export on this page'],
+            ['Status', 'Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB.'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 'quickstart',
+    title: 'Quickstart',
+    blocks: [
+      { p: '1. Create an API key in Account settings > API keys (or with `POST /api-keys`). Copy it: the secret is only shown once.' },
+      { p: '2. Call the API with the key as a bearer token:' },
+      {
+        lang: 'bash',
+        code: `curl https://<your-host>/api/v1/me \\
+  -H "Authorization: Bearer okb_live_3f9c..."`,
+      },
+      { p: '3. List your projects, then create a task in the first column:' },
+      {
+        lang: 'bash',
+        code: `curl https://<your-host>/api/v1/projects?limit=5 -H "Authorization: Bearer $OKB_KEY"
+
+curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
+  -H "Authorization: Bearer $OKB_KEY" \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: 5d1c7a0e-create-login-bug" \\
+  -d '{"title":"Fix login bug","columnId":"col_9aB1","priority":"HIGH"}'`,
+      },
+    ],
+  },
+  {
+    id: 'authentication',
+    title: 'Authentication & scopes',
+    blocks: [
+      {
+        p: 'Every request (except endpoints marked public) needs `Authorization: Bearer <token>`. Three kinds of token are accepted:',
+      },
+      {
+        list: [
+          '**Personal API keys** (`okb_live_...`, `okb_test_...`): long-lived, created by a user, limited to the scopes and projects chosen at creation. Best for scripts, CI and agents.',
+          '**OAuth 2.1 access tokens** (authorization code + PKCE): for third-party apps acting on behalf of a user who approved a consent screen. Short-lived, refreshable.',
+          '**Session JWTs**: what the web app itself uses. Accepted so the web client and the public API are the same API, but not meant for integrations.',
+        ],
+      },
+      {
+        p: 'A key never has more power than the user who owns it: the effective permission of a call is the intersection of the key scopes, the key project restrictions and the user role permissions inside the project.',
+      },
+      {
+        table: {
+          head: ['Scope', 'Grants'],
+          rows: [
+            ['`profile:read` / `profile:write`', 'Your own user profile, preferences and avatar'],
+            ['`workgroups:read` / `workgroups:write`', 'Working groups, their members and invitations'],
+            ['`projects:read` / `projects:write`', 'Projects, settings, templates, export/import'],
+            ['`members:read` / `members:write`', 'Project members, roles and permissions'],
+            ['`tasks:read` / `tasks:write`', 'Columns, tasks, labels, comments, checklists, dependencies'],
+            ['`events:read` / `events:write`', 'Calendar events and calendar feeds'],
+            ['`blackboard:read` / `blackboard:write`', 'Blackboard grid and elements'],
+            ['`files:read` / `files:write`', 'Uploads and attachments'],
+            ['`notifications:read` / `notifications:write`', 'Inbox and announcements'],
+            ['`activity:read`', 'Activity / audit log'],
+            ['`webhooks:manage`', 'Webhook endpoints and deliveries'],
+            ['`keys:manage`', 'Create and revoke API keys (cannot be granted to a key by default)'],
+            ['`admin`', 'Destructive group/project administration (delete, transfer ownership)'],
+          ],
+        },
+      },
+      { p: 'Shortcut scopes: `read` (all `:read`), `write` (all `:read` and `:write`). Missing scope returns `403 insufficient_scope` with the required scope in the error body.' },
+    ],
+  },
+  {
+    id: 'conventions',
+    title: 'Conventions',
+    blocks: [
+      {
+        list: [
+          '**IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`. Never parse them.',
+          '**Timestamps** are ISO 8601 in UTC (`2026-12-20T21:05:31Z`). **Dates** without time (task start/end) are `YYYY-MM-DD`.',
+          '**PATCH** uses JSON Merge Patch semantics (RFC 7386): send only the fields you want to change; `null` clears a field.',
+          '**PUT** replaces a whole sub-resource (e.g. the label set of a task).',
+          '**Actions** that are not plain CRUD use a verb sub-path with POST: `POST /tasks/{taskId}/move`, `POST /projects/{projectId}/archive`.',
+          '**Enums** are UPPER_SNAKE_CASE strings. Unknown enum values may be added in the future; clients must tolerate them.',
+          '**Path parameters** (`{projectId}`, `{taskId}`, ...) are the IDs described above.',
+          'Every response carries `X-Request-Id`; include it when reporting problems. It is also stored in the activity log.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'pagination',
+    title: 'Pagination, filtering & sorting',
+    blocks: [
+      { p: 'All list endpoints are cursor-paginated and return the same envelope:' },
+      {
+        lang: 'json',
+        code: `{
+  "data": [ { "id": "tsk_1", "...": "..." } ],
+  "nextCursor": "eyJpZCI6InRza18xIn0",
+  "hasMore": true,
+  "totalCount": 132
+}`,
+      },
+      {
+        list: [
+          '`limit` (1-200, default 50) and `cursor` page through results. `totalCount` is only computed when you pass `count=true`.',
+          '`sort=field` or `sort=-field` (descending). Multiple: `sort=-priority,dueDate`.',
+          'Filters are plain query parameters documented per endpoint. Repeat a parameter or use commas for OR: `priority=HIGH,CRITICAL`.',
+          'Range filters use suffixes: `dueBefore`, `dueAfter`, `updatedSince`.',
+          '`fields=id,title` returns a sparse object; `expand=assignee,column` inlines related objects instead of IDs. Both reduce round trips, which matters for agents with small context windows.',
+          '`q=` performs full-text search where supported.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'errors',
+    title: 'Errors',
+    blocks: [
+      { p: 'Errors use RFC 9457 Problem Details (`application/problem+json`) with a stable machine-readable `code`:' },
+      {
+        lang: 'json',
+        code: `{
+  "type": "https://<your-host>/docs/api#errors",
+  "title": "Validation failed",
+  "status": 422,
+  "code": "validation_failed",
+  "detail": "title must not be blank",
+  "errors": [ { "field": "title", "code": "blank", "message": "must not be blank" } ],
+  "requestId": "req_01JF3Q..."
+}`,
+      },
+      {
+        table: {
+          head: ['Status', 'code', 'When'],
+          rows: [
+            ['400', '`bad_request`', 'Malformed JSON, unknown parameter, wrong type'],
+            ['401', '`unauthenticated`', 'Missing, expired or revoked token'],
+            ['403', '`forbidden` / `insufficient_scope`', 'Role permission or key scope missing'],
+            ['404', '`not_found`', 'Object does not exist or you cannot see it'],
+            ['409', '`conflict`', 'State conflict (e.g. already a member, column not empty)'],
+            ['412', '`version_mismatch`', '`If-Match` does not match the current version'],
+            ['413', '`payload_too_large`', 'Upload above the size limit'],
+            ['415', '`unsupported_media_type`', 'Wrong upload type'],
+            ['422', '`validation_failed`', 'Semantically invalid body; see `errors[]`'],
+            ['429', '`rate_limited`', 'Too many requests; see `Retry-After`'],
+            ['500/503', '`internal_error` / `unavailable`', 'Our fault. Safe to retry idempotent requests.'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 'rate-limits',
+    title: 'Rate limits',
+    blocks: [
+      { p: 'Limits are applied per API key (or per user for session tokens). Every response includes:' },
+      {
+        list: [
+          '`RateLimit-Limit`: requests allowed in the window (600 per minute per API key or user).',
+          '`RateLimit-Remaining`: requests left in the window.',
+          '`RateLimit-Reset`: seconds until the window resets.',
+          'On `429`, wait `Retry-After` seconds. Bulk and batch endpoints count as one request per 25 operations.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'idempotency',
+    title: 'Idempotency & concurrency',
+    blocks: [
+      {
+        p: 'Send `Idempotency-Key: <unique string>` on any POST. If the same key is replayed within 24h with the same body, the original response is returned instead of creating a duplicate. This makes retries safe for flaky networks and for agents that may repeat a tool call.',
+      },
+      {
+        p: 'Mutable objects carry a `version` integer, also exposed as the `ETag` header. Send `If-Match: <version>` on PATCH/DELETE to avoid overwriting someone else\'s change (a teammate dragging the same card in the browser, for example). A stale version returns `412 version_mismatch` with the current object in `current`.',
+      },
+      {
+        p: 'Endpoints flagged dry-run accept `?dryRun=true`: the request is fully validated and permission-checked and returns what would happen, without persisting. Ideal for agents to preview destructive or bulk actions before asking a human to confirm.',
+      },
+    ],
+  },
+  {
+    id: 'versioning',
+    title: 'Versioning & deprecation',
+    blocks: [
+      {
+        list: [
+          'The major version lives in the URL (`/api/v1`). Breaking changes only ship in a new major version.',
+          'Additive changes (new fields, endpoints, enum values, event types) can ship at any time.',
+          'Deprecated endpoints return `Deprecation` and `Sunset` headers at least 6 months before removal, and are listed in `GET /changelog`.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'webhooks',
+    title: 'Webhooks',
+    blocks: [
+      {
+        p: 'Register an HTTPS endpoint to receive events as they happen (`POST /webhooks`). Each delivery is a POST with a JSON body shaped like an activity entry:',
+      },
+      {
+        lang: 'json',
+        code: `{
+  "id": "dlv_01JF...",
+  "event": "task.moved",
+  "createdAt": "2026-12-20T21:05:31Z",
+  "projectId": "prj_7Hq2",
+  "actor": { "type": "USER", "userId": "usr_12", "source": "WEB" },
+  "data": { "task": { "id": "tsk_88", "columnId": "col_done" }, "from": { "columnId": "col_doing" } }
+}`,
+      },
+      {
+        list: [
+          'Signature: `OurKanban-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body" with the webhook secret>`. Reject timestamps older than 5 minutes.',
+          'Respond 2xx within 10 s. Failures are retried with exponential backoff for up to 24 h, then the endpoint is disabled and its owner notified.',
+          'Deliveries are at-least-once; de-duplicate by `id`.',
+          'Subscribe with event patterns: `task.*`, `project.updated`, `*`. Full list: `GET /webhooks/event-types`.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'realtime',
+    title: 'Realtime',
+    blocks: [
+      {
+        p: 'Two ways to receive live changes without polling. Both emit the same event objects as webhooks.',
+      },
+      {
+        list: [
+          '**Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.',
+          '**WebSocket (STOMP)**: connect to `/ws`, authenticate with the bearer token in the `Authorization` connect header, and subscribe to `/topic/projects/{projectId}` (all events) or `/topic/projects/{projectId}/tasks` etc. This is the channel the web app already uses.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'activity-log',
+    title: 'Activity log',
+    blocks: [
+      {
+        p: 'Every state change in OurKanban, whether it comes from the web app, the API, the WebSocket channel, an agent or the system, is recorded as an immutable activity entry. Entries record who did it (`actor`), through what (`source`: `WEB`, `API`, `WEBSOCKET`, `MCP`, `SYSTEM`), which key or OAuth app was used, the request id, and a before/after diff of changed fields.',
+      },
+      {
+        p: 'Read it at project, working-group or user level (`GET /projects/{projectId}/activity`, ...). Members need the `ACTIVITY_VIEW` permission; API keys need `activity:read`. Retention is 365 days, exportable through `POST /projects/{projectId}/exports`.',
+      },
+    ],
+  },
+  {
+    id: 'agents',
+    title: 'Using the API with LLM agents',
+    blocks: [
+      {
+        p: 'The API is designed so an LLM agent can operate a project safely with minimal context. Recommended pattern:',
+      },
+      {
+        list: [
+          '**Discover**: give the agent the Markdown export of this page (button at the top) or `GET /openapi.json`. Every endpoint has a unique `operationId` (shown next to each endpoint) that maps 1:1 to a tool name.',
+          '**Orient** with `GET /projects/{projectId}/snapshot`: one compact call returning columns, tasks, members, labels and upcoming events, sized for a context window.',
+          '**Check permissions** with `GET /projects/{projectId}/members/me` before planning actions; it returns your effective permissions.',
+          '**Preview** with `?dryRun=true`, then **act** with an `Idempotency-Key` so retries never duplicate work.',
+          '**Attribute**: send `OurKanban-Agent: <agent name>/<version>` and optionally `OurKanban-Agent-Reason: <short why>`. Both are stored in the activity log so humans can see what the agent did and why.',
+          '**Batch** related changes with `POST /batch` (up to 50 operations, optionally atomic).',
+          '**Stay scoped**: create a dedicated API key restricted to one project and only the scopes the agent needs.',
+        ],
+      },
+      { h: 'MCP server' },
+      {
+        p: 'OurKanban will also expose a Model Context Protocol server at `/api/v1/mcp` (Streamable HTTP transport). It publishes the same operations as MCP tools (named after `operationId`), projects and tasks as MCP resources, and authenticates with the same API keys or OAuth. Point any MCP-compatible client at that URL to use OurKanban without writing code.',
+      },
+      {
+        lang: 'json',
+        code: `{
+  "mcpServers": {
+    "ourkanban": {
+      "type": "http",
+      "url": "https://<your-host>/api/v1/mcp",
+      "headers": { "Authorization": "Bearer okb_live_..." }
+    }
+  }
+}`,
+      },
+    ],
+  },
+]

@@ -35,6 +35,7 @@ services:
     volumes:
       - avatar_uploads:/app/uploads/avatars
       - blackboard_uploads:/app/uploads/blackboard
+      - api_files:/app/uploads/files
     
   
   nginx:
@@ -64,3 +65,4 @@ volumes:
   mysql_data:
   avatar_uploads:
   blackboard_uploads:
+  api_files:

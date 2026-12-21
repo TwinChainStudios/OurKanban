@@ -30,6 +30,9 @@ public class EventService {
     private final ProjectMemberRepository memberRepository;
     private final ProjectService projectService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.twinchainstudios.ourkanban.api.service.WebAudit audit;
+
     public EventService(EventRepository eventRepository,
                         ProjectMemberRepository memberRepository,
                         ProjectService projectService) {
@@ -45,18 +48,34 @@ public class EventService {
         }
         Project project = projectService.getProjectAndVerifyMembership(msg.projectId, userPrincipal.getId());
 
-        switch (msg.action.toUpperCase()) {
-            case "CREATE":
-                return createEvent(msg, project, userPrincipal.getId());
-            case "MOVE":
-                return moveEvent(msg, project, userPrincipal.getUsername());
-            case "UPDATE":
-                return updateEvent(msg, project);
-            case "DELETE":
-                return deleteEvent(msg, project);
-            default:
-                throw new IllegalArgumentException("Unknown action: " + msg.action);
+        String action = msg.action.toUpperCase();
+        Event before = msg.eventId == null || action.equals("CREATE") ? null : eventRepository.findById(msg.eventId).orElse(null);
+        String oldText = before == null ? null : before.getText();
+        String oldDate = before == null || before.getDate() == null ? null : before.getDate().toString();
+        String oldType = before == null || before.getType() == null ? null : before.getType().name();
+        EventDto dto = switch (action) {
+            case "CREATE" -> createEvent(msg, project, userPrincipal.getId());
+            case "MOVE" -> moveEvent(msg, project, userPrincipal.getUsername());
+            case "UPDATE" -> updateEvent(msg, project);
+            case "DELETE" -> deleteEvent(msg, project);
+            default -> throw new IllegalArgumentException("Unknown action: " + msg.action);
+        };
+        if (audit != null) {
+            String event = switch (action) {
+                case "CREATE" -> "event.created";
+                case "DELETE" -> "event.deleted";
+                default -> "event.updated";
+            };
+            com.twinchainstudios.ourkanban.api.service.Diff diff = null;
+            if (before != null && !action.equals("DELETE")) {
+                diff = new com.twinchainstudios.ourkanban.api.service.Diff();
+                diff.put("title", oldText, dto.text);
+                diff.put("startsAt", oldDate, dto.date == null ? null : dto.date.toString());
+                diff.put("type", oldType, dto.type);
+            }
+            audit.project(event, project, "EVENT", "evt", dto.id, dto.text, diff, null, userPrincipal.getId(), userPrincipal.getUsername());
         }
+        return dto;
     }
 
     private EventDto createEvent(EventMessage msg, Project project, Long userId) {

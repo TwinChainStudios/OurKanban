@@ -33,6 +33,10 @@ public class Role {
     @ManyToMany(mappedBy = "roles")
     private Set<ProjectMember> members = new HashSet<>();
 
+    protected Role() {
+        // for JPA
+    }
+
     public Role(String name, Project project) {
         this.name = name;
         this.project = project;

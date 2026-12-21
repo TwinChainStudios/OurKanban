@@ -1,0 +1,3129 @@
+# OurKanban API 1.0.0-draft
+
+> Available: every endpoint below is served at /api/v1.
+
+Base URL: `/api/v1`. All paths below are relative to it.
+
+## Introduction
+
+The OurKanban API gives you programmatic, full-power access to everything you can do in the web app: working groups, projects, columns, tasks, calendar events, blackboards, members, roles, files, notifications and the activity log. Anything a person can do by clicking, a script or an AI agent can do through the API.
+
+It is a resource-oriented JSON-over-HTTPS API with predictable URLs, standard HTTP verbs and status codes, cursor pagination, webhooks and a realtime event stream. It is designed to be equally comfortable for humans writing integrations and for LLM agents that discover and call tools on their own.
+
+| Property | Value |
+| --- | --- |
+| Base URL | `https://<your-host>/api/v1` |
+| Format | JSON (`application/json`), UTF-8, camelCase keys |
+| Auth | API key or OAuth access token in `Authorization: Bearer ...` |
+| Machine-readable spec | `GET /api/v1/openapi.json` (OpenAPI 3.1) and the Markdown / OpenAPI export on this page |
+| Status | Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB. |
+
+## Quickstart
+
+1. Create an API key in Account settings > API keys (or with `POST /api-keys`). Copy it: the secret is only shown once.
+
+2. Call the API with the key as a bearer token:
+
+```bash
+curl https://<your-host>/api/v1/me \
+  -H "Authorization: Bearer okb_live_3f9c..."
+```
+
+3. List your projects, then create a task in the first column:
+
+```bash
+curl https://<your-host>/api/v1/projects?limit=5 -H "Authorization: Bearer $OKB_KEY"
+
+curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \
+  -H "Authorization: Bearer $OKB_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 5d1c7a0e-create-login-bug" \
+  -d '{"title":"Fix login bug","columnId":"col_9aB1","priority":"HIGH"}'
+```
+
+## Authentication & scopes
+
+Every request (except endpoints marked public) needs `Authorization: Bearer <token>`. Three kinds of token are accepted:
+
+- **Personal API keys** (`okb_live_...`, `okb_test_...`): long-lived, created by a user, limited to the scopes and projects chosen at creation. Best for scripts, CI and agents.
+- **OAuth 2.1 access tokens** (authorization code + PKCE): for third-party apps acting on behalf of a user who approved a consent screen. Short-lived, refreshable.
+- **Session JWTs**: what the web app itself uses. Accepted so the web client and the public API are the same API, but not meant for integrations.
+
+A key never has more power than the user who owns it: the effective permission of a call is the intersection of the key scopes, the key project restrictions and the user role permissions inside the project.
+
+| Scope | Grants |
+| --- | --- |
+| `profile:read` / `profile:write` | Your own user profile, preferences and avatar |
+| `workgroups:read` / `workgroups:write` | Working groups, their members and invitations |
+| `projects:read` / `projects:write` | Projects, settings, templates, export/import |
+| `members:read` / `members:write` | Project members, roles and permissions |
+| `tasks:read` / `tasks:write` | Columns, tasks, labels, comments, checklists, dependencies |
+| `events:read` / `events:write` | Calendar events and calendar feeds |
+| `blackboard:read` / `blackboard:write` | Blackboard grid and elements |
+| `files:read` / `files:write` | Uploads and attachments |
+| `notifications:read` / `notifications:write` | Inbox and announcements |
+| `activity:read` | Activity / audit log |
+| `webhooks:manage` | Webhook endpoints and deliveries |
+| `keys:manage` | Create and revoke API keys (cannot be granted to a key by default) |
+| `admin` | Destructive group/project administration (delete, transfer ownership) |
+
+Shortcut scopes: `read` (all `:read`), `write` (all `:read` and `:write`). Missing scope returns `403 insufficient_scope` with the required scope in the error body.
+
+## Conventions
+
+- **IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`. Never parse them.
+- **Timestamps** are ISO 8601 in UTC (`2026-12-20T21:05:31Z`). **Dates** without time (task start/end) are `YYYY-MM-DD`.
+- **PATCH** uses JSON Merge Patch semantics (RFC 7386): send only the fields you want to change; `null` clears a field.
+- **PUT** replaces a whole sub-resource (e.g. the label set of a task).
+- **Actions** that are not plain CRUD use a verb sub-path with POST: `POST /tasks/{taskId}/move`, `POST /projects/{projectId}/archive`.
+- **Enums** are UPPER_SNAKE_CASE strings. Unknown enum values may be added in the future; clients must tolerate them.
+- **Path parameters** (`{projectId}`, `{taskId}`, ...) are the IDs described above.
+- Every response carries `X-Request-Id`; include it when reporting problems. It is also stored in the activity log.
+
+## Pagination, filtering & sorting
+
+All list endpoints are cursor-paginated and return the same envelope:
+
+```json
+{
+  "data": [ { "id": "tsk_1", "...": "..." } ],
+  "nextCursor": "eyJpZCI6InRza18xIn0",
+  "hasMore": true,
+  "totalCount": 132
+}
+```
+
+- `limit` (1-200, default 50) and `cursor` page through results. `totalCount` is only computed when you pass `count=true`.
+- `sort=field` or `sort=-field` (descending). Multiple: `sort=-priority,dueDate`.
+- Filters are plain query parameters documented per endpoint. Repeat a parameter or use commas for OR: `priority=HIGH,CRITICAL`.
+- Range filters use suffixes: `dueBefore`, `dueAfter`, `updatedSince`.
+- `fields=id,title` returns a sparse object; `expand=assignee,column` inlines related objects instead of IDs. Both reduce round trips, which matters for agents with small context windows.
+- `q=` performs full-text search where supported.
+
+## Errors
+
+Errors use RFC 9457 Problem Details (`application/problem+json`) with a stable machine-readable `code`:
+
+```json
+{
+  "type": "https://<your-host>/docs/api#errors",
+  "title": "Validation failed",
+  "status": 422,
+  "code": "validation_failed",
+  "detail": "title must not be blank",
+  "errors": [ { "field": "title", "code": "blank", "message": "must not be blank" } ],
+  "requestId": "req_01JF3Q..."
+}
+```
+
+| Status | code | When |
+| --- | --- | --- |
+| 400 | `bad_request` | Malformed JSON, unknown parameter, wrong type |
+| 401 | `unauthenticated` | Missing, expired or revoked token |
+| 403 | `forbidden` / `insufficient_scope` | Role permission or key scope missing |
+| 404 | `not_found` | Object does not exist or you cannot see it |
+| 409 | `conflict` | State conflict (e.g. already a member, column not empty) |
+| 412 | `version_mismatch` | `If-Match` does not match the current version |
+| 413 | `payload_too_large` | Upload above the size limit |
+| 415 | `unsupported_media_type` | Wrong upload type |
+| 422 | `validation_failed` | Semantically invalid body; see `errors[]` |
+| 429 | `rate_limited` | Too many requests; see `Retry-After` |
+| 500/503 | `internal_error` / `unavailable` | Our fault. Safe to retry idempotent requests. |
+
+## Rate limits
+
+Limits are applied per API key (or per user for session tokens). Every response includes:
+
+- `RateLimit-Limit`: requests allowed in the window (600 per minute per API key or user).
+- `RateLimit-Remaining`: requests left in the window.
+- `RateLimit-Reset`: seconds until the window resets.
+- On `429`, wait `Retry-After` seconds. Bulk and batch endpoints count as one request per 25 operations.
+
+## Idempotency & concurrency
+
+Send `Idempotency-Key: <unique string>` on any POST. If the same key is replayed within 24h with the same body, the original response is returned instead of creating a duplicate. This makes retries safe for flaky networks and for agents that may repeat a tool call.
+
+Mutable objects carry a `version` integer, also exposed as the `ETag` header. Send `If-Match: <version>` on PATCH/DELETE to avoid overwriting someone else's change (a teammate dragging the same card in the browser, for example). A stale version returns `412 version_mismatch` with the current object in `current`.
+
+Endpoints flagged dry-run accept `?dryRun=true`: the request is fully validated and permission-checked and returns what would happen, without persisting. Ideal for agents to preview destructive or bulk actions before asking a human to confirm.
+
+## Versioning & deprecation
+
+- The major version lives in the URL (`/api/v1`). Breaking changes only ship in a new major version.
+- Additive changes (new fields, endpoints, enum values, event types) can ship at any time.
+- Deprecated endpoints return `Deprecation` and `Sunset` headers at least 6 months before removal, and are listed in `GET /changelog`.
+
+## Webhooks
+
+Register an HTTPS endpoint to receive events as they happen (`POST /webhooks`). Each delivery is a POST with a JSON body shaped like an activity entry:
+
+```json
+{
+  "id": "dlv_01JF...",
+  "event": "task.moved",
+  "createdAt": "2026-12-20T21:05:31Z",
+  "projectId": "prj_7Hq2",
+  "actor": { "type": "USER", "userId": "usr_12", "source": "WEB" },
+  "data": { "task": { "id": "tsk_88", "columnId": "col_done" }, "from": { "columnId": "col_doing" } }
+}
+```
+
+- Signature: `OurKanban-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body" with the webhook secret>`. Reject timestamps older than 5 minutes.
+- Respond 2xx within 10 s. Failures are retried with exponential backoff for up to 24 h, then the endpoint is disabled and its owner notified.
+- Deliveries are at-least-once; de-duplicate by `id`.
+- Subscribe with event patterns: `task.*`, `project.updated`, `*`. Full list: `GET /webhooks/event-types`.
+
+## Realtime
+
+Two ways to receive live changes without polling. Both emit the same event objects as webhooks.
+
+- **Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.
+- **WebSocket (STOMP)**: connect to `/ws`, authenticate with the bearer token in the `Authorization` connect header, and subscribe to `/topic/projects/{projectId}` (all events) or `/topic/projects/{projectId}/tasks` etc. This is the channel the web app already uses.
+
+## Activity log
+
+Every state change in OurKanban, whether it comes from the web app, the API, the WebSocket channel, an agent or the system, is recorded as an immutable activity entry. Entries record who did it (`actor`), through what (`source`: `WEB`, `API`, `WEBSOCKET`, `MCP`, `SYSTEM`), which key or OAuth app was used, the request id, and a before/after diff of changed fields.
+
+Read it at project, working-group or user level (`GET /projects/{projectId}/activity`, ...). Members need the `ACTIVITY_VIEW` permission; API keys need `activity:read`. Retention is 365 days, exportable through `POST /projects/{projectId}/exports`.
+
+## Using the API with LLM agents
+
+The API is designed so an LLM agent can operate a project safely with minimal context. Recommended pattern:
+
+- **Discover**: give the agent the Markdown export of this page (button at the top) or `GET /openapi.json`. Every endpoint has a unique `operationId` (shown next to each endpoint) that maps 1:1 to a tool name.
+- **Orient** with `GET /projects/{projectId}/snapshot`: one compact call returning columns, tasks, members, labels and upcoming events, sized for a context window.
+- **Check permissions** with `GET /projects/{projectId}/members/me` before planning actions; it returns your effective permissions.
+- **Preview** with `?dryRun=true`, then **act** with an `Idempotency-Key` so retries never duplicate work.
+- **Attribute**: send `OurKanban-Agent: <agent name>/<version>` and optionally `OurKanban-Agent-Reason: <short why>`. Both are stored in the activity log so humans can see what the agent did and why.
+- **Batch** related changes with `POST /batch` (up to 50 operations, optionally atomic).
+- **Stay scoped**: create a dedicated API key restricted to one project and only the scopes the agent needs.
+
+### MCP server
+
+OurKanban will also expose a Model Context Protocol server at `/api/v1/mcp` (Streamable HTTP transport). It publishes the same operations as MCP tools (named after `operationId`), projects and tasks as MCP resources, and authenticates with the same API keys or OAuth. Point any MCP-compatible client at that URL to use OurKanban without writing code.
+
+```json
+{
+  "mcpServers": {
+    "ourkanban": {
+      "type": "http",
+      "url": "https://<your-host>/api/v1/mcp",
+      "headers": { "Authorization": "Bearer okb_live_..." }
+    }
+  }
+}
+```
+
+## Models
+
+### User
+
+The authenticated user (`/me`). Other users are exposed as `PublicUser` (id, username, avatarUrl).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `usr_` id. |
+| `username` | string | Unique handle. |
+| `email` | string | Only visible to the user themselves. |
+| `emailVerified` | boolean |  |
+| `avatarUrl` | string | null | Profile picture URL. |
+| `avatarColor` | string | Fallback avatar colour. |
+| `authProviders` | string[] | `LOCAL`, `GOOGLE`. |
+| `locale` | string | BCP 47 language tag. |
+| `timeZone` | string | IANA time zone, used for due-date reminders. |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+### ApiKey
+
+A personal API key. The `secret` is only returned once, on creation or rotation.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `key_` id. |
+| `name` | string | Human label, e.g. "Claude agent". |
+| `prefix` | string | First characters of the key, for identification (`okb_live_3f9c`). |
+| `secret` | string | Full key. Only present in the create/rotate response. |
+| `scopes` | string[] | Granted scopes. |
+| `projectIds` | string[] | null | If set, the key only works on these projects. |
+| `workGroupIds` | string[] | null | If set, the key only works inside these working groups. |
+| `ipAllowlist` | string[] | null | Optional CIDR allowlist. |
+| `expiresAt` | datetime | Optional expiry. |
+| `lastUsedAt` | datetime | ISO 8601 UTC timestamp. |
+| `lastUsedIp` | string | null |  |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+### WorkGroup
+
+A team. Groups own projects and have a single leader.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `wg_` id. |
+| `name` | string |  |
+| `description` | string | null |  |
+| `leaderId` | string | `usr_` id of the leader. |
+| `memberCount` | integer |  |
+| `projectCount` | integer |  |
+| `myRole` | string | `LEADER` or `MEMBER`. |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+### Invitation
+
+An invitation for a user to join a working group.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `inv_` id. |
+| `workGroupId` | string |  |
+| `invitee` | PublicUser |  |
+| `invitedBy` | PublicUser |  |
+| `status` | string | `PENDING`, `ACCEPTED`, `DECLINED`, `REVOKED`, `EXPIRED`. |
+| `createdAt` | datetime | ISO 8601 UTC timestamp. |
+| `respondedAt` | datetime | ISO 8601 UTC timestamp. |
+| `expiresAt` | datetime | ISO 8601 UTC timestamp. |
+
+### Project
+
+A kanban project inside a working group, with columns, tasks, calendar and blackboard.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `prj_` id. |
+| `workGroupId` | string |  |
+| `name` | string |  |
+| `description` | string | null | Markdown. |
+| `color` | string | null | Hex colour for the project card. |
+| `archived` | boolean | Archived projects are read-only. |
+| `settings` | object | `{ defaultColumnId, wipLimitsEnabled, allowGuestComments, ... }` |
+| `counts` | object | `{ tasks, openTasks, members, events }` |
+| `version` | integer | Optimistic-locking version, also sent as ETag. |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+```json
+{
+  "id": "prj_7Hq2",
+  "workGroupId": "wg_3Kd9",
+  "name": "Website relaunch",
+  "description": "Q1 redesign",
+  "color": "#6366f1",
+  "archived": false,
+  "counts": {
+    "tasks": 42,
+    "openTasks": 17,
+    "members": 5,
+    "events": 3
+  },
+  "version": 12,
+  "createdAt": "2026-11-02T10:00:00Z",
+  "updatedAt": "2026-12-20T20:41:11Z"
+}
+```
+
+### Member
+
+A user's membership in a project.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `mem_` id. |
+| `user` | PublicUser |  |
+| `displayName` | string | Per-project display name. |
+| `avatarUrl` | string | null | Per-project avatar override. |
+| `roleIds` | string[] |  |
+| `permissions` | string[] | Effective permission codes (union of roles). |
+| `joinedAt` | datetime | ISO 8601 UTC timestamp. |
+
+### Role
+
+A named set of permissions inside a project (e.g. Leader, Member, Viewer).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `rol_` id. |
+| `name` | string |  |
+| `permissions` | string[] | Permission codes, see `GET /permissions`. |
+| `system` | boolean | Built-in roles cannot be deleted. |
+| `memberCount` | integer |  |
+
+### Column
+
+A kanban column (status).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `col_` id. |
+| `name` | string |  |
+| `position` | integer | 0-based order. |
+| `color` | string | null |  |
+| `wipLimit` | integer | null | Work-in-progress limit. |
+| `isDone` | boolean | Tasks here count as completed. |
+| `taskCount` | integer |  |
+| `version` | integer | Optimistic-locking version, also sent as ETag. |
+
+### Task
+
+A card on the board.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `tsk_` id. |
+| `number` | integer | Human-friendly per-project number (`#42`). |
+| `projectId` | string |  |
+| `columnId` | string |  |
+| `position` | number | Order inside the column (fractional index). |
+| `title` | string |  |
+| `description` | string | null | Markdown. |
+| `priority` | string | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. |
+| `startDate` | date | null |  |
+| `endDate` | date | null | Due date. |
+| `assigneeIds` | string[] | `mem_` ids. Currently max 1 in the web app. |
+| `authorId` | string | `mem_` id of the creator. |
+| `labelIds` | string[] |  |
+| `estimate` | number | null | Story points or hours (project setting). |
+| `checklist` | object | `{ total, done }` summary. |
+| `commentCount` | integer |  |
+| `attachmentCount` | integer |  |
+| `blockedBy` | string[] | Task ids this task depends on. |
+| `customFields` | object | Key/value custom fields defined by the project. |
+| `completedAt` | datetime | ISO 8601 UTC timestamp. |
+| `archived` | boolean |  |
+| `version` | integer | Optimistic-locking version, also sent as ETag. |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+```json
+{
+  "id": "tsk_88",
+  "number": 42,
+  "projectId": "prj_7Hq2",
+  "columnId": "col_doing",
+  "position": 1024.5,
+  "title": "Fix login bug",
+  "description": "Google sign-in loops on Safari.",
+  "priority": "HIGH",
+  "startDate": "2026-12-18",
+  "endDate": "2026-12-22",
+  "assigneeIds": [
+    "mem_5"
+  ],
+  "authorId": "mem_1",
+  "labelIds": [
+    "lbl_bug"
+  ],
+  "checklist": {
+    "total": 3,
+    "done": 1
+  },
+  "commentCount": 2,
+  "blockedBy": [],
+  "archived": false,
+  "version": 7,
+  "createdAt": "2026-12-18T09:12:00Z",
+  "updatedAt": "2026-12-20T20:41:11Z"
+}
+```
+
+### Label
+
+A coloured tag that can be applied to tasks.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `lbl_` id. |
+| `name` | string |  |
+| `color` | string | Hex colour. |
+
+### Comment
+
+A comment on a task. Supports Markdown and `@mentions`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `cmt_` id. |
+| `taskId` | string |  |
+| `authorId` | string | `mem_` id. |
+| `body` | string | Markdown. |
+| `mentions` | string[] | Mentioned `mem_` ids. |
+| `parentId` | string | null | For threaded replies. |
+| `reactions` | object | `{ "👍": ["mem_1"] }` |
+| `editedAt` | datetime | ISO 8601 UTC timestamp. |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+### ChecklistItem
+
+A sub-step of a task.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `chk_` id. |
+| `text` | string |  |
+| `done` | boolean |  |
+| `position` | integer |  |
+| `assigneeId` | string | null |  |
+
+### Event
+
+A calendar event (meeting, milestone, deadline...).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `evt_` id. |
+| `projectId` | string |  |
+| `type` | string | `MEETING`, `MILESTONE`, `DEADLINE`, `REMINDER`, `OTHER`. |
+| `title` | string |  |
+| `description` | string | null |  |
+| `startsAt` | datetime | ISO 8601 UTC timestamp. |
+| `endsAt` | datetime | ISO 8601 UTC timestamp. |
+| `allDay` | boolean |  |
+| `location` | string | null | Place or meeting URL. |
+| `recurrence` | string | null | RFC 5545 RRULE, e.g. `FREQ=WEEKLY;BYDAY=MO`. |
+| `attendeeIds` | string[] | `mem_` ids. |
+| `authorId` | string |  |
+| `linkedTaskIds` | string[] |  |
+| `version` | integer | Optimistic-locking version, also sent as ETag. |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+### Blackboard
+
+The free-form grid canvas of a project.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `bb_` id. |
+| `bounds` | object | `{ minRow, maxRow, minCol, maxCol }` |
+| `elementCount` | integer |  |
+| `version` | integer | Optimistic-locking version, also sent as ETag. |
+
+### BlackboardElement
+
+A sticky note, image, PDF, link or reference placed on the blackboard grid.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `el_` id. |
+| `type` | string | `TEXT`, `IMAGE`. |
+| `attachmentType` | string | `NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`. |
+| `row` | integer | null | Null when staged (not yet placed). |
+| `col` | integer | null |  |
+| `width` | integer | In grid cells. |
+| `height` | integer |  |
+| `text` | string | null |  |
+| `fileId` | string | null | Image or PDF file. |
+| `link` | object | null | `{ url, title, description, imageUrl }` preview. |
+| `reference` | object | null | `{ type: "TASK" | "EVENT", id }` |
+| `creatorId` | string |  |
+| `version` | integer | Optimistic-locking version, also sent as ETag. |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+### File
+
+An uploaded file (avatar, attachment, blackboard image/PDF).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `fil_` id. |
+| `name` | string | Original file name. |
+| `mimeType` | string |  |
+| `size` | integer | Bytes. |
+| `url` | string | Download URL (short-lived signed URL for private files). |
+| `thumbnailUrl` | string | null |  |
+| `createdAt` | datetime | ISO 8601 UTC timestamp. |
+
+### Notification
+
+An item in a user's inbox: mentions, assignments, invitations, announcements, reminders.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `ntf_` id. |
+| `kind` | string | `MENTION`, `ASSIGNED`, `DUE_SOON`, `INVITATION`, `ANNOUNCEMENT`, `COMMENT`, ... |
+| `title` | string |  |
+| `body` | string | null |  |
+| `projectId` | string | null |  |
+| `subject` | object | null | `{ type, id }` of the related object. |
+| `read` | boolean |  |
+| `createdAt` | datetime | ISO 8601 UTC timestamp. |
+
+### ActivityEntry
+
+An immutable record of one change. The basis of the audit log, webhooks and realtime events.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `act_` id. |
+| `event` | string | Event type, e.g. `task.moved`. |
+| `occurredAt` | datetime | ISO 8601 UTC timestamp. |
+| `actor` | object | `{ type: USER | API_KEY | OAUTH_APP | SYSTEM, userId, apiKeyId, appId, agent, agentReason }` |
+| `source` | string | `WEB`, `API`, `WEBSOCKET`, `MCP`, `WEBHOOK_RETRY`, `SYSTEM`. |
+| `workGroupId` | string | null |  |
+| `projectId` | string | null |  |
+| `subject` | object | `{ type, id, label }` of the changed object. |
+| `changes` | object | `{ field: { from, to } }` diff. |
+| `requestId` | string |  |
+| `ip` | string | null | Only visible to group leaders. |
+| `userAgent` | string | null |  |
+
+```json
+{
+  "id": "act_01JF3QZ",
+  "event": "task.moved",
+  "occurredAt": "2026-12-20T21:05:31Z",
+  "actor": {
+    "type": "API_KEY",
+    "userId": "usr_12",
+    "apiKeyId": "key_4",
+    "agent": "claude-agent/1.0",
+    "agentReason": "Sprint cleanup"
+  },
+  "source": "API",
+  "projectId": "prj_7Hq2",
+  "subject": {
+    "type": "TASK",
+    "id": "tsk_88",
+    "label": "#42 Fix login bug"
+  },
+  "changes": {
+    "columnId": {
+      "from": "col_doing",
+      "to": "col_done"
+    }
+  },
+  "requestId": "req_01JF3Q"
+}
+```
+
+### Webhook
+
+An HTTPS endpoint that receives events.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `whk_` id. |
+| `url` | string | HTTPS URL. |
+| `events` | string[] | Patterns, e.g. `["task.*", "event.created"]`. |
+| `projectIds` | string[] | null | Limit to projects; null = all accessible. |
+| `secret` | string | Signing secret, only returned on create/rotate. |
+| `active` | boolean |  |
+| `lastDelivery` | object | null | `{ status, at }` |
+| `createdAt` | datetime | When the object was created. |
+| `updatedAt` | datetime | Last modification. |
+
+### Job
+
+A long-running asynchronous operation (export, import, bulk change, duplication).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `job_` id. |
+| `kind` | string | `EXPORT`, `IMPORT`, `DUPLICATE`, `BULK`. |
+| `status` | string | `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`. |
+| `progress` | number | 0-1. |
+| `result` | object | null | e.g. `{ fileId }` or `{ projectId }`. |
+| `error` | Problem | null |  |
+| `createdAt` | datetime | ISO 8601 UTC timestamp. |
+| `finishedAt` | datetime | ISO 8601 UTC timestamp. |
+
+## Endpoints
+
+### Meta & discovery
+
+Service information, the machine-readable spec and health. Useful as the first call of an agent.
+
+#### `GET /`
+
+**API version, links and server capabilities**  
+operationId: `getApiInfo` · scope: `public`
+
+Returns: `200`
+```json
+{
+  "name": "OurKanban API",
+  "version": "1.0.0",
+  "openapi": "/api/v1/openapi.json",
+  "mcp": "/api/v1/mcp",
+  "docs": "/docs/api"
+}
+```
+
+#### `GET /openapi.json`
+
+**OpenAPI 3.1 document of this API**  
+operationId: `getOpenApi` · scope: `public`
+
+Returns: `200`
+
+#### `GET /health`
+
+**Liveness / readiness check**  
+operationId: `getHealth` · scope: `public`
+
+Returns: `200`
+```json
+{
+  "status": "ok"
+}
+```
+
+#### `GET /changelog`
+
+**API changes and deprecations**  
+operationId: `getChangelog` · scope: `public`
+
+Returns: `200`
+
+#### `GET /auth/whoami`
+
+**Describe the current token: user, token type, scopes, restrictions, rate limit**  
+operationId: `whoAmI` · scope: `any`
+
+Returns: `200`
+```json
+{
+  "userId": "usr_12",
+  "tokenType": "API_KEY",
+  "apiKeyId": "key_4",
+  "scopes": [
+    "tasks:write"
+  ],
+  "projectIds": [
+    "prj_7Hq2"
+  ]
+}
+```
+
+#### `POST /mcp`
+
+**Model Context Protocol server (Streamable HTTP)**  
+operationId: `mcpEndpoint` · scope: `any`
+
+Exposes every operation in this reference as an MCP tool. See the "Using the API with LLM agents" guide.
+
+Returns: `200`
+
+### API keys
+
+Create and manage personal API keys. Requires a session token or a key with `keys:manage`.
+
+#### `GET /api-keys`
+
+**List your API keys**  
+operationId: `listApiKeys` · scope: `keys:manage` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` ApiKey[]
+
+#### `POST /api-keys`
+
+**Create an API key**  
+operationId: `createApiKey` · scope: `keys:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `name` | body | string | yes | Label. |
+| `scopes` | body | string[] | yes | Scopes to grant. |
+| `projectIds` | body | string[] |  | Restrict to projects. |
+| `workGroupIds` | body | string[] |  | Restrict to working groups. |
+| `expiresAt` | body | datetime |  | Optional expiry. |
+| `ipAllowlist` | body | string[] |  | CIDR ranges. |
+
+Request example:
+```json
+{
+  "name": "Claude agent",
+  "scopes": [
+    "read",
+    "tasks:write"
+  ],
+  "projectIds": [
+    "prj_7Hq2"
+  ],
+  "expiresAt": "2027-06-30T00:00:00Z"
+}
+```
+
+Returns: `201` ApiKey (with secret)
+```json
+{
+  "id": "key_4",
+  "name": "Claude agent",
+  "prefix": "okb_live_3f9c",
+  "secret": "okb_live_3f9c...(shown once)",
+  "scopes": [
+    "read",
+    "tasks:write"
+  ]
+}
+```
+
+#### `GET /api-keys/{keyId}`
+
+**Get a key (without secret)**  
+operationId: `getApiKey` · scope: `keys:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `keyId` | path | string | yes | ID |
+
+Returns: `200` ApiKey
+
+#### `PATCH /api-keys/{keyId}`
+
+**Rename, change scopes, restrictions or expiry**  
+operationId: `updateApiKey` · scope: `keys:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `keyId` | path | string | yes | ID |
+
+Returns: `200` ApiKey
+
+#### `POST /api-keys/{keyId}/rotate`
+
+**Issue a new secret; the old one keeps working for `graceSeconds`**  
+operationId: `rotateApiKey` · scope: `keys:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `keyId` | path | string | yes | ID |
+| `graceSeconds` | body | integer |  | 0-86400. Default 0. |
+
+Returns: `200` ApiKey (with secret)
+
+#### `DELETE /api-keys/{keyId}`
+
+**Revoke a key immediately**  
+operationId: `revokeApiKey` · scope: `keys:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `keyId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /api-keys/{keyId}/usage`
+
+**Request counts, errors and last calls of a key**  
+operationId: `getApiKeyUsage` · scope: `keys:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `keyId` | path | string | yes | ID |
+| `from` | query | datetime |  |  |
+| `to` | query | datetime |  |  |
+| `granularity` | query | string |  | `hour` or `day`. |
+
+Returns: `200`
+
+#### `GET /oauth/grants`
+
+**Third-party apps you have authorized**  
+operationId: `listOAuthGrants` · scope: `keys:manage` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200`
+
+#### `DELETE /oauth/grants/{grantId}`
+
+**Revoke an app's access**  
+operationId: `revokeOAuthGrant` · scope: `keys:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `grantId` | path | string | yes | ID |
+
+Returns: `204`
+
+### Me & users
+
+Your profile, preferences and avatar, and lookups of other users.
+
+#### `GET /me`
+
+**Get your profile**  
+operationId: `getMe` · scope: `profile:read`
+
+Returns: `200` User
+
+#### `PATCH /me`
+
+**Update username, locale, time zone**  
+operationId: `updateMe` · scope: `profile:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `username` | body | string |  |  |
+| `locale` | body | string |  |  |
+| `timeZone` | body | string |  |  |
+
+Returns: `200` User
+
+#### `POST /me/password`
+
+**Change or set your password (revokes other sessions)**  
+operationId: `changePassword` · scope: `profile:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `currentPassword` | body | string |  | Required if a password is set. |
+| `newPassword` | body | string | yes |  |
+
+Returns: `204`
+
+#### `PUT /me/avatar`
+
+**Upload a profile picture (multipart `file`, PNG/JPEG/WebP, max 2 MB)**  
+operationId: `uploadAvatar` · scope: `profile:write`
+
+Returns: `200` User
+
+#### `DELETE /me/avatar`
+
+**Remove your profile picture**  
+operationId: `deleteAvatar` · scope: `profile:write`
+
+Returns: `204`
+
+#### `GET /me/preferences`
+
+**UI and notification preferences**  
+operationId: `getPreferences` · scope: `profile:read`
+
+Returns: `200`
+
+#### `PATCH /me/preferences`
+
+**Update preferences (theme, email digests, notification channels)**  
+operationId: `updatePreferences` · scope: `profile:write`
+
+Returns: `200`
+
+#### `GET /me/tasks`
+
+**Tasks assigned to you across all projects**  
+operationId: `listMyTasks` · scope: `tasks:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `status` | query | string |  | `OPEN`, `DONE`, `ALL`. |
+| `dueBefore` | query | date |  |  |
+| `projectId` | query | string |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Task[]
+
+#### `GET /me/sessions`
+
+**Active browser sessions**  
+operationId: `listMySessions` · scope: `profile:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200`
+
+#### `POST /me/sessions/revoke-all`
+
+**Sign out everywhere (bumps token version)**  
+operationId: `revokeAllSessions` · scope: `profile:write`
+
+Returns: `204`
+
+#### `DELETE /me`
+
+**Schedule account deletion (7-day grace period)**  
+operationId: `deleteMe` · scope: `admin`
+
+Returns: `202`
+
+#### `POST /me/cancel-deletion`
+
+**Cancel a scheduled account deletion**  
+operationId: `cancelAccountDeletion` · scope: `profile:write`
+
+Returns: `200`
+
+#### `GET /users/{userId}`
+
+**Public profile of a user you share a group with**  
+operationId: `getUser` · scope: `profile:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `userId` | path | string | yes | ID |
+
+Returns: `200` PublicUser
+
+#### `GET /users`
+
+**Search users by username or email to invite them**  
+operationId: `searchUsers` · scope: `workgroups:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `q` | query | string | yes | Search text, min 2 chars. |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` PublicUser[]
+
+### Working groups
+
+Teams that own projects. The leader manages membership and projects.
+
+#### `GET /workgroups`
+
+**List the groups you belong to**  
+operationId: `listWorkGroups` · scope: `workgroups:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `role` | query | string |  | `LEADER` or `MEMBER`. |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` WorkGroup[]
+
+#### `POST /workgroups`
+
+**Create a group (you become leader)**  
+operationId: `createWorkGroup` · scope: `workgroups:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `name` | body | string | yes |  |
+| `description` | body | string |  |  |
+
+Returns: `201` WorkGroup
+
+#### `GET /workgroups/{workGroupId}`
+
+**Get a group**  
+operationId: `getWorkGroup` · scope: `workgroups:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+
+Returns: `200` WorkGroup
+
+#### `PATCH /workgroups/{workGroupId}`
+
+**Rename or edit description (leader)**  
+operationId: `updateWorkGroup` · scope: `workgroups:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+
+Returns: `200` WorkGroup
+
+#### `DELETE /workgroups/{workGroupId}`
+
+**Delete a group and all its projects (leader)**  
+operationId: `deleteWorkGroup` · scope: `admin` · dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Returns: `202` Job
+
+#### `POST /workgroups/{workGroupId}/transfer`
+
+**Make another member the leader**  
+operationId: `transferWorkGroup` · scope: `admin`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `userId` | body | string | yes |  |
+
+Returns: `200` WorkGroup
+
+#### `GET /workgroups/{workGroupId}/members`
+
+**List group members**  
+operationId: `listWorkGroupMembers` · scope: `workgroups:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` PublicUser[]
+
+#### `DELETE /workgroups/{workGroupId}/members/{userId}`
+
+**Remove a member (leader)**  
+operationId: `removeWorkGroupMember` · scope: `workgroups:write` · dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `userId` | path | string | yes | ID |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Returns: `204`
+
+#### `POST /workgroups/{workGroupId}/leave`
+
+**Leave a group (leaders must transfer first)**  
+operationId: `leaveWorkGroup` · scope: `workgroups:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /workgroups/{workGroupId}/invitations`
+
+**Pending and past invitations of a group**  
+operationId: `listWorkGroupInvitations` · scope: `workgroups:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `status` | query | string |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Invitation[]
+
+#### `POST /workgroups/{workGroupId}/invitations`
+
+**Invite users by user id, username or email**  
+operationId: `createInvitation` · scope: `workgroups:write` · idempotent, bulk
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `invitees` | body | string[] | yes | User ids, usernames or emails. |
+| `message` | body | string |  | Optional note. |
+| `projectIds` | body | string[] |  | Projects to add them to on acceptance. |
+
+Returns: `201` Invitation[]
+
+#### `DELETE /workgroups/{workGroupId}/invitations/{invitationId}`
+
+**Cancel a pending invitation**  
+operationId: `revokeInvitation` · scope: `workgroups:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `invitationId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /me/invitations`
+
+**Invitations sent to you**  
+operationId: `listMyInvitations` · scope: `workgroups:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Invitation[]
+
+#### `POST /me/invitations/{invitationId}/accept`
+
+**Accept an invitation**  
+operationId: `acceptInvitation` · scope: `workgroups:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `invitationId` | path | string | yes | ID |
+
+Returns: `200` WorkGroup
+
+#### `POST /me/invitations/{invitationId}/decline`
+
+**Decline an invitation**  
+operationId: `declineInvitation` · scope: `workgroups:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `invitationId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /workgroups/{workGroupId}/projects`
+
+**Projects of a group**  
+operationId: `listWorkGroupProjects` · scope: `projects:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `archived` | query | boolean |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Project[]
+
+### Projects
+
+Create, configure, archive, duplicate, export and import projects.
+
+#### `GET /projects`
+
+**All projects you can access**  
+operationId: `listProjects` · scope: `projects:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | query | string |  |  |
+| `archived` | query | boolean |  | Default false. |
+| `q` | query | string |  | Name search. |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Project[]
+
+#### `POST /workgroups/{workGroupId}/projects`
+
+**Create a project (optionally from a template)**  
+operationId: `createProject` · scope: `projects:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `name` | body | string | yes |  |
+| `description` | body | string |  |  |
+| `color` | body | string |  |  |
+| `templateId` | body | string |  | Start from a template (columns, labels, roles). |
+| `columns` | body | string[] |  | Initial column names. Default: To do, Doing, Done. |
+| `memberUserIds` | body | string[] |  | Group members to add. |
+
+Request example:
+```json
+{
+  "name": "Website relaunch",
+  "columns": [
+    "Backlog",
+    "Doing",
+    "Review",
+    "Done"
+  ]
+}
+```
+
+Returns: `201` Project
+
+#### `GET /projects/{projectId}`
+
+**Get a project**  
+operationId: `getProject` · scope: `projects:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `expand` | query | string |  | `columns,members,labels,roles` |
+
+Returns: `200` Project
+
+#### `PATCH /projects/{projectId}`
+
+**Update name, description, colour or settings**  
+operationId: `updateProject` · scope: `projects:write` · concurrency
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+
+Returns: `200` Project
+
+#### `DELETE /projects/{projectId}`
+
+**Permanently delete a project**  
+operationId: `deleteProject` · scope: `admin` · dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Returns: `204`
+
+#### `POST /projects/{projectId}/archive`
+
+**Archive (read-only)**  
+operationId: `archiveProject` · scope: `projects:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Project
+
+#### `POST /projects/{projectId}/unarchive`
+
+**Restore an archived project**  
+operationId: `unarchiveProject` · scope: `projects:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Project
+
+#### `POST /projects/{projectId}/duplicate`
+
+**Copy a project, optionally with tasks/events/blackboard**  
+operationId: `duplicateProject` · scope: `projects:write` · async, idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `name` | body | string | yes |  |
+| `workGroupId` | body | string |  | Target group. |
+| `include` | body | string[] |  | `tasks`, `events`, `blackboard`, `members`, `labels`. |
+
+Returns: `202` Job
+
+#### `POST /projects/{projectId}/move`
+
+**Move the project to another working group**  
+operationId: `moveProject` · scope: `admin`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `workGroupId` | body | string | yes |  |
+
+Returns: `200` Project
+
+#### `GET /projects/{projectId}/snapshot`
+
+**Compact full view of the board for agents**  
+operationId: `getProjectSnapshot` · scope: `projects:read`
+
+Returns project, columns (with ordered task summaries), members, labels and the next 14 days of events in one call. Use `detail=full` to include descriptions.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `detail` | query | string |  | `summary` (default) or `full`. |
+| `includeDone` | query | boolean |  | Include tasks in done columns. Default false. |
+
+Returns: `200`
+```json
+{
+  "project": {
+    "id": "prj_7Hq2",
+    "name": "Website relaunch"
+  },
+  "columns": [
+    {
+      "id": "col_todo",
+      "name": "To do",
+      "tasks": [
+        {
+          "id": "tsk_88",
+          "number": 42,
+          "title": "Fix login bug",
+          "priority": "HIGH",
+          "assignee": "ana",
+          "endDate": "2026-12-22"
+        }
+      ]
+    }
+  ],
+  "members": [
+    {
+      "id": "mem_5",
+      "displayName": "ana",
+      "roles": [
+        "Member"
+      ]
+    }
+  ],
+  "labels": [
+    {
+      "id": "lbl_bug",
+      "name": "bug"
+    }
+  ],
+  "upcomingEvents": [
+    {
+      "id": "evt_3",
+      "title": "Sprint review",
+      "startsAt": "2026-12-23T10:00:00Z"
+    }
+  ]
+}
+```
+
+#### `GET /projects/{projectId}/stats`
+
+**Throughput, cycle time, overdue and workload metrics**  
+operationId: `getProjectStats` · scope: `projects:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `from` | query | date |  |  |
+| `to` | query | date |  |  |
+| `groupBy` | query | string |  | `day`, `week`, `assignee`, `label`. |
+
+Returns: `200`
+
+#### `POST /projects/{projectId}/exports`
+
+**Export as JSON, CSV or ICS (async)**  
+operationId: `exportProject` · scope: `projects:read` · async
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `format` | body | string | yes | `JSON`, `CSV`, `ICS`. |
+| `include` | body | string[] |  | Sections, incl. `activity`. |
+
+Returns: `202` Job
+
+#### `POST /workgroups/{workGroupId}/imports`
+
+**Import from an OurKanban JSON export, CSV or Trello/Jira export file**  
+operationId: `importProject` · scope: `projects:write` · async, dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `fileId` | body | string | yes | Uploaded file. |
+| `source` | body | string | yes | `OURKANBAN`, `CSV`, `TRELLO`, `JIRA`. |
+| `mapping` | body | object |  | Column/field mapping for CSV. |
+
+Returns: `202` Job
+
+#### `GET /templates`
+
+**Built-in and saved project templates**  
+operationId: `listTemplates` · scope: `projects:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200`
+
+#### `POST /projects/{projectId}/save-as-template`
+
+**Save the project structure as a reusable template**  
+operationId: `saveAsTemplate` · scope: `projects:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `name` | body | string | yes |  |
+
+Returns: `200`
+
+#### `GET /projects/{projectId}/custom-fields`
+
+**Custom task field definitions**  
+operationId: `getCustomFields` · scope: `projects:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200`
+
+#### `PUT /projects/{projectId}/custom-fields`
+
+**Replace custom field definitions (`text`, `number`, `date`, `select`, `user`, `url`)**  
+operationId: `putCustomFields` · scope: `projects:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200`
+
+### Members, roles & permissions
+
+Who is in a project and what they can do.
+
+#### `GET /permissions`
+
+**Catalog of permission codes**  
+operationId: `listPermissions` · scope: `members:read`
+
+Returns: `200`
+```json
+{
+  "data": [
+    "PROJECT_VIEW",
+    "PROJECT_EDIT",
+    "PROJECT_DELETE",
+    "TASK_CREATE",
+    "TASK_EDIT",
+    "TASK_DELETE",
+    "COLUMN_MANAGE",
+    "LABEL_MANAGE",
+    "COMMENT_CREATE",
+    "EVENT_CREATE",
+    "EVENT_EDIT",
+    "EVENT_DELETE",
+    "BLACKBOARD_EDIT",
+    "MEMBER_ADD",
+    "MEMBER_REMOVE",
+    "ROLE_MANAGE",
+    "ANNOUNCEMENT_CREATE",
+    "ACTIVITY_VIEW",
+    "WEBHOOK_MANAGE"
+  ]
+}
+```
+
+#### `GET /projects/{projectId}/members`
+
+**List project members**  
+operationId: `listMembers` · scope: `members:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `roleId` | query | string |  |  |
+| `q` | query | string |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Member[]
+
+#### `GET /projects/{projectId}/members/me`
+
+**Your membership and effective permissions**  
+operationId: `getMyMembership` · scope: `members:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Member
+
+#### `POST /projects/{projectId}/members`
+
+**Add working-group users to the project**  
+operationId: `addMembers` · scope: `members:write` · bulk, idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `userIds` | body | string[] | yes |  |
+| `roleIds` | body | string[] |  | Default: the project default role. |
+
+Returns: `201` Member[]
+
+#### `GET /projects/{projectId}/members/{memberId}`
+
+**Get a member**  
+operationId: `getMember` · scope: `members:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `memberId` | path | string | yes | ID |
+
+Returns: `200` Member
+
+#### `PATCH /projects/{projectId}/members/{memberId}`
+
+**Change display name, avatar or roles**  
+operationId: `updateMember` · scope: `members:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `memberId` | path | string | yes | ID |
+| `displayName` | body | string |  |  |
+| `roleIds` | body | string[] |  | Replaces the role set. |
+
+Returns: `200` Member
+
+#### `DELETE /projects/{projectId}/members/{memberId}`
+
+**Remove a member (their tasks become unassigned or reassigned)**  
+operationId: `removeMember` · scope: `members:write` · dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `memberId` | path | string | yes | ID |
+| `reassignTo` | query | string |  | `mem_` id to receive their tasks. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Returns: `204`
+
+#### `POST /projects/{projectId}/leave`
+
+**Leave the project**  
+operationId: `leaveProject` · scope: `members:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /projects/{projectId}/roles`
+
+**Roles of a project**  
+operationId: `listRoles` · scope: `members:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Role[]
+
+#### `POST /projects/{projectId}/roles`
+
+**Create a custom role**  
+operationId: `createRole` · scope: `members:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `name` | body | string | yes |  |
+| `permissions` | body | string[] | yes |  |
+
+Returns: `201` Role
+
+#### `PATCH /projects/{projectId}/roles/{roleId}`
+
+**Rename or change permissions**  
+operationId: `updateRole` · scope: `members:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `roleId` | path | string | yes | ID |
+
+Returns: `200` Role
+
+#### `DELETE /projects/{projectId}/roles/{roleId}`
+
+**Delete a custom role**  
+operationId: `deleteRole` · scope: `members:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `roleId` | path | string | yes | ID |
+| `replaceWith` | query | string |  | Role for its members. |
+
+Returns: `204`
+
+### Columns
+
+Kanban columns (statuses) of a project.
+
+#### `GET /projects/{projectId}/columns`
+
+**List columns in order**  
+operationId: `listColumns` · scope: `tasks:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Column[]
+
+#### `POST /projects/{projectId}/columns`
+
+**Add a column**  
+operationId: `createColumn` · scope: `tasks:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `name` | body | string | yes |  |
+| `position` | body | integer |  | Default: last. |
+| `color` | body | string |  |  |
+| `wipLimit` | body | integer |  |  |
+| `isDone` | body | boolean |  |  |
+
+Returns: `201` Column
+
+#### `GET /projects/{projectId}/columns/{columnId}`
+
+**Get a column**  
+operationId: `getColumn` · scope: `tasks:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `columnId` | path | string | yes | ID |
+
+Returns: `200` Column
+
+#### `PATCH /projects/{projectId}/columns/{columnId}`
+
+**Rename, recolour, set WIP limit or done flag**  
+operationId: `updateColumn` · scope: `tasks:write` · concurrency
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `columnId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+
+Returns: `200` Column
+
+#### `DELETE /projects/{projectId}/columns/{columnId}`
+
+**Delete a column**  
+operationId: `deleteColumn` · scope: `tasks:write` · dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `columnId` | path | string | yes | ID |
+| `moveTasksTo` | query | string |  | Column to receive its tasks. Required if not empty. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Returns: `204`
+
+#### `PUT /projects/{projectId}/columns/order`
+
+**Set the full column order**  
+operationId: `reorderColumns` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `columnIds` | body | string[] | yes | All column ids in the new order. |
+
+Returns: `200` Column[]
+
+### Tasks
+
+Cards on the board: CRUD, moving, bulk operations and history.
+
+#### `GET /projects/{projectId}/tasks`
+
+**List and filter tasks**  
+operationId: `listTasks` · scope: `tasks:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `columnId` | query | string |  |  |
+| `assigneeId` | query | string |  | `mem_` id, `me` or `none`. |
+| `priority` | query | string |  |  |
+| `labelId` | query | string |  |  |
+| `status` | query | string |  | `OPEN`, `DONE`, `ALL`. |
+| `dueBefore` | query | date |  |  |
+| `dueAfter` | query | date |  |  |
+| `overdue` | query | boolean |  |  |
+| `updatedSince` | query | datetime |  | For incremental sync. |
+| `archived` | query | boolean |  |  |
+| `q` | query | string |  | Full-text search in title, description and comments. |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Task[]
+
+#### `POST /projects/{projectId}/tasks`
+
+**Create a task**  
+operationId: `createTask` · scope: `tasks:write` · idempotent, dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `Idempotency-Key` | header | string |  | Recommended. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+| `title` | body | string | yes |  |
+| `columnId` | body | string |  | Default: project default column. |
+| `description` | body | string |  | Markdown. |
+| `priority` | body | string |  | Default `MEDIUM`. |
+| `startDate` | body | date |  |  |
+| `endDate` | body | date |  |  |
+| `assigneeIds` | body | string[] |  |  |
+| `labelIds` | body | string[] |  |  |
+| `position` | body | string | number |  | `top`, `bottom` or a fractional index. |
+| `checklist` | body | string[] |  | Initial checklist items. |
+| `customFields` | body | object |  |  |
+
+Request example:
+```json
+{
+  "title": "Fix login bug",
+  "columnId": "col_todo",
+  "priority": "HIGH",
+  "endDate": "2026-12-22",
+  "assigneeIds": [
+    "mem_5"
+  ],
+  "labelIds": [
+    "lbl_bug"
+  ]
+}
+```
+
+Returns: `201` Task
+
+#### `GET /projects/{projectId}/tasks/{taskId}`
+
+**Get a task (also by number: `/tasks/42`)**  
+operationId: `getTask` · scope: `tasks:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `expand` | query | string |  | `assignees,labels,checklist,comments,column` |
+
+Returns: `200` Task
+
+#### `PATCH /projects/{projectId}/tasks/{taskId}`
+
+**Update any task field**  
+operationId: `updateTask` · scope: `tasks:write` · concurrency, dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Request example:
+```json
+{
+  "priority": "CRITICAL",
+  "endDate": null
+}
+```
+
+Returns: `200` Task
+
+#### `DELETE /projects/{projectId}/tasks/{taskId}`
+
+**Delete a task (goes to trash for 30 days)**  
+operationId: `deleteTask` · scope: `tasks:write` · dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Returns: `204`
+
+#### `POST /projects/{projectId}/tasks/{taskId}/move`
+
+**Move to another column and/or position**  
+operationId: `moveTask` · scope: `tasks:write` · concurrency
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `columnId` | body | string | yes |  |
+| `position` | body | string | number |  | `top`, `bottom`, or fractional index. |
+| `beforeTaskId` | body | string |  | Place before this task. |
+| `afterTaskId` | body | string |  | Place after this task. |
+
+Returns: `200` Task
+
+#### `POST /projects/{projectId}/tasks/{taskId}/duplicate`
+
+**Copy a task (optionally into another project)**  
+operationId: `duplicateTask` · scope: `tasks:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `projectId` | body | string |  |  |
+| `columnId` | body | string |  |  |
+
+Returns: `201` Task
+
+#### `POST /projects/{projectId}/tasks/{taskId}/archive`
+
+**Archive a task**  
+operationId: `archiveTask` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+
+Returns: `200` Task
+
+#### `POST /projects/{projectId}/tasks/{taskId}/restore`
+
+**Restore from archive or trash**  
+operationId: `restoreTask` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+
+Returns: `200` Task
+
+#### `GET /projects/{projectId}/tasks/{taskId}/history`
+
+**Activity entries for this task**  
+operationId: `getTaskHistory` · scope: `activity:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` ActivityEntry[]
+
+#### `POST /projects/{projectId}/tasks/bulk`
+
+**Create up to 100 tasks at once**  
+operationId: `bulkCreateTasks` · scope: `tasks:write` · bulk, idempotent, dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `tasks` | body | object[] | yes | Same shape as createTask. |
+| `atomic` | body | boolean |  | All or nothing. Default true. |
+
+Returns: `200` `{ data: Task[], errors: [] }`
+
+#### `PATCH /projects/{projectId}/tasks/bulk`
+
+**Apply a patch to many tasks (by ids or filter)**  
+operationId: `bulkUpdateTasks` · scope: `tasks:write` · bulk, dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `ids` | body | string[] |  | Task ids. |
+| `filter` | body | object |  | Same filters as listTasks. |
+| `patch` | body | object | yes | Fields to set, incl. `columnId`. |
+
+Request example:
+```json
+{
+  "filter": {
+    "columnId": "col_done",
+    "updatedBefore": "2026-11-01"
+  },
+  "patch": {
+    "archived": true
+  }
+}
+```
+
+Returns: `200` `{ matched, updated, errors }`
+
+#### `POST /projects/{projectId}/tasks/bulk-delete`
+
+**Delete many tasks**  
+operationId: `bulkDeleteTasks` · scope: `tasks:write` · bulk, dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `ids` | body | string[] | yes |  |
+
+Returns: `200`
+
+#### `GET /projects/{projectId}/trash`
+
+**Deleted tasks, events and elements (30-day retention)**  
+operationId: `listTrash` · scope: `tasks:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `type` | query | string |  | `TASK`, `EVENT` or `ELEMENT`. |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200`
+
+#### `POST /projects/{projectId}/trash/{trashId}/restore`
+
+**Restore a deleted task, event or element (gets a new id; `restoredFromId` links the old one)**  
+operationId: `restoreFromTrash` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `trashId` | path | string | yes | ID |
+
+Returns: `201`
+
+#### `DELETE /projects/{projectId}/trash/{trashId}`
+
+**Delete a trash item for good**  
+operationId: `purgeTrashItem` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `trashId` | path | string | yes | ID |
+
+Returns: `204`
+
+### Task details
+
+Labels, comments, checklists, attachments, dependencies and watchers.
+
+#### `GET /projects/{projectId}/labels`
+
+**Project labels**  
+operationId: `listLabels` · scope: `tasks:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Label[]
+
+#### `POST /projects/{projectId}/labels`
+
+**Create a label**  
+operationId: `createLabel` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `name` | body | string | yes |  |
+| `color` | body | string | yes |  |
+
+Returns: `201` Label
+
+#### `PATCH /projects/{projectId}/labels/{labelId}`
+
+**Edit a label**  
+operationId: `updateLabel` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `labelId` | path | string | yes | ID |
+
+Returns: `200` Label
+
+#### `DELETE /projects/{projectId}/labels/{labelId}`
+
+**Delete a label (removed from tasks)**  
+operationId: `deleteLabel` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `labelId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `PUT /projects/{projectId}/tasks/{taskId}/labels`
+
+**Replace the labels of a task**  
+operationId: `setTaskLabels` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `labelIds` | body | string[] | yes |  |
+
+Returns: `200` Task
+
+#### `GET /projects/{projectId}/tasks/{taskId}/comments`
+
+**Comments of a task**  
+operationId: `listComments` · scope: `tasks:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Comment[]
+
+#### `POST /projects/{projectId}/tasks/{taskId}/comments`
+
+**Add a comment (Markdown, `@username` mentions notify)**  
+operationId: `createComment` · scope: `tasks:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `body` | body | string | yes |  |
+| `parentId` | body | string |  | Reply to a comment. |
+
+Returns: `201` Comment
+
+#### `PATCH /projects/{projectId}/tasks/{taskId}/comments/{commentId}`
+
+**Edit your comment**  
+operationId: `updateComment` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `commentId` | path | string | yes | ID |
+
+Returns: `200` Comment
+
+#### `DELETE /projects/{projectId}/tasks/{taskId}/comments/{commentId}`
+
+**Delete a comment**  
+operationId: `deleteComment` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `commentId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `PUT /projects/{projectId}/tasks/{taskId}/comments/{commentId}/reactions/{emoji}`
+
+**Add your reaction**  
+operationId: `reactToComment` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `commentId` | path | string | yes | ID |
+| `emoji` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `DELETE /projects/{projectId}/tasks/{taskId}/comments/{commentId}/reactions/{emoji}`
+
+**Remove your reaction**  
+operationId: `unreactToComment` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `commentId` | path | string | yes | ID |
+| `emoji` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /projects/{projectId}/tasks/{taskId}/checklist`
+
+**Checklist items**  
+operationId: `listChecklist` · scope: `tasks:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+
+Returns: `200` ChecklistItem[]
+
+#### `POST /projects/{projectId}/tasks/{taskId}/checklist`
+
+**Add a checklist item**  
+operationId: `createChecklistItem` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `text` | body | string | yes |  |
+| `position` | body | integer |  |  |
+
+Returns: `201` ChecklistItem
+
+#### `PATCH /projects/{projectId}/tasks/{taskId}/checklist/{itemId}`
+
+**Edit, tick or reorder an item**  
+operationId: `updateChecklistItem` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `itemId` | path | string | yes | ID |
+
+Returns: `200` ChecklistItem
+
+#### `DELETE /projects/{projectId}/tasks/{taskId}/checklist/{itemId}`
+
+**Delete an item**  
+operationId: `deleteChecklistItem` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `itemId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /projects/{projectId}/tasks/{taskId}/attachments`
+
+**Files and links attached to a task**  
+operationId: `listTaskAttachments` · scope: `files:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+
+Returns: `200` File[]
+
+#### `POST /projects/{projectId}/tasks/{taskId}/attachments`
+
+**Attach an uploaded file or a URL**  
+operationId: `attachToTask` · scope: `files:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `fileId` | body | string |  |  |
+| `url` | body | string |  |  |
+
+Returns: `201`
+
+#### `DELETE /projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}`
+
+**Remove an attachment**  
+operationId: `detachFromTask` · scope: `files:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `attachmentId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /projects/{projectId}/tasks/{taskId}/dependencies`
+
+**Tasks blocking / blocked by this task**  
+operationId: `listDependencies` · scope: `tasks:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+
+Returns: `200`
+
+#### `POST /projects/{projectId}/tasks/{taskId}/dependencies`
+
+**Mark this task as blocked by another (cycles rejected)**  
+operationId: `addDependency` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `blockedByTaskId` | body | string | yes |  |
+
+Returns: `201`
+
+#### `DELETE /projects/{projectId}/tasks/{taskId}/dependencies/{blockedByTaskId}`
+
+**Remove a dependency**  
+operationId: `removeDependency` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+| `blockedByTaskId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `PUT /projects/{projectId}/tasks/{taskId}/watchers/me`
+
+**Get notified about changes to a task**  
+operationId: `watchTask` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `DELETE /projects/{projectId}/tasks/{taskId}/watchers/me`
+
+**Stop watching**  
+operationId: `unwatchTask` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `taskId` | path | string | yes | ID |
+
+Returns: `204`
+
+### Calendar & events
+
+Project calendar: events plus tasks with dates.
+
+#### `GET /projects/{projectId}/calendar`
+
+**Merged view of events and dated tasks in a range**  
+operationId: `getCalendar` · scope: `events:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `from` | query | date | yes |  |
+| `to` | query | date | yes |  |
+| `include` | query | string |  | `events,tasks`. Default both. |
+
+Returns: `200`
+
+#### `GET /projects/{projectId}/events`
+
+**List events**  
+operationId: `listEvents` · scope: `events:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `from` | query | datetime |  |  |
+| `to` | query | datetime |  |  |
+| `type` | query | string |  |  |
+| `attendeeId` | query | string |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Event[]
+
+#### `POST /projects/{projectId}/events`
+
+**Create an event**  
+operationId: `createEvent` · scope: `events:write` · idempotent, dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `title` | body | string | yes |  |
+| `type` | body | string |  | Default `MEETING`. |
+| `startsAt` | body | datetime | yes |  |
+| `endsAt` | body | datetime |  |  |
+| `allDay` | body | boolean |  |  |
+| `description` | body | string |  |  |
+| `location` | body | string |  |  |
+| `recurrence` | body | string |  | RRULE. |
+| `attendeeIds` | body | string[] |  |  |
+| `linkedTaskIds` | body | string[] |  |  |
+
+Request example:
+```json
+{
+  "title": "Sprint review",
+  "startsAt": "2026-12-23T10:00:00Z",
+  "endsAt": "2026-12-23T11:00:00Z",
+  "recurrence": "FREQ=WEEKLY;BYDAY=WE"
+}
+```
+
+Returns: `201` Event
+
+#### `GET /projects/{projectId}/events/{eventId}`
+
+**Get an event**  
+operationId: `getEvent` · scope: `events:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `eventId` | path | string | yes | ID |
+
+Returns: `200` Event
+
+#### `PATCH /projects/{projectId}/events/{eventId}`
+
+**Update an event (`scope=this|following|all` for recurring)**  
+operationId: `updateEvent` · scope: `events:write` · concurrency
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `eventId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `scope` | query | string |  |  |
+
+Returns: `200` Event
+
+#### `DELETE /projects/{projectId}/events/{eventId}`
+
+**Delete an event**  
+operationId: `deleteEvent` · scope: `events:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `eventId` | path | string | yes | ID |
+| `scope` | query | string |  |  |
+
+Returns: `204`
+
+#### `POST /projects/{projectId}/events/{eventId}/rsvp`
+
+**Accept / decline / tentative**  
+operationId: `respondToEvent` · scope: `events:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `eventId` | path | string | yes | ID |
+| `response` | body | string | yes | `ACCEPTED`, `DECLINED`, `TENTATIVE`. |
+
+Returns: `200`
+
+#### `GET /projects/{projectId}/calendar.ics`
+
+**Subscribable iCalendar feed (token in query for calendar apps)**  
+operationId: `getIcsFeed` · scope: `events:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `token` | query | string |  | Feed token from `POST /me/calendar-feeds`. |
+
+Returns: `200`
+
+#### `POST /me/calendar-feeds`
+
+**Create a private ICS feed URL (one project or all)**  
+operationId: `createCalendarFeed` · scope: `events:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectIds` | body | string[] |  |  |
+
+Returns: `201`
+
+#### `DELETE /me/calendar-feeds/{feedId}`
+
+**Revoke an ICS feed token**  
+operationId: `deleteCalendarFeed` · scope: `events:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `feedId` | path | string | yes | ID |
+
+Returns: `204`
+
+### Blackboard
+
+The project's grid canvas with notes, images, PDFs, links and references.
+
+#### `GET /projects/{projectId}/blackboard`
+
+**Grid bounds and all elements**  
+operationId: `getBlackboard` · scope: `blackboard:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Blackboard + elements
+
+#### `POST /projects/{projectId}/blackboard/resize`
+
+**Add or remove rows/columns at an edge**  
+operationId: `resizeBlackboard` · scope: `blackboard:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `edge` | body | string | yes | `TOP`, `BOTTOM`, `LEFT`, `RIGHT`. |
+| `delta` | body | integer | yes | +n adds, -n removes (only empty lines). |
+
+Returns: `200` Blackboard
+
+#### `POST /projects/{projectId}/blackboard/shrink-to-fit`
+
+**Trim empty rows and columns**  
+operationId: `shrinkBlackboard` · scope: `blackboard:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Blackboard
+
+#### `GET /projects/{projectId}/blackboard/elements`
+
+**List elements**  
+operationId: `listElements` · scope: `blackboard:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `staged` | query | boolean |  | Only unplaced elements. |
+| `attachmentType` | query | string |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` BlackboardElement[]
+
+#### `POST /projects/{projectId}/blackboard/elements`
+
+**Create an element (text, image, PDF, link, task/event reference)**  
+operationId: `createElement` · scope: `blackboard:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `type` | body | string | yes |  |
+| `attachmentType` | body | string |  |  |
+| `row` | body | integer |  | Omit to stage. |
+| `col` | body | integer |  |  |
+| `width` | body | integer |  | Default 1. |
+| `height` | body | integer |  | Default 1. |
+| `text` | body | string |  |  |
+| `fileId` | body | string |  | For IMAGE / PDF. |
+| `url` | body | string |  | For LINK. |
+| `reference` | body | object |  | `{ type, id }` for task/event references. |
+
+Returns: `201` BlackboardElement
+
+#### `GET /projects/{projectId}/blackboard/elements/{elementId}`
+
+**Get an element**  
+operationId: `getElement` · scope: `blackboard:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `elementId` | path | string | yes | ID |
+
+Returns: `200` BlackboardElement
+
+#### `PATCH /projects/{projectId}/blackboard/elements/{elementId}`
+
+**Edit content, geometry, link or reference**  
+operationId: `updateElement` · scope: `blackboard:write` · concurrency
+
+Geometry changes that would overlap other elements return 409.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `elementId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+
+Returns: `200` BlackboardElement
+
+#### `POST /projects/{projectId}/blackboard/elements/{elementId}/unstage`
+
+**Remove from the grid but keep it in the tray**  
+operationId: `unstageElement` · scope: `blackboard:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `elementId` | path | string | yes | ID |
+
+Returns: `200` BlackboardElement
+
+#### `DELETE /projects/{projectId}/blackboard/elements/{elementId}`
+
+**Delete an element**  
+operationId: `deleteElement` · scope: `blackboard:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `elementId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /link-preview`
+
+**Fetch title, description and image for a URL**  
+operationId: `getLinkPreview` · scope: `blackboard:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `url` | query | string | yes |  |
+
+Returns: `200`
+
+### Files
+
+Upload once, reference everywhere by `fileId`.
+
+#### `POST /files`
+
+**Upload a file (multipart `file`, or JSON `{ url }` to import)**  
+operationId: `uploadFile` · scope: `files:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `file` | body | binary |  | Multipart file. |
+| `url` | body | string |  | Alternatively, fetch from URL. |
+| `projectId` | body | string |  | Owner project (controls access). |
+
+Returns: `201` File
+
+#### `GET /files/{fileId}`
+
+**File metadata and signed download URL**  
+operationId: `getFile` · scope: `files:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `fileId` | path | string | yes | ID |
+
+Returns: `200` File
+
+#### `GET /files/{fileId}/content`
+
+**Download the bytes (302 to signed URL)**  
+operationId: `downloadFile` · scope: `files:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `fileId` | path | string | yes | ID |
+
+Returns: `200`
+
+#### `DELETE /files/{fileId}`
+
+**Delete a file and detach it everywhere**  
+operationId: `deleteFile` · scope: `files:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `fileId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /projects/{projectId}/files`
+
+**All files in a project**  
+operationId: `listProjectFiles` · scope: `files:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `mimeType` | query | string |  | Prefix match, e.g. `image/`. |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` File[]
+
+### Notifications & announcements
+
+Your inbox and project-wide announcements.
+
+#### `GET /me/notifications`
+
+**Your inbox**  
+operationId: `listNotifications` · scope: `notifications:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `unread` | query | boolean |  |  |
+| `kind` | query | string |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Notification[]
+
+#### `PATCH /me/notifications/{notificationId}`
+
+**Mark read / unread**  
+operationId: `markNotification` · scope: `notifications:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `notificationId` | path | string | yes | ID |
+| `read` | body | boolean | yes |  |
+
+Returns: `200`
+
+#### `POST /me/notifications/mark-all-read`
+
+**Mark everything read (optionally per project)**  
+operationId: `markAllNotificationsRead` · scope: `notifications:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | body | string |  |  |
+
+Returns: `204`
+
+#### `GET /projects/{projectId}/announcements`
+
+**Announcements of a project**  
+operationId: `listAnnouncements` · scope: `notifications:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200`
+
+#### `POST /projects/{projectId}/announcements`
+
+**Send an announcement to roles or members**  
+operationId: `createAnnouncement` · scope: `notifications:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `text` | body | string | yes |  |
+| `roleIds` | body | string[] |  | Recipients by role. Default all. |
+| `memberIds` | body | string[] |  |  |
+| `channels` | body | string[] |  | `IN_APP`, `EMAIL`. |
+
+Returns: `201`
+
+#### `DELETE /projects/{projectId}/announcements/{announcementId}`
+
+**Delete an announcement**  
+operationId: `deleteAnnouncement` · scope: `notifications:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `announcementId` | path | string | yes | ID |
+
+Returns: `204`
+
+### Activity log
+
+Immutable audit trail of every change, from the web app, the API or agents.
+
+#### `GET /projects/{projectId}/activity`
+
+**Activity of a project**  
+operationId: `listProjectActivity` · scope: `activity:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `event` | query | string |  | Pattern, e.g. `task.*`. |
+| `actorUserId` | query | string |  |  |
+| `apiKeyId` | query | string |  |  |
+| `source` | query | string |  | `WEB`, `API`, `MCP`, ... |
+| `subjectId` | query | string |  | Any object id. |
+| `from` | query | datetime |  |  |
+| `to` | query | datetime |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` ActivityEntry[]
+
+#### `GET /workgroups/{workGroupId}/activity`
+
+**Activity across a working group (leader)**  
+operationId: `listWorkGroupActivity` · scope: `activity:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `workGroupId` | path | string | yes | ID |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` ActivityEntry[]
+
+#### `GET /me/activity`
+
+**Everything you (and your keys) did**  
+operationId: `listMyActivity` · scope: `activity:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` ActivityEntry[]
+
+#### `GET /activity/{activityId}`
+
+**One entry with full diff**  
+operationId: `getActivityEntry` · scope: `activity:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `activityId` | path | string | yes | ID |
+
+Returns: `200` ActivityEntry
+
+#### `GET /webhooks/event-types`
+
+**All event types (`project.created`, `task.moved`, `member.added`, ...)**  
+operationId: `listEventTypes` · scope: `public`
+
+Returns: `200`
+
+### Search
+
+One search box over everything you can see.
+
+#### `GET /search`
+
+**Full-text search across groups, projects, tasks, comments, events and blackboard notes**  
+operationId: `search` · scope: `read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `q` | query | string | yes |  |
+| `types` | query | string |  | e.g. `task,comment`. |
+| `projectId` | query | string |  |  |
+| `workGroupId` | query | string |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200`
+```json
+{
+  "data": [
+    {
+      "type": "TASK",
+      "id": "tsk_88",
+      "projectId": "prj_7Hq2",
+      "title": "#42 Fix login bug",
+      "highlight": "Google sign-in <em>loops</em>"
+    }
+  ],
+  "hasMore": false
+}
+```
+
+### Webhooks
+
+Push events to your own HTTPS endpoints.
+
+#### `GET /webhooks`
+
+**Your webhooks**  
+operationId: `listWebhooks` · scope: `webhooks:manage` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Webhook[]
+
+#### `POST /webhooks`
+
+**Register an endpoint**  
+operationId: `createWebhook` · scope: `webhooks:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `url` | body | string | yes |  |
+| `events` | body | string[] | yes |  |
+| `projectIds` | body | string[] |  |  |
+| `description` | body | string |  |  |
+
+Returns: `201` Webhook (with secret)
+
+#### `GET /webhooks/{webhookId}`
+
+**Get a webhook**  
+operationId: `getWebhook` · scope: `webhooks:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `webhookId` | path | string | yes | ID |
+
+Returns: `200` Webhook
+
+#### `PATCH /webhooks/{webhookId}`
+
+**Change URL, events, filters or pause it**  
+operationId: `updateWebhook` · scope: `webhooks:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `webhookId` | path | string | yes | ID |
+
+Returns: `200` Webhook
+
+#### `DELETE /webhooks/{webhookId}`
+
+**Delete a webhook**  
+operationId: `deleteWebhook` · scope: `webhooks:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `webhookId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `POST /webhooks/{webhookId}/rotate-secret`
+
+**New signing secret**  
+operationId: `rotateWebhookSecret` · scope: `webhooks:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `webhookId` | path | string | yes | ID |
+
+Returns: `200`
+
+#### `POST /webhooks/{webhookId}/ping`
+
+**Send a test `ping` event**  
+operationId: `pingWebhook` · scope: `webhooks:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `webhookId` | path | string | yes | ID |
+
+Returns: `200`
+
+#### `GET /webhooks/{webhookId}/deliveries`
+
+**Recent deliveries with status and response**  
+operationId: `listDeliveries` · scope: `webhooks:manage` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `webhookId` | path | string | yes | ID |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200`
+
+#### `POST /webhooks/{webhookId}/deliveries/{deliveryId}/redeliver`
+
+**Retry a delivery**  
+operationId: `redeliver` · scope: `webhooks:manage`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `webhookId` | path | string | yes | ID |
+| `deliveryId` | path | string | yes | ID |
+
+Returns: `202`
+
+### Realtime, batch & jobs
+
+Streaming changes, combining calls and tracking long-running work.
+
+#### `GET /stream`
+
+**Server-Sent Events stream of activity**  
+operationId: `streamEvents` · scope: `read`
+
+Response is `text/event-stream`. Each message: `id: act_..`, `event: task.moved`, `data: <ActivityEntry JSON>`. A `heartbeat` comment is sent every 25 s.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projects` | query | string |  | Comma-separated project ids. |
+| `events` | query | string |  | Patterns. |
+| `Last-Event-ID` | header | string |  | Resume after this event. |
+
+Returns: `200`
+
+#### `POST /batch`
+
+**Run up to 50 operations in one request**  
+operationId: `batch` · scope: `any` · bulk, idempotent, dry-run
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `atomic` | body | boolean |  | Roll everything back if one fails. Default false. |
+| `operations` | body | object[] | yes | `{ id, method, path, body }`. Later ops can reference earlier results with `$ref:<id>.field`. |
+
+Request example:
+```json
+{
+  "atomic": true,
+  "operations": [
+    {
+      "id": "col",
+      "method": "POST",
+      "path": "/projects/prj_7Hq2/columns",
+      "body": {
+        "name": "QA"
+      }
+    },
+    {
+      "id": "t1",
+      "method": "POST",
+      "path": "/projects/prj_7Hq2/tasks",
+      "body": {
+        "title": "Test checkout",
+        "columnId": "$ref:col.id"
+      }
+    }
+  ]
+}
+```
+
+Returns: `200`
+```json
+{
+  "results": [
+    {
+      "id": "col",
+      "status": 201,
+      "body": {
+        "id": "col_qa"
+      }
+    },
+    {
+      "id": "t1",
+      "status": 201,
+      "body": {
+        "id": "tsk_90"
+      }
+    }
+  ]
+}
+```
+
+#### `GET /jobs/{jobId}`
+
+**Status and result of an async job**  
+operationId: `getJob` · scope: `any`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `jobId` | path | string | yes | ID |
+
+Returns: `200` Job
+
+#### `POST /jobs/{jobId}/cancel`
+
+**Cancel a queued or running job**  
+operationId: `cancelJob` · scope: `any`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `jobId` | path | string | yes | ID |
+
+Returns: `200` Job
+

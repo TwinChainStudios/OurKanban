@@ -16,6 +16,7 @@ public class Task {
 
     private String title;
 
+    @Column(length = 5000)
     private String description;
 
     @Enumerated(EnumType.STRING)
