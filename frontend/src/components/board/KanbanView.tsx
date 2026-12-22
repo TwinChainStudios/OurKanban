@@ -444,7 +444,7 @@ function BoardColumnView({
 
   return (
     <div
-      className="flex h-full w-[85vw] max-w-[320px] shrink-0 flex-col rounded-xl border border-border bg-card/40"
+      className="group/column flex h-full w-[85vw] max-w-[320px] shrink-0 flex-col rounded-xl border border-border bg-card/40"
       data-testid={`column-${column.id}`}
     >
       <div className="flex items-center justify-between border-b border-border px-4 py-3 shrink-0">
@@ -465,7 +465,7 @@ function BoardColumnView({
         {canRemoveColumn && onRemoveColumn ? (
           <button
             type="button"
-            className="rounded-full p-2 text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
+            className="rounded-full p-2 text-muted-foreground opacity-0 transition hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
             onClick={() => onRemoveColumn(column.id)}
             aria-label={`Remove ${column.name}`}
           >
