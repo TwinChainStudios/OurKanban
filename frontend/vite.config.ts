@@ -4,6 +4,9 @@ import path from 'path'
 
 export default defineConfig({
   plugins: [react()],
+  // sockjs-client expects Node's `global`. An inline script can't define it in
+  // index.html, because the Content-Security-Policy in nginx.conf blocks inline scripts.
+  define: { global: 'globalThis' },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
