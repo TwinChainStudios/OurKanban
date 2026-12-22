@@ -66,9 +66,13 @@ public class ApiRequestFilter extends OncePerRequestFilter {
                 ctx.scopes = k.scopes();
                 ctx.keyProjectIds = k.projectIds();
                 ctx.keyWorkGroupIds = k.workGroupIds();
+            } else if (auth.getDetails() instanceof OAuthPrincipal o) {
+                ctx.tokenType = ApiContext.TokenType.OAUTH;
+                ctx.grantId = o.grantId();
+                ctx.scopes = o.scopes();
+                if (ctx.agent == null) ctx.agent = o.appName();
             }
-            String bucket = ctx.apiKeyId != null ? "key:" + ctx.apiKeyId : "user:" + ctx.userId;
-            if (!consume(bucket, 1, response)) {
+            if (!consume(ctx.rateBucket(), 1, response)) {
                 ApiPaths.problem(response, 429, "rate_limited", "Too many requests. Retry after the time in Retry-After.");
                 return;
             }

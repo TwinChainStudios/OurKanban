@@ -12,6 +12,7 @@ import type { MeResponse } from '@app-types/auth'
 import { UserAvatar } from '@components/shared/UserAvatar'
 import GoogleSignInButton from '@components/account/auth/GoogleSignInButton'
 import { ApiKeysSection } from './ApiKeysSection'
+import { ConnectedAppsSection } from './ConnectedAppsSection'
 
 interface Props {
   open: boolean
@@ -250,6 +251,7 @@ export const AccountSettingsDialog: React.FC<Props> = ({ open, onOpenChange }) =
           </Button>
         </form>
 
+        <ConnectedAppsSection />
         <ApiKeysSection />
 
         <DialogFooter>

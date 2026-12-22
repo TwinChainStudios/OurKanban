@@ -39,6 +39,17 @@ public final class Scopes {
         return out;
     }
 
+    /**
+     * What a third-party app gets for "read" / "write". Unlike an API key, an app can never
+     * change the account itself (password, sessions), so profile:write is left out. The
+     * shortcuts are removed too, so that expanding the result again adds nothing.
+     */
+    public static Set<String> expandForApp(Iterable<String> granted) {
+        Set<String> out = expand(granted);
+        out.removeAll(Set.of("read", "write", "profile:write"));
+        return out;
+    }
+
     public static boolean satisfies(Set<String> expanded, String required) {
         if (required.equals("any") || required.equals("public")) return true;
         if (required.equals("read")) return expanded.stream().anyMatch(s -> s.endsWith(":read"));

@@ -33,6 +33,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
             new Rule("register", "POST", Pattern.compile("^/auth/register$"), 5, Duration.ofMinutes(10)),
             new Rule("resend", "POST", Pattern.compile("^/auth/resend-verification$"), 3, Duration.ofMinutes(10)),
             new Rule("password", "PATCH", Pattern.compile("^/auth/password$"), 5, Duration.ofMinutes(10)),
+            new Rule("oauth-register", "POST", Pattern.compile("^/v1/oauth/register$"), 30, Duration.ofMinutes(10)),
+            new Rule("oauth-token", "POST", Pattern.compile("^/v1/oauth/(token|revoke)$"), 120, Duration.ofMinutes(1)),
             new Rule("link-preview", "GET", Pattern.compile("^/projects/\\d+/blackboard/link-preview$"), 30, Duration.ofMinutes(1)));
 
     private static final int MAX_TRACKED_KEYS = 10_000;

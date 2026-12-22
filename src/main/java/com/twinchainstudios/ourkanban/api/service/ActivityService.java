@@ -49,7 +49,7 @@ public class ActivityService {
             "blackboard.created", "blackboard.updated", "blackboard.deleted", "blackboard.restored",
             "element.created", "element.updated", "element.deleted", "element.restored",
             "file.uploaded", "file.deleted", "announcement.created", "announcement.deleted",
-            "user.updated", "apikey.created", "apikey.updated", "apikey.rotated", "apikey.revoked",
+            "user.updated", "apikey.created", "apikey.updated", "apikey.rotated", "apikey.revoked", "app.authorized", "app.revoked",
             "webhook.created", "webhook.updated", "webhook.deleted", "ping");
 
     private final ActivityRepo repo;
@@ -104,13 +104,14 @@ public class ActivityService {
                 e.userId = actor.userId;
                 e.username = actor.username;
                 e.apiKeyId = actor.apiKeyId;
+                e.appId = actor.grantId;
                 e.agent = actor.agent;
                 e.agentReason = actor.agentReason;
                 e.source = actor.source;
                 e.requestId = actor.requestId;
                 e.ip = actor.ip;
                 e.userAgent = actor.userAgent;
-                e.actorType = actor.apiKeyId != null ? "API_KEY" : "USER";
+                e.actorType = actor.apiKeyId != null ? "API_KEY" : actor.grantId != null ? "OAUTH_APP" : "USER";
             } else {
                 e.actorType = "SYSTEM";
                 e.source = "SYSTEM";
