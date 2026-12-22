@@ -274,7 +274,8 @@ export function KanbanView({
                     <div
                       ref={dragProvided.innerRef}
                       {...dragProvided.draggableProps}
-                      className="snap-center h-full"
+                      // Stretched to the tallest column, so a task can be dropped at any height.
+                      className="flex snap-center"
                     >
                       <BoardColumnView
                         column={column}
@@ -454,7 +455,7 @@ function BoardColumnView({
 
   return (
     <div
-      className="group/column flex h-full w-[85vw] max-w-[320px] shrink-0 flex-col rounded-xl border border-border bg-card/40"
+      className="group/column flex w-[85vw] max-w-[320px] shrink-0 flex-col rounded-xl border border-border bg-card/40"
       data-testid={`column-${column.id}`}
     >
       <div className="flex items-center justify-between border-b border-border px-4 py-3 shrink-0">
@@ -490,7 +491,7 @@ function BoardColumnView({
             ref={provided.innerRef}
             {...provided.droppableProps}
             className={`flex-1 space-y-3 p-3 overflow-y-auto transition-colors ${
-              snapshot.isDraggingOver ? 'bg-zinc-900/30' : ''
+              snapshot.isDraggingOver ? 'rounded-b-xl bg-accent/60' : ''
             }`}
           >
             {tasks.length > 0 ? (

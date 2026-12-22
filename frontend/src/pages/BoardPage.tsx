@@ -563,9 +563,17 @@ export default function BoardPage() {
               </TabsContent>
 
               <TabsContent value="calendar" className="m-0 flex-1 flex flex-col min-h-0">
+                {/* Events have no assignee or priority, so the filters leave them alone. */}
+                <TaskFilterBar
+                  filters={filters}
+                  onChange={setFilters}
+                  items={tasks.filter((task) => task.startDate || task.endDate)}
+                  members={groupMembers}
+                  currentUserId={currentUserAsMember.id}
+                />
                 <CalendarView
                   project={project}
-                  tasks={tasks}
+                  tasks={tasks.filter((task) => matchesTaskFilters(task, filters))}
                   events={events}
                   currentUser={currentUserAsMember}
                   selectedItemId={selectedItemId}
