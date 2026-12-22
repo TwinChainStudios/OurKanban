@@ -12,6 +12,8 @@ import { TopBar } from '@components/shared/TopBar'
 import { Button } from '@components/shared/ui/button'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@components/shared/ui/tabs'
 import { KanbanView, type Task, type Priority } from '@components/board/KanbanView'
+import { TaskFilterBar } from '@components/board/filters/TaskFilterBar'
+import { NO_FILTERS, matchesTaskFilters, type TaskFilters } from '@lib/taskFilters'
 import { BlackboardView } from '@components/board/blackboard/BlackboardView'
 import { CalendarView, type CalendarEvent } from '@components/board/CalendarView'
 import { Layout, CalendarDays, Columns, LayoutGrid, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
@@ -38,6 +40,8 @@ export default function BoardPage() {
   const [columns, setColumns] = useState<BoardColumn[]>([])
   const [groupMembers, setGroupMembers] = useState<Member[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
+  // Kept here, not in a view, so that every view can share the same filters.
+  const [filters, setFilters] = useState<TaskFilters>(NO_FILTERS)
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [selectedItemType, setSelectedItemType] = useState<'task' | 'event' | null>(null)
@@ -532,10 +536,18 @@ export default function BoardPage() {
           <div className="flex flex-1 gap-6 overflow-clip min-h-0">
             <div className="flex-1 flex flex-col min-w-0 h-full overflow-clip">
               <TabsContent value="kanban" className="m-0 flex-1 flex flex-col min-h-0">
+                <TaskFilterBar
+                  filters={filters}
+                  onChange={setFilters}
+                  items={tasks}
+                  members={groupMembers}
+                  currentUserId={currentUserAsMember.id}
+                />
                 <KanbanView
                   project={project}
                   columns={columns}
                   tasks={tasks}
+                  isTaskVisible={(task) => matchesTaskFilters(task, filters)}
                   currentUser={currentUserAsMember}
                   groupMembers={groupMembers}
                   selectedTaskId={selectedItemType === 'task' ? selectedItemId : null}

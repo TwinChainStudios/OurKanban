@@ -46,6 +46,8 @@ interface Props {
   project: ProjectSummary
   columns: BoardColumn[]
   tasks: Task[]
+  /** Which tasks to show. `tasks` must stay complete, because changes are applied to the whole list. */
+  isTaskVisible?: (task: Task) => boolean
   currentUser: Member
   groupMembers: Member[]
   selectedTaskId: string | null
@@ -77,6 +79,7 @@ export function KanbanView({
   project,
   columns,
   tasks,
+  isTaskVisible = () => true,
   currentUser,
   groupMembers = [],
   selectedTaskId,
@@ -240,6 +243,7 @@ export function KanbanView({
 
   const liveMovingTasks = tasks.filter(
     (t) =>
+      isTaskVisible(t) &&
       Boolean(t.moverName && t.moverName !== currentUser.username) &&
       ((t.positionX ?? 0) > 1 || (t.positionY ?? 0) > 1)
   )
@@ -278,8 +282,11 @@ export function KanbanView({
                         currentUser={currentUser}
                         groupMembers={groupMembers}
                         tasks={tasks
-                          .filter((task) => task.columnId === column.id && task.type !== 'event')
+                          .filter((task) => task.columnId === column.id && task.type !== 'event' && isTaskVisible(task))
                           .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))}
+                        hiddenCount={
+                          tasks.filter((t) => t.columnId === column.id && t.type !== 'event' && !isTaskVisible(t)).length
+                        }
                         selectedTaskId={selectedTaskId}
                         onAddTask={handleCreateTask}
                         onDeleteTask={handleDeleteTask}
@@ -380,6 +387,7 @@ function BoardColumnView({
   currentUser,
   groupMembers = [],
   tasks,
+  hiddenCount,
   selectedTaskId,
   onAddTask,
   onSelectTask,
@@ -392,6 +400,8 @@ function BoardColumnView({
   currentUser: Member
   groupMembers: Member[]
   tasks: Task[]
+  /** Tasks in this column that the filters leave out. */
+  hiddenCount: number
   selectedTaskId: string | null
   onAddTask: (columnId: number, task: Omit<Task, 'id' | 'columnId' | 'author'>) => void
   onDeleteTask: (taskId: string) => void
@@ -560,7 +570,9 @@ function BoardColumnView({
               })
             ) : (
               <div className="rounded-xl border border-dashed border-border bg-card/60 p-4 text-center text-xs text-muted-foreground">
-                No tasks yet. Add one to this column.
+                {hiddenCount > 0
+                  ? `${hiddenCount} ${hiddenCount === 1 ? 'task' : 'tasks'} hidden by filters.`
+                  : 'No tasks yet. Add one to this column.'}
               </div>
             )}
             {provided.placeholder}
