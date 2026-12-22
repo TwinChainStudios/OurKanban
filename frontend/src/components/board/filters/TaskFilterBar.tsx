@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Flag, User as UserIcon, X } from 'lucide-react'
 import type { Member } from '@app-types/workgroup'
 import { UserAvatar } from '@components/shared/UserAvatar'
@@ -22,10 +23,12 @@ interface Props {
   items: FilterableTask[]
   members: Member[]
   currentUserId: number
+  /** Other controls of the view, shown after the filters. */
+  children?: ReactNode
 }
 
 /** Person and priority filters. Usable above any view whose items have an assignee and a priority. */
-export function TaskFilterBar({ filters, onChange, items, members, currentUserId }: Props) {
+export function TaskFilterBar({ filters, onChange, items, members, currentUserId, children }: Props) {
   const active = hasActiveFilters(filters)
   const shown = active ? items.filter((item) => matchesTaskFilters(item, filters)).length : items.length
 
@@ -99,6 +102,7 @@ export function TaskFilterBar({ filters, onChange, items, members, currentUserId
           </span>
         </>
       )}
+      {children}
     </div>
   )
 }

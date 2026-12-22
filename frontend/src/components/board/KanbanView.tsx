@@ -19,10 +19,15 @@ import { Input } from '@components/shared/ui/input'
 import {
   Plus,
   Trash2,
+  EllipsisVertical,
+  Grip,
   GripVertical,
   User as UserIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { useMediaQuery } from '@hooks/useMediaQuery'
+import { taskAppearance } from '@lib/taskSize'
+import { LAYOUT_LABELS, layoutTracks, loadLayouts, nextLayout, saveLayout, type ColumnLayout } from '@lib/columnLayout'
 import { BoardScrollbar } from './BoardScrollbar'
 
 export type Priority = 'low' | 'medium' | 'high'
@@ -49,6 +54,8 @@ interface Props {
   tasks: Task[]
   /** Which tasks to show. `tasks` must stay complete, because changes are applied to the whole list. */
   isTaskVisible?: (task: Task) => boolean
+  /** Size of the tasks, where 1 is the normal one. */
+  taskSize?: number
   currentUser: Member
   groupMembers: Member[]
   selectedTaskId: string | null
@@ -64,6 +71,9 @@ const defaultColumns: BoardColumn[] = [
   { id: 2, name: 'Doing', position: 20 },
   { id: 3, name: 'Done', position: 30 },
 ]
+
+// The dots show how many tasks sit side by side.
+const LAYOUT_ICONS = { single: EllipsisVertical, double: GripVertical, square: Grip }
 
 function getInitials(name?: string) {
   if (!name) return ''
@@ -81,6 +91,7 @@ export function KanbanView({
   columns,
   tasks,
   isTaskVisible = () => true,
+  taskSize = 1,
   currentUser,
   groupMembers = [],
   selectedTaskId,
@@ -286,6 +297,7 @@ export function KanbanView({
                         tasks={tasks
                           .filter((task) => task.columnId === column.id && task.type !== 'event' && isTaskVisible(task))
                           .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))}
+                        taskSize={taskSize}
                         hiddenCount={
                           tasks.filter((t) => t.columnId === column.id && t.type !== 'event' && !isTaskVisible(t)).length
                         }
@@ -389,6 +401,7 @@ function BoardColumnView({
   currentUser,
   groupMembers = [],
   tasks,
+  taskSize,
   hiddenCount,
   selectedTaskId,
   onAddTask,
@@ -402,6 +415,7 @@ function BoardColumnView({
   currentUser: Member
   groupMembers: Member[]
   tasks: Task[]
+  taskSize: number
   /** Tasks in this column that the filters leave out. */
   hiddenCount: number
   selectedTaskId: string | null
@@ -413,6 +427,21 @@ function BoardColumnView({
   dragHandleProps?: any
 }) {
   const [addingTask, setAddingTask] = useState(false)
+  const [layout, setLayout] = useState<ColumnLayout>(() => loadLayouts()[column.id] ?? 'single')
+  // Phones only have room for one task per row.
+  const wide = useMediaQuery('(min-width: 640px)')
+  const appearance = taskAppearance(taskSize)
+  const cardWidth = 294 * taskSize
+  const tracks = wide ? layoutTracks(layout, tasks.length, { width: cardWidth + 12, height: appearance.height }) : 1
+  const LayoutIcon = LAYOUT_ICONS[wide ? layout : 'double']
+
+  function cycleLayout() {
+    if (!wide) return
+    const next = nextLayout(layout)
+    setLayout(next)
+    saveLayout(column.id, next)
+  }
+
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [startDate, setStartDate] = useState('')
@@ -457,19 +486,33 @@ function BoardColumnView({
   return (
     <div
       className="group/column flex w-[85vw] max-w-[320px] shrink-0 flex-col rounded-xl border border-border bg-card/40"
+      // The cards, the 12px gaps between them, and the column's own padding and border.
+      style={wide ? { width: tracks * cardWidth + (tracks - 1) * 12 + 26, maxWidth: 'none' } : undefined}
       data-testid={`column-${column.id}`}
     >
       <div className="flex items-center justify-between border-b border-border px-4 py-3 shrink-0">
-        <div className="flex items-center gap-2">
-          {dragHandleProps && (
-            <div
-              {...dragHandleProps}
-              className="cursor-grab text-muted-foreground-subtle hover:text-foreground-secondary active:cursor-grabbing opacity-0 transition focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
-            >
-              <GripVertical className="h-4 w-4" />
-            </div>
+        {/* Click to change the layout, drag to move the column (leaders only). */}
+        <div
+          role="button"
+          tabIndex={0}
+          {...dragHandleProps}
+          onClick={cycleLayout}
+          onKeyDown={(e) => e.key === 'Enter' && cycleLayout()}
+          title={
+            wide
+              ? `Layout: ${LAYOUT_LABELS[layout]}. Click to change${dragHandleProps ? ', drag to move' : ''}`
+              : undefined
+          }
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            dragHandleProps ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+          }`}
+          data-testid={`column-handle-${column.id}`}
+          data-layout={layout}
+        >
+          {(wide || dragHandleProps) && (
+            <LayoutIcon className="h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition group-focus-within/column:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100" />
           )}
-          <span className="font-heading text-sm font-medium uppercase tracking-[0.15em] text-foreground-secondary">
+          <span className="truncate font-heading text-sm font-medium uppercase tracking-[0.15em] text-foreground-secondary">
             {column.name}
           </span>
         </div>
@@ -491,7 +534,8 @@ function BoardColumnView({
           <div
             ref={provided.innerRef}
             {...provided.droppableProps}
-            className={`flex-1 space-y-3 p-3 overflow-y-auto transition-colors ${
+            style={tracks > 1 ? { gridTemplateColumns: `repeat(${tracks}, minmax(0, 1fr))` } : undefined}
+            className={`flex-1 p-3 overflow-y-auto transition-colors ${tracks > 1 ? 'grid content-start gap-3' : 'space-y-3'} ${
               snapshot.isDraggingOver ? 'rounded-b-xl bg-accent/60' : ''
             }`}
           >
@@ -515,9 +559,16 @@ function BoardColumnView({
                         ref={taskProvided.innerRef}
                         {...taskProvided.draggableProps}
                         {...taskProvided.dragHandleProps}
+                        // The drag library makes room vertically, which would overlap tasks placed
+                        // side by side. Tasks are sorted by title, so no gap is needed.
+                        style={
+                          tracks > 1 && !taskSnapshot.isDragging
+                            ? { ...taskProvided.draggableProps.style, transform: 'none' }
+                            : taskProvided.draggableProps.style
+                        }
                         data-task-item="true"
                         onClick={() => !isBeingMovedByOther && onSelectTask(task)}
-                        className={`group relative rounded-2xl border bg-background p-4 transition ${priorityBorder} ${
+                        className={`group relative rounded-2xl border bg-background transition ${priorityBorder} ${
                           isBeingMovedByOther
                             ? 'opacity-70 cursor-not-allowed border-warning/50 ring-2 ring-warning/30'
                             : `cursor-pointer hover:border-y-border-hover hover:border-r-border-hover ${taskRingClass(isSelected, isAssignedToMe)}`
@@ -532,33 +583,39 @@ function BoardColumnView({
                           </span>
                         )}
 
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="font-semibold text-foreground-secondary">{task.title}</p>
-                            <p className="mt-1 text-xs leading-5 text-muted-foreground line-clamp-2">
-                              {task.description || (
-                                <span className="italic text-muted-foreground-subtle">No description</span>
+                        <div className="p-4" style={{ zoom: appearance.zoom }}>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="break-words font-semibold text-foreground-secondary">{task.title}</p>
+                              {appearance.showDescription && (
+                                <p className="mt-1 text-xs leading-5 text-muted-foreground line-clamp-2">
+                                  {task.description || (
+                                    <span className="italic text-muted-foreground-subtle">No description</span>
+                                  )}
+                                </p>
                               )}
-                            </p>
+                            </div>
                           </div>
-                        </div>
 
-                        {task.assignee && (
-                          <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-assignee-text bg-assignee/10 px-2 py-0.5 rounded-full w-max border border-assignee/40">
-                            <UserIcon className="h-3 w-3 text-assignee-text" />
-                            <span className="truncate">{task.assignee.username}</span>
-                          </div>
-                        )}
+                          {task.assignee && (
+                            <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-assignee-text bg-assignee/10 px-2 py-0.5 rounded-full w-max max-w-full border border-assignee/40">
+                              <UserIcon className="h-3 w-3 shrink-0 text-assignee-text" />
+                              <span className="truncate">{task.assignee.username}</span>
+                            </div>
+                          )}
 
-                        <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground border-t border-border pt-2">
-                          <span>
-                            <span className="font-medium text-muted-foreground">Start:</span>{' '}
-                            {task.startDate || '-'}
-                          </span>
-                          <span>
-                            <span className="font-medium text-muted-foreground">End:</span>{' '}
-                            {task.endDate || '-'}
-                          </span>
+                          {appearance.showDates && (
+                            <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground border-t border-border pt-2">
+                              <span>
+                                <span className="font-medium text-muted-foreground">Start:</span>{' '}
+                                {task.startDate || '-'}
+                              </span>
+                              <span>
+                                <span className="font-medium text-muted-foreground">End:</span>{' '}
+                                {task.endDate || '-'}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -566,7 +623,7 @@ function BoardColumnView({
                 )
               })
             ) : (
-              <div className="rounded-xl border border-dashed border-border bg-card/60 p-4 text-center text-xs text-muted-foreground">
+              <div className="col-span-full rounded-xl border border-dashed border-border bg-card/60 p-4 text-center text-xs text-muted-foreground">
                 {hiddenCount > 0
                   ? `${hiddenCount} ${hiddenCount === 1 ? 'task' : 'tasks'} hidden by filters.`
                   : 'No tasks yet. Add one to this column.'}
@@ -575,7 +632,7 @@ function BoardColumnView({
             {provided.placeholder}
 
             {addingTask ? (
-              <div className="rounded-3xl border border-border bg-background/80 p-4">
+              <div className="col-span-full w-full max-w-md rounded-3xl border border-border bg-background/80 p-4">
                 <div className="space-y-3">
                   <Input
                     value={title}
@@ -713,7 +770,7 @@ function BoardColumnView({
             ) : (
               <button
                 type="button"
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground-secondary opacity-0 transition focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
+                className="col-span-full flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground-secondary opacity-0 transition focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={() => setAddingTask(true)}
                 data-testid={`add-task-${column.id}`}
               >

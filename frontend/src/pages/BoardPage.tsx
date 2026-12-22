@@ -15,6 +15,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@components/shared/ui/
 import { KanbanView, type Task, type Priority } from '@components/board/KanbanView'
 import { TaskFilterBar } from '@components/board/filters/TaskFilterBar'
 import { NO_FILTERS, matchesTaskFilters, type TaskFilters } from '@lib/taskFilters'
+import { TaskSizeSlider } from '@components/board/TaskSizeSlider'
+import { loadTaskSize, saveTaskSize } from '@lib/taskSize'
 import { BlackboardView } from '@components/board/blackboard/BlackboardView'
 import { CalendarView, type CalendarEvent } from '@components/board/CalendarView'
 import { Layout, CalendarDays, Columns, LayoutGrid, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
@@ -41,6 +43,7 @@ export default function BoardPage() {
   const [columns, setColumns] = useState<BoardColumn[]>([])
   const [groupMembers, setGroupMembers] = useState<Member[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
+  const [taskSize, setTaskSize] = useState(loadTaskSize)
   // Kept here, not in a view, so that every view can share the same filters.
   const [filters, setFilters] = useState<TaskFilters>(NO_FILTERS)
   const [events, setEvents] = useState<CalendarEvent[]>([])
@@ -543,12 +546,21 @@ export default function BoardPage() {
                   items={tasks}
                   members={groupMembers}
                   currentUserId={currentUserAsMember.id}
-                />
+                >
+                  <TaskSizeSlider
+                    size={taskSize}
+                    onChange={(size) => {
+                      setTaskSize(size)
+                      saveTaskSize(size)
+                    }}
+                  />
+                </TaskFilterBar>
                 <KanbanView
                   project={project}
                   columns={columns}
                   tasks={tasks}
                   isTaskVisible={(task) => matchesTaskFilters(task, filters)}
+                  taskSize={taskSize}
                   currentUser={currentUserAsMember}
                   groupMembers={groupMembers}
                   selectedTaskId={selectedItemType === 'task' ? selectedItemId : null}

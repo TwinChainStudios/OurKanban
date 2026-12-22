@@ -46,8 +46,15 @@ export function BoardScrollbar({ scrollerRef }: Props) {
     const resize = new ResizeObserver(sync)
     resize.observe(scroller)
     resize.observe(track)
-    // Columns being added or removed change the scrollable width, not the scroller's size.
-    const mutation = new MutationObserver(sync)
+    // Columns being added, removed or widened change the scrollable width, not the scroller's size.
+    const observeColumns = () => {
+      for (const column of scroller.children) resize.observe(column)
+    }
+    observeColumns()
+    const mutation = new MutationObserver(() => {
+      observeColumns()
+      sync()
+    })
     mutation.observe(scroller, { childList: true })
     return () => {
       scroller.removeEventListener('scroll', sync)
