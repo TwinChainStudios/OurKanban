@@ -1,10 +1,14 @@
 import type { EventDto, EventMessage, TaskDto, TaskMessage } from "@/components/webSockets/useStomp";
+import type { BlackboardLiveMessage, BlackboardUpdate } from "@/types/blackboard";
+import { getMe } from "@/api/account/authAPI";
 import { TOKEN_STORAGE_KEY } from "@/constants";
 import { Client } from "@stomp/stompjs";
 import SockJS from "sockjs-client";
 
 export type TaskListener = (message: TaskDto) => void;
 export type EventListener = (message: EventDto) => void;
+export type BlackboardUpdateListener = (message: BlackboardUpdate) => void;
+export type BlackboardLiveListener = (message: BlackboardLiveMessage) => void;
 export type ErrorListener = (errorMessage: string) => void;
 
 class StompService {
@@ -14,6 +18,8 @@ class StompService {
     private connectionListeners = new Set<(connected: boolean) => void>();
     private taskListeners = new Set<TaskListener>();
     private eventListeners = new Set<EventListener>();
+    private blackboardUpdateListeners = new Set<BlackboardUpdateListener>();
+    private blackboardLiveListeners = new Set<BlackboardLiveListener>();
     private errorListeners = new Set<ErrorListener>();
 
     connect(token?: string | null, projectId?: number) {
@@ -58,6 +64,16 @@ class StompService {
                         this.eventListeners.forEach((listener) => listener(dto));
                     });
 
+                    this.client?.subscribe(`/topic/projects/${subscriptionProjectId}/blackboards`, (msg) => {
+                        const update = JSON.parse(msg.body);
+                        this.blackboardUpdateListeners.forEach((listener) => listener(update));
+                    });
+
+                    this.client?.subscribe(`/topic/projects/${subscriptionProjectId}/blackboards/live`, (msg) => {
+                        const message = JSON.parse(msg.body);
+                        this.blackboardLiveListeners.forEach((listener) => listener(message));
+                    });
+
                     this.client?.subscribe("/user/queue/errors", (msg) => {
                         // The server sends a plain-text message; fall back to JSON just in case.
                         let errorMessage = msg.body || "El servidor rechazó la acción.";
@@ -74,6 +90,21 @@ class StompService {
                 
 
                 console.log("Connected to STOMP server");
+            },
+
+            // Also fires when the server goes away. The client keeps retrying; listeners
+            // reload what they missed once the connection is back.
+            onWebSocketClose: () => {
+                if (!this.connected) return;
+                this.connected = false;
+                this.notifyConnection();
+            },
+
+            // The server refused a frame, for example because the session expired while the
+            // tab was open. Any REST call then ends the session properly (see client.ts)
+            // instead of retrying with a dead token forever.
+            onStompError: () => {
+                void getMe().catch(() => {});
             },
 
             onDisconnect: () => {
@@ -137,6 +168,26 @@ class StompService {
         this.eventListeners.add(listener);
         return () => {
             this.eventListeners.delete(listener);
+        };
+    }
+
+    /** Fire and forget: live activity is dropped while offline. */
+    sendBlackboardLive(message: BlackboardLiveMessage) {
+        if (!this.client?.connected) return;
+        this.client.publish({ destination: "/app/blackboard", body: JSON.stringify(message) });
+    }
+
+    subscribeBlackboardUpdates(listener: BlackboardUpdateListener) {
+        this.blackboardUpdateListeners.add(listener);
+        return () => {
+            this.blackboardUpdateListeners.delete(listener);
+        };
+    }
+
+    subscribeBlackboardLive(listener: BlackboardLiveListener) {
+        this.blackboardLiveListeners.add(listener);
+        return () => {
+            this.blackboardLiveListeners.delete(listener);
         };
     }
 

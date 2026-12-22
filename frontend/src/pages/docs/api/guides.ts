@@ -76,7 +76,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
             ['`members:read` / `members:write`', 'Project members, roles and permissions'],
             ['`tasks:read` / `tasks:write`', 'Columns, tasks, labels, comments, checklists, dependencies'],
             ['`events:read` / `events:write`', 'Calendar events and calendar feeds'],
-            ['`blackboard:read` / `blackboard:write`', 'Blackboard grid and elements'],
+            ['`blackboard:read` / `blackboard:write`', 'Blackboards and their elements'],
             ['`files:read` / `files:write`', 'Uploads and attachments'],
             ['`notifications:read` / `notifications:write`', 'Inbox and announcements'],
             ['`activity:read`', 'Activity / audit log'],
@@ -246,12 +246,14 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
     title: 'Realtime',
     blocks: [
       {
-        p: 'Two ways to receive live changes without polling. Both emit the same event objects as webhooks.',
+        p: 'Two ways to receive live changes without polling. The SSE stream emits the same event objects as webhooks; the WebSocket channel is what the web app uses.',
       },
       {
         list: [
           '**Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.',
-          '**WebSocket (STOMP)**: connect to `/ws`, authenticate with the bearer token in the `Authorization` connect header, and subscribe to `/topic/projects/{projectId}` (all events) or `/topic/projects/{projectId}/tasks` etc. This is the channel the web app already uses.',
+          '**WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/events`, `/blackboards` or `/blackboards/live`.',
+          '`/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.',
+          'Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.',
         ],
       },
     ],

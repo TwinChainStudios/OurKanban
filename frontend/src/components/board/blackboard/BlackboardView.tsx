@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import type { ProjectSummary, Member } from '@app-types/workgroup'
 import type {
   AttachmentType,
-  BlackboardDto,
   BlackboardElementDto,
   GridEdge,
   PlacedBlackboardElement,
   PlacementRect,
 } from '@app-types/blackboard'
 import {
-  getBlackboard,
+  createBlackboard,
+  renameBlackboard,
+  makeMainBlackboard,
+  deleteBlackboard,
   addElement,
   updateGeometry,
   updateContent,
@@ -23,16 +26,19 @@ import {
   shrinkToFit,
 } from '@api/board/blackboardAPI'
 import { Button } from '@components/shared/ui/button'
+import { ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { BlackboardToolbar } from './BlackboardToolbar'
 import { BlackboardResizePanel } from './BlackboardResizePanel'
 import { BlackboardGrid } from './BlackboardGrid'
 import { BlackboardShelf } from './BlackboardShelf'
 import { BlackboardElementForm } from './BlackboardElementForm'
+import { BlackboardSidebar } from './BlackboardSidebar'
 import type { ElementHandlers } from './BlackboardElementCard'
+import { useBlackboards } from './useBlackboards'
+import { useBlackboardLive } from './useBlackboardLive'
+import { BOARD_DRAG_TYPE, CELL_GAP, CELL_PITCH, CELL_SIZE, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot } from './geometry'
 
-const CELL_SIZE = 96
-const CELL_GAP = 8
 const ZOOM_MIN = 0.25
 const ZOOM_MAX = 2
 const ZOOM_STEP = 0.15
@@ -42,14 +48,27 @@ interface Props {
   currentUser: Member
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max)
-}
+/** How many nested boards the path at the top remembers. */
+const MAX_TRAIL = 20
 
 export function BlackboardView({ project, currentUser }: Props) {
-  const [board, setBoard] = useState<BlackboardDto | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  // The open board is in the URL (?board=5), so it survives a reload and can be shared.
+  // Without one, or if it was deleted, the main board is open.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedId = Number(searchParams.get('board')) || null
+  const { boards, activeId, board, error, loadBoards, loadOpen, saveElement, removeElement } = useBlackboards(
+    project.id,
+    requestedId
+  )
+  const live = useBlackboardLive(project.id, activeId)
+
+  // Boards gone through by double-clicking, outermost first; the open board is the last one.
+  const [trail, setTrail] = useState<number[]>([])
+
+  // The element being moved or resized here, until the server has answered.
+  const [dragged, setDragged] = useState<({ id: number } & PlacementRect) | null>(null)
+  // Where a board dragged from the side list would land.
+  const [dropRect, setDropRect] = useState<PlacementRect | null>(null)
 
   // Placement (grid) flow
   const [placingActive, setPlacingActive] = useState(false)
@@ -80,26 +99,12 @@ export function BlackboardView({ project, currentUser }: Props) {
   const gridRef = useRef<HTMLDivElement>(null!)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    load()
-  }, [project.id])
-
-  async function load() {
-    setLoading(true)
-    setError(null)
-    try {
-      const data = await getBlackboard(project.id)
-      setBoard(data)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load blackboard')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const placedElements: PlacedBlackboardElement[] =
-    board?.elements.filter((e): e is PlacedBlackboardElement => e.row !== null && e.col !== null) ?? []
-  const shelvedElements = board?.elements.filter((e) => e.row === null || e.col === null) ?? []
+  const elements = board?.elements ?? []
+  // Unsaved geometry wins over saved: first our own drag, then someone else's.
+  const placedElements = elements
+    .map((el) => ({ ...el, ...(dragged?.id === el.id ? dragged : live.activity[el.id]?.geometry) }))
+    .filter((el): el is PlacedBlackboardElement => el.row !== null && el.col !== null)
+  const shelvedElements = elements.filter((el) => (el.row === null || el.col === null) && !live.activity[el.id]?.geometry)
 
   const previewRect = useMemo<PlacementRect | null>(() => {
     if (!placingActive || !placeAnchor || !hoverCell) return null
@@ -115,10 +120,81 @@ export function BlackboardView({ project, currentUser }: Props) {
     return project.isLeader || el.creatorId === currentUser.id
   }
 
-  function updateElementInState(updated: BlackboardElementDto) {
-    setBoard((prev) =>
-      prev ? { ...prev, elements: prev.elements.map((e) => (e.id === updated.id ? updated : e)) } : prev
+  // ---- boards ----
+
+  // Say why the view changed when the open board disappears.
+  const lastOpen = useRef<{ id: number; name: string } | null>(null)
+  useEffect(() => {
+    if (!boards) return
+    const last = lastOpen.current
+    if (last && !boards.some((b) => b.info.id === last.id)) toast.info(`${last.name} was deleted`)
+    const info = boards.find((b) => b.info.id === activeId)?.info
+    lastOpen.current = info ? { id: info.id, name: info.name } : null
+  }, [boards, activeId])
+
+  function showBoard(id: number, path: number[]) {
+    cancelPlacement()
+    cancelShelfForm()
+    setTrail(path.slice(-MAX_TRAIL))
+    setSearchParams(
+      (prev) => {
+        prev.set('board', String(id))
+        return prev
+      },
+      { replace: true }
     )
+  }
+
+  function openNested(id: number) {
+    if (id === activeId) return
+    const from = trail.length ? trail : activeId !== null ? [activeId] : []
+    showBoard(id, [...from, id])
+  }
+
+  /** Runs a change to the list of boards, then refreshes it even if the live channel is down. */
+  async function changeBoards<T>(action: () => Promise<T>, failure: string): Promise<T | null> {
+    try {
+      const result = await action()
+      await loadBoards()
+      return result
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : failure)
+      return null
+    }
+  }
+
+  async function handleCreateBoard() {
+    const created = await changeBoards(() => createBlackboard(project.id), 'Failed to create the blackboard')
+    if (created) showBoard(created.id, [created.id])
+  }
+
+  async function nestBoard(shownId: number, onId: number, rect: PlacementRect | null) {
+    try {
+      const { width, height, ...cell } = rect ?? { width: 2, height: 2 }
+      saveElement(
+        await addElement(project.id, onId, {
+          ...cell,
+          width,
+          height,
+          attachmentType: 'BLACKBOARD_REFERENCE',
+          linkedBlackboardId: shownId,
+        })
+      )
+      return true
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not place the blackboard there')
+      return false
+    }
+  }
+
+  /** Dropped on a board in the side list rather than on a cell: find it a place there. */
+  async function nestAnywhere(shownId: number, onId: number) {
+    const target = boards?.find((b) => b.info.id === onId)
+    if (!target) return
+    const rect = firstBoardSpot(target.info, target.elements)
+    if (!(await nestBoard(shownId, onId, rect))) return
+    const shown = boards?.find((b) => b.info.id === shownId)?.info.name
+    toast.success(rect ? `Placed ${shown} on ${target.info.name}` : `${target.info.name} is full: ${shown} is on its shelf`)
   }
 
   // ---- placement (grid) flow ----
@@ -152,7 +228,7 @@ export function BlackboardView({ project, currentUser }: Props) {
   }
 
   async function handleCreateElement() {
-    if (!pendingRect) return
+    if (!pendingRect || !board) return
     if (pendingAttachmentType === 'NONE' && !pendingText.trim()) {
       toast.error('Add some text, or choose an image, PDF, or link')
       return
@@ -164,7 +240,7 @@ export function BlackboardView({ project, currentUser }: Props) {
     setCreating(true)
     let created: BlackboardElementDto | null = null
     try {
-      created = await addElement(project.id, {
+      created = await addElement(project.id, board.id, {
         row: pendingRect.row,
         col: pendingRect.col,
         width: pendingRect.width,
@@ -180,7 +256,7 @@ export function BlackboardView({ project, currentUser }: Props) {
         created = await uploadElementPdf(project.id, created.id, pendingFile)
       }
 
-      setBoard((prev) => (prev ? { ...prev, elements: [...prev.elements, created!] } : prev))
+      saveElement(created)
       cancelPlacement()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to add element')
@@ -211,10 +287,11 @@ export function BlackboardView({ project, currentUser }: Props) {
       toast.error('Enter a URL for the link')
       return
     }
+    if (!board) return
     setShelfCreating(true)
     let created: BlackboardElementDto | null = null
     try {
-      created = await addElement(project.id, {
+      created = await addElement(project.id, board.id, {
         width: shelfWidth,
         height: shelfHeight,
         attachmentType: shelfAttachmentType,
@@ -226,7 +303,7 @@ export function BlackboardView({ project, currentUser }: Props) {
       } else if (shelfFile && shelfAttachmentType === 'PDF') {
         created = await uploadElementPdf(project.id, created.id, shelfFile)
       }
-      setBoard((prev) => (prev ? { ...prev, elements: [...prev.elements, created!] } : prev))
+      saveElement(created)
       cancelShelfForm()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to add element')
@@ -243,7 +320,7 @@ export function BlackboardView({ project, currentUser }: Props) {
   async function handleDeleteElement(el: BlackboardElementDto) {
     try {
       await deleteElement(project.id, el.id)
-      setBoard((prev) => (prev ? { ...prev, elements: prev.elements.filter((e) => e.id !== el.id) } : prev))
+      removeElement(el.blackboardId, el.id)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete element')
     }
@@ -251,7 +328,8 @@ export function BlackboardView({ project, currentUser }: Props) {
 
   async function handleSaveText(el: BlackboardElementDto, text: string): Promise<boolean> {
     try {
-      updateElementInState(await updateContent(project.id, el.id, { textContent: text }))
+      saveElement(await updateContent(project.id, el.id, { textContent: text }))
+      live.end(el.id)
       return true
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update text')
@@ -261,7 +339,7 @@ export function BlackboardView({ project, currentUser }: Props) {
 
   async function handleSaveLink(el: BlackboardElementDto, url: string): Promise<boolean> {
     try {
-      updateElementInState(await updateElementLink(project.id, el.id, url))
+      saveElement(await updateElementLink(project.id, el.id, url))
       return true
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update link')
@@ -271,7 +349,7 @@ export function BlackboardView({ project, currentUser }: Props) {
 
   async function handleUploadImage(el: BlackboardElementDto, file: File) {
     try {
-      updateElementInState(await uploadElementImage(project.id, el.id, file))
+      saveElement(await uploadElementImage(project.id, el.id, file))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to upload image')
     }
@@ -279,7 +357,7 @@ export function BlackboardView({ project, currentUser }: Props) {
 
   async function handleUploadPdf(el: BlackboardElementDto, file: File) {
     try {
-      updateElementInState(await uploadElementPdf(project.id, el.id, file))
+      saveElement(await uploadElementPdf(project.id, el.id, file))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to upload PDF')
     }
@@ -289,6 +367,12 @@ export function BlackboardView({ project, currentUser }: Props) {
     e.dataTransfer.setData('text/plain', String(elementId))
   }
 
+  const { stream, end } = live
+  const handleTyping = useCallback(
+    (elementId: number, text: string | null) => (text === null ? end(elementId) : stream('TEXT', { elementId, text })),
+    [stream, end]
+  )
+
   const elementHandlers: ElementHandlers = {
     onDelete: handleDeleteElement,
     onSaveText: handleSaveText,
@@ -296,130 +380,109 @@ export function BlackboardView({ project, currentUser }: Props) {
     onUploadImage: handleUploadImage,
     onUploadPdf: handleUploadPdf,
     onDragStart: handleElementDragStart,
+    onOpenBoard: openNested,
+    onTyping: handleTyping,
   }
 
   // ---- move / resize ----
 
-  function startMove(e: React.MouseEvent, el: PlacedBlackboardElement) {
+  /** Follows the mouse until released, showing the result to everyone, then saves it. */
+  function startDrag(
+    e: React.MouseEvent,
+    el: PlacedBlackboardElement,
+    geometryFor: (rows: number, cols: number) => PlacementRect,
+    failure: string
+  ) {
     if (!canManage(el)) return
     e.stopPropagation()
 
     const startX = e.clientX
     const startY = e.clientY
-    const startRow = el.row
-    const startCol = el.col
-    let currentRow = startRow
-    let currentCol = startCol
+    let current: PlacementRect = { row: el.row, col: el.col, width: el.width, height: el.height }
+    let moved = false
 
     function onMove(ev: MouseEvent) {
-      if (!board) return
-      const deltaCol = Math.round((ev.clientX - startX) / ((CELL_SIZE + CELL_GAP) * zoom))
-      const deltaRow = Math.round((ev.clientY - startY) / ((CELL_SIZE + CELL_GAP) * zoom))
-      const newRow = clamp(startRow + deltaRow, board.minRow, board.maxRow - el.height + 1)
-      const newCol = clamp(startCol + deltaCol, board.minCol, board.maxCol - el.width + 1)
-      if (newRow !== currentRow || newCol !== currentCol) {
-        currentRow = newRow
-        currentCol = newCol
-        setBoard((prev) =>
-          prev
-            ? { ...prev, elements: prev.elements.map((e) => (e.id === el.id ? { ...e, row: newRow, col: newCol } : e)) }
-            : prev
-        )
-      }
+      const next = geometryFor(
+        Math.round((ev.clientY - startY) / (CELL_PITCH * zoom)),
+        Math.round((ev.clientX - startX) / (CELL_PITCH * zoom))
+      )
+      if (next.row === current.row && next.col === current.col && next.width === current.width && next.height === current.height) return
+      current = next
+      moved = true
+      setDragged({ id: el.id, ...current })
+      live.stream('GEOMETRY', { elementId: el.id, ...current })
     }
 
-    function onUp() {
+    async function onUp() {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
-      if (currentRow === startRow && currentCol === startCol) return
-      updateGeometry(project.id, el.id, { row: currentRow, col: currentCol, width: el.width, height: el.height })
-        .then(updateElementInState)
-        .catch((err) => {
-          toast.error(err instanceof Error ? err.message : 'Failed to move element')
-          updateElementInState(el)
-        })
+      if (!moved) return
+      const unchanged = current.row === el.row && current.col === el.col && current.width === el.width && current.height === el.height
+      try {
+        if (!unchanged) saveElement(await updateGeometry(project.id, el.id, current))
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : failure)
+      }
+      setDragged((prev) => (prev?.id === el.id ? null : prev))
+      live.end(el.id)
     }
 
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
   }
 
+  function startMove(e: React.MouseEvent, el: PlacedBlackboardElement) {
+    if (!board) return
+    startDrag(
+      e,
+      el,
+      (rows, cols) => ({
+        row: clamp(el.row + rows, board.minRow, board.maxRow - el.height + 1),
+        col: clamp(el.col + cols, board.minCol, board.maxCol - el.width + 1),
+        width: el.width,
+        height: el.height,
+      }),
+      'Failed to move element'
+    )
+  }
+
   function startResize(e: React.MouseEvent, el: PlacedBlackboardElement) {
-    if (!canManage(el)) return
-    e.stopPropagation()
-
-    const startX = e.clientX
-    const startY = e.clientY
-    const startWidth = el.width
-    const startHeight = el.height
-    let currentWidth = startWidth
-    let currentHeight = startHeight
-
-    function onMove(ev: MouseEvent) {
-      if (!board) return
-      const deltaCol = Math.round((ev.clientX - startX) / ((CELL_SIZE + CELL_GAP) * zoom))
-      const deltaRow = Math.round((ev.clientY - startY) / ((CELL_SIZE + CELL_GAP) * zoom))
-      const newWidth = clamp(startWidth + deltaCol, 1, board.maxCol - el.col + 1)
-      const newHeight = clamp(startHeight + deltaRow, 1, board.maxRow - el.row + 1)
-      if (newWidth !== currentWidth || newHeight !== currentHeight) {
-        currentWidth = newWidth
-        currentHeight = newHeight
-        setBoard((prev) =>
-          prev
-            ? {
-                ...prev,
-                elements: prev.elements.map((e) =>
-                  e.id === el.id ? { ...e, width: newWidth, height: newHeight } : e
-                ),
-              }
-            : prev
-        )
-      }
-    }
-
-    function onUp() {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-      if (currentWidth === startWidth && currentHeight === startHeight) return
-      updateGeometry(project.id, el.id, { row: el.row, col: el.col, width: currentWidth, height: currentHeight })
-        .then(updateElementInState)
-        .catch((err) => {
-          toast.error(err instanceof Error ? err.message : 'Failed to resize element')
-          updateElementInState(el)
-        })
-    }
-
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
+    if (!board) return
+    startDrag(
+      e,
+      el,
+      (rows, cols) => ({
+        row: el.row,
+        col: el.col,
+        width: clamp(el.width + cols, 1, board.maxCol - el.col + 1),
+        height: clamp(el.height + rows, 1, board.maxRow - el.row + 1),
+      }),
+      'Failed to resize element'
+    )
   }
 
   // ---- grid growth / shrink ----
 
   async function handleGrow(kind: 'row' | 'col', edge: GridEdge) {
-    try {
-      const updated = kind === 'row' ? await addRow(project.id, edge) : await addColumn(project.id, edge)
-      setBoard(updated)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to resize the board')
-    }
+    if (!board) return
+    await changeBoards(
+      () => (kind === 'row' ? addRow(project.id, board.id, edge) : addColumn(project.id, board.id, edge)),
+      'Failed to resize the board'
+    )
   }
 
   async function handleShrinkToFit() {
+    if (!board) return
     setShrinking(true)
-    try {
-      setBoard(await shrinkToFit(project.id))
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to shrink the grid')
-    } finally {
-      setShrinking(false)
-    }
+    await changeBoards(() => shrinkToFit(project.id, board.id), 'Failed to shrink the grid')
+    setShrinking(false)
   }
 
   // ---- shelf <-> grid movement ----
 
   async function placeElement(el: BlackboardElementDto, row: number, col: number) {
     try {
-      updateElementInState(
+      saveElement(
         await updateGeometry(project.id, el.id, { row, col, width: el.width, height: el.height })
       )
     } catch (err) {
@@ -429,29 +492,57 @@ export function BlackboardView({ project, currentUser }: Props) {
 
   async function handleUnstage(elementId: number) {
     try {
-      updateElementInState(await unstageElement(project.id, elementId))
+      saveElement(await unstageElement(project.id, elementId))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to move element to the shelf')
     }
   }
 
+  /** Pointer position in unzoomed grid pixels. */
+  function gridPoint(e: { clientX: number; clientY: number }) {
+    const rect = gridRef.current.getBoundingClientRect()
+    return { x: (e.clientX - rect.left) / zoom, y: (e.clientY - rect.top) / zoom }
+  }
+
+  function cellAt(e: { clientX: number; clientY: number }) {
+    const { x, y } = gridPoint(e)
+    return {
+      row: (board?.minRow ?? 0) + Math.floor((y - GRID_PADDING) / CELL_PITCH),
+      col: (board?.minCol ?? 0) + Math.floor((x - GRID_PADDING) / CELL_PITCH),
+    }
+  }
+
   function handleGridDragOver(e: React.DragEvent) {
     e.preventDefault()
+    if (!board || !e.dataTransfer.types.includes(BOARD_DRAG_TYPE)) return
+    const { row, col } = cellAt(e)
+    const rect = boardSpotAt(board, board.elements, row, col)
+    setDropRect((prev) =>
+      prev?.row === rect?.row && prev?.col === rect?.col && prev?.width === rect?.width && prev?.height === rect?.height ? prev : rect
+    )
   }
 
   function handleGridDrop(e: React.DragEvent) {
     e.preventDefault()
+    setDropRect(null)
+    if (!gridRef.current || !board) return
+    const { row, col } = cellAt(e)
+
+    const shownBoard = Number(e.dataTransfer.getData(BOARD_DRAG_TYPE))
+    if (shownBoard) {
+      if (shownBoard === board.id) {
+        toast.error('A blackboard cannot be placed on itself')
+        return
+      }
+      const rect = boardSpotAt(board, board.elements, row, col)
+      if (rect) void nestBoard(shownBoard, board.id, rect)
+      else toast.error('That spot is taken')
+      return
+    }
+
     const elementId = Number(e.dataTransfer.getData('text/plain'))
-    if (!elementId || !gridRef.current || !board) return
     const el = board.elements.find((x) => x.id === elementId)
     if (!el) return
-
-    const rect = gridRef.current.getBoundingClientRect()
-    const offsetX = (e.clientX - rect.left - 8 * zoom) / zoom
-    const offsetY = (e.clientY - rect.top - 8 * zoom) / zoom
-    const col = board.minCol + Math.floor(offsetX / (CELL_SIZE + CELL_GAP))
-    const row = board.minRow + Math.floor(offsetY / (CELL_SIZE + CELL_GAP))
-
     placeElement(
       el,
       clamp(row, board.minRow, board.maxRow - el.height + 1),
@@ -465,6 +556,12 @@ export function BlackboardView({ project, currentUser }: Props) {
 
   function handleShelfDrop(e: React.DragEvent) {
     e.preventDefault()
+    const shownBoard = Number(e.dataTransfer.getData(BOARD_DRAG_TYPE))
+    if (shownBoard && board) {
+      if (shownBoard === board.id) toast.error('A blackboard cannot be placed on itself')
+      else void nestBoard(shownBoard, board.id, null)
+      return
+    }
     const elementId = Number(e.dataTransfer.getData('text/plain'))
     if (elementId) handleUnstage(elementId)
   }
@@ -490,121 +587,172 @@ export function BlackboardView({ project, currentUser }: Props) {
     setZoom(Number(clamp(fitScale, ZOOM_MIN, ZOOM_MAX).toFixed(2)))
   }
 
-  if (loading) {
-    return <div className="flex flex-1 items-center justify-center text-muted-foreground">Loading blackboard...</div>
-  }
-
-  if (error || !board) {
+  // Keep showing what we have if only a refresh failed, e.g. while the server restarts.
+  if (error && !board) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-        <p className="text-destructive text-sm">{error || 'Could not load blackboard'}</p>
-        <Button onClick={load} variant="outline" className="border-border bg-transparent text-foreground-secondary">
+        <p className="text-destructive text-sm">{error}</p>
+        <Button onClick={() => void (activeId === null ? loadBoards() : loadOpen(activeId))} variant="outline" className="border-border bg-transparent text-foreground-secondary">
           Retry
         </Button>
       </div>
     )
   }
 
+  if (!boards) {
+    return <div className="flex flex-1 items-center justify-center text-muted-foreground">Loading blackboard...</div>
+  }
+
+  const path = trail.flatMap((id) => boards.find((b) => b.info.id === id)?.info ?? [])
+
   return (
-    <div className="flex flex-1 flex-col overflow-auto" data-testid="blackboard-view">
-      <BlackboardToolbar
-        zoom={zoom}
-        onZoomIn={zoomIn}
-        onZoomOut={zoomOut}
-        onAutoZoom={autoZoom}
-        resizePanelOpen={resizePanelOpen}
-        onToggleResizePanel={() => setResizePanelOpen((v) => !v)}
-        placingActive={placingActive}
-        onStartPlacing={() => setPlacingActive(true)}
-        onCancelPlacing={() => {
-          setPlacingActive(false)
-          setPlaceAnchor(null)
-          setHoverCell(null)
-        }}
+    <div className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row" data-testid="blackboard-view">
+      <BlackboardSidebar
+        boards={boards}
+        activeId={activeId}
+        peers={live.peers}
+        onOpen={(id) => showBoard(id, [id])}
+        onCreate={handleCreateBoard}
+        onRename={async (id, name) => void (await changeBoards(() => renameBlackboard(project.id, id, name), 'Failed to rename'))}
+        onMakeMain={async (id) => void (await changeBoards(() => makeMainBlackboard(project.id, id), 'Failed to change the main blackboard'))}
+        onDelete={async (id) => void (await changeBoards(() => deleteBlackboard(project.id, id), 'Failed to delete'))}
+        onNest={nestAnywhere}
       />
 
-      {resizePanelOpen && (
-        <BlackboardResizePanel
-          shrinking={shrinking}
-          onShrinkToFit={handleShrinkToFit}
-          onGrow={handleGrow}
-          onClose={() => setResizePanelOpen(false)}
-        />
-      )}
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-auto">
+        {path.length > 1 && path[path.length - 1].id === activeId && (
+          <nav className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto text-xs" aria-label="Open blackboards" data-testid="board-trail">
+            {path.map((info, i) => (
+              <span key={i} className="flex shrink-0 items-center gap-1">
+                {i > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground-subtle" />}
+                {i === path.length - 1 ? (
+                  <span className="font-medium text-foreground">{info.name}</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => showBoard(info.id, path.slice(0, i + 1).map((p) => p.id))}
+                    className="rounded px-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    {info.name}
+                  </button>
+                )}
+              </span>
+            ))}
+          </nav>
+        )}
 
-      <div ref={scrollContainerRef} className="flex-1 overflow-auto pb-8">
-        <div className="w-fit mx-auto p-8">
-          <BlackboardGrid
-            board={board}
-            placedElements={placedElements}
-            projectId={project.id}
-            canManage={canManage}
-            zoom={zoom}
-            gridRef={gridRef}
-            placingActive={placingActive}
-            placeAnchor={placeAnchor}
-            previewRect={previewRect}
-            onCellClick={handleCellClick}
-            onCellHover={(row, col) => setHoverCell({ row, col })}
-            onDragOver={handleGridDragOver}
-            onDrop={handleGridDrop}
-            onStartMove={startMove}
-            onStartResize={startResize}
-            onSendToShelf={handleUnstage}
-            handlers={elementHandlers}
-          />
-        </div>
-      </div>
-
-      <BlackboardShelf
-        shelvedElements={shelvedElements}
-        projectId={project.id}
-        canManage={canManage}
-        handlers={elementHandlers}
-        onDragOver={handleShelfDragOver}
-        onDrop={handleShelfDrop}
-        onAddClick={() => setShelfFormOpen(true)}
-      />
-
-      {shelfFormOpen && (
-        <BlackboardElementForm
-          titleText="New shelf element"
-          attachmentType={shelfAttachmentType}
-          onAttachmentTypeChange={setShelfAttachmentType}
-          textContent={shelfText}
-          onTextContentChange={setShelfText}
-          linkUrl={shelfLinkUrl}
-          onLinkUrlChange={setShelfLinkUrl}
-          onFileChange={setShelfFile}
-          sizeFields={{
-            width: shelfWidth,
-            height: shelfHeight,
-            onWidthChange: setShelfWidth,
-            onHeightChange: setShelfHeight,
+        <BlackboardToolbar
+          zoom={zoom}
+          onZoomIn={zoomIn}
+          onZoomOut={zoomOut}
+          onAutoZoom={autoZoom}
+          resizePanelOpen={resizePanelOpen}
+          onToggleResizePanel={() => setResizePanelOpen((v) => !v)}
+          placingActive={placingActive}
+          onStartPlacing={() => setPlacingActive(true)}
+          onCancelPlacing={() => {
+            setPlacingActive(false)
+            setPlaceAnchor(null)
+            setHoverCell(null)
           }}
-          submitting={shelfCreating}
-          submitLabel="Add to shelf"
-          onSubmit={handleCreateShelfElement}
-          onCancel={cancelShelfForm}
         />
-      )}
 
-      {pendingRect && (
-        <BlackboardElementForm
-          titleText={`New element (${pendingRect.width}×${pendingRect.height})`}
-          attachmentType={pendingAttachmentType}
-          onAttachmentTypeChange={setPendingAttachmentType}
-          textContent={pendingText}
-          onTextContentChange={setPendingText}
-          linkUrl={pendingLinkUrl}
-          onLinkUrlChange={setPendingLinkUrl}
-          onFileChange={setPendingFile}
-          submitting={creating}
-          submitLabel="Add to board"
-          onSubmit={handleCreateElement}
-          onCancel={cancelPlacement}
+        {resizePanelOpen && (
+          <BlackboardResizePanel
+            shrinking={shrinking}
+            onShrinkToFit={handleShrinkToFit}
+            onGrow={handleGrow}
+            onClose={() => setResizePanelOpen(false)}
+          />
+        )}
+
+        <div ref={scrollContainerRef} className="flex-1 overflow-auto pb-8">
+          <div className="w-fit mx-auto p-8">
+            {board ? (
+              <BlackboardGrid
+                board={board}
+                placedElements={placedElements}
+                boards={boards}
+                activity={live.activity}
+                clientId={live.clientId}
+                projectId={project.id}
+                canManage={canManage}
+                zoom={zoom}
+                gridRef={gridRef}
+                placingActive={placingActive}
+                placeAnchor={placeAnchor}
+                previewRect={dropRect ?? previewRect}
+                onCellClick={handleCellClick}
+                onCellHover={(row, col) => setHoverCell({ row, col })}
+                onDragOver={handleGridDragOver}
+                onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropRect(null)
+                  }}
+                onDrop={handleGridDrop}
+                onPointerMove={(e) => live.stream('CURSOR', gridPoint(e))}
+                onStartMove={startMove}
+                onStartResize={startResize}
+                onSendToShelf={handleUnstage}
+                handlers={elementHandlers}
+              />
+            ) : (
+              <p className="text-muted-foreground">Loading blackboard...</p>
+            )}
+          </div>
+        </div>
+
+        <BlackboardShelf
+          shelvedElements={shelvedElements}
+          boards={boards}
+          activity={live.activity}
+          projectId={project.id}
+          canManage={canManage}
+          handlers={elementHandlers}
+          onDragOver={handleShelfDragOver}
+          onDrop={handleShelfDrop}
+          onAddClick={() => setShelfFormOpen(true)}
         />
-      )}
+
+        {shelfFormOpen && (
+          <BlackboardElementForm
+            titleText="New shelf element"
+            attachmentType={shelfAttachmentType}
+            onAttachmentTypeChange={setShelfAttachmentType}
+            textContent={shelfText}
+            onTextContentChange={setShelfText}
+            linkUrl={shelfLinkUrl}
+            onLinkUrlChange={setShelfLinkUrl}
+            onFileChange={setShelfFile}
+            sizeFields={{
+              width: shelfWidth,
+              height: shelfHeight,
+              onWidthChange: setShelfWidth,
+              onHeightChange: setShelfHeight,
+            }}
+            submitting={shelfCreating}
+            submitLabel="Add to shelf"
+            onSubmit={handleCreateShelfElement}
+            onCancel={cancelShelfForm}
+          />
+        )}
+
+        {pendingRect && (
+          <BlackboardElementForm
+            titleText={`New element (${pendingRect.width}×${pendingRect.height})`}
+            attachmentType={pendingAttachmentType}
+            onAttachmentTypeChange={setPendingAttachmentType}
+            textContent={pendingText}
+            onTextContentChange={setPendingText}
+            linkUrl={pendingLinkUrl}
+            onLinkUrlChange={setPendingLinkUrl}
+            onFileChange={setPendingFile}
+            submitting={creating}
+            submitLabel="Add to board"
+            onSubmit={handleCreateElement}
+            onCancel={cancelPlacement}
+          />
+        )}
+      </div>
     </div>
   )
 }

@@ -18,7 +18,7 @@ import java.util.Map;
 @RequestMapping("/v1")
 public class MetaController {
 
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
     private final ApiRequestFilter rateLimits;
 
     public MetaController(ApiRequestFilter rateLimits) {
@@ -51,7 +51,13 @@ public class MetaController {
     @GetMapping("/changelog")
     @RequireScope("public")
     public Map<String, Object> changelog() {
-        return J.obj("data", List.of(J.obj("version", "1.0.0", "date", "2026-12-20",
+        return J.obj("data", List.of(
+                J.obj("version", "1.1.0", "date", "2026-12-22", "changes", List.of(
+                        "Projects can have several blackboards: /projects/{projectId}/blackboards. /blackboard is the main one.",
+                        "A blackboard can be placed on another as a BLACKBOARD_REFERENCE element.",
+                        "Project exports contain a `blackboards` list instead of `blackboard`; both can be imported."),
+                        "deprecations", List.of()),
+                J.obj("version", "1.0.0", "date", "2026-12-20",
                 "changes", List.of("First public version of the OurKanban API."), "deprecations", List.of())));
     }
 

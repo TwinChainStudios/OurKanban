@@ -1,4 +1,4 @@
-# OurKanban API 1.0.0-draft
+# OurKanban API 1.1.0
 
 > Available: every endpoint below is served at /api/v1.
 
@@ -59,7 +59,7 @@ A key never has more power than the user who owns it: the effective permission o
 | `members:read` / `members:write` | Project members, roles and permissions |
 | `tasks:read` / `tasks:write` | Columns, tasks, labels, comments, checklists, dependencies |
 | `events:read` / `events:write` | Calendar events and calendar feeds |
-| `blackboard:read` / `blackboard:write` | Blackboard grid and elements |
+| `blackboard:read` / `blackboard:write` | Blackboards and their elements |
 | `files:read` / `files:write` | Uploads and attachments |
 | `notifications:read` / `notifications:write` | Inbox and announcements |
 | `activity:read` | Activity / audit log |
@@ -175,10 +175,12 @@ Register an HTTPS endpoint to receive events as they happen (`POST /webhooks`). 
 
 ## Realtime
 
-Two ways to receive live changes without polling. Both emit the same event objects as webhooks.
+Two ways to receive live changes without polling. The SSE stream emits the same event objects as webhooks; the WebSocket channel is what the web app uses.
 
 - **Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.
-- **WebSocket (STOMP)**: connect to `/ws`, authenticate with the bearer token in the `Authorization` connect header, and subscribe to `/topic/projects/{projectId}` (all events) or `/topic/projects/{projectId}/tasks` etc. This is the channel the web app already uses.
+- **WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/events`, `/blackboards` or `/blackboards/live`.
+- `/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.
+- Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.
 
 ## Activity log
 
@@ -287,7 +289,7 @@ An invitation for a user to join a working group.
 
 ### Project
 
-A kanban project inside a working group, with columns, tasks, calendar and blackboard.
+A kanban project inside a working group, with columns, tasks, calendar and blackboards.
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -491,24 +493,29 @@ A calendar event (meeting, milestone, deadline...).
 
 ### Blackboard
 
-The free-form grid canvas of a project.
+A free-form grid canvas. Every project has at least one, and exactly one is the main one.
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `id` | string | `bb_` id. |
+| `name` | string | Up to 80 characters. |
+| `main` | boolean | True for the one that opens first. It cannot be deleted. |
 | `bounds` | object | `{ minRow, maxRow, minCol, maxCol }` |
 | `elementCount` | integer |  |
+| `childBlackboardIds` | string[] | Blackboards placed on this one. Ids only: two blackboards may contain each other, so keep track of visited ids when walking them. |
+| `createdById` | string | null | Null for blackboards created automatically. |
 | `version` | integer | Optimistic-locking version, also sent as ETag. |
 
 ### BlackboardElement
 
-A sticky note, image, PDF, link or reference placed on the blackboard grid.
+A sticky note, image, PDF, link or reference placed on a blackboard grid. A reference can point to another blackboard.
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `id` | string | `el_` id. |
+| `blackboardId` | string | The blackboard it is on. |
 | `type` | string | `TEXT`, `IMAGE`. |
-| `attachmentType` | string | `NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`. |
+| `attachmentType` | string | `NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`, `BLACKBOARD_REFERENCE`. |
 | `row` | integer | null | Null when staged (not yet placed). |
 | `col` | integer | null |  |
 | `width` | integer | In grid cells. |
@@ -516,7 +523,7 @@ A sticky note, image, PDF, link or reference placed on the blackboard grid.
 | `text` | string | null |  |
 | `fileId` | string | null | Image or PDF file. |
 | `link` | object | null | `{ url, title, description, imageUrl }` preview. |
-| `reference` | object | null | `{ type: "TASK" | "EVENT", id }` |
+| `reference` | object | null | `{ type: "TASK" | "EVENT" | "BLACKBOARD", id }` |
 | `creatorId` | string |  |
 | `version` | integer | Optimistic-locking version, also sent as ETag. |
 | `createdAt` | datetime | When the object was created. |
@@ -645,7 +652,7 @@ Returns: `200`
 ```json
 {
   "name": "OurKanban API",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "openapi": "/api/v1/openapi.json",
   "mcp": "/api/v1/mcp",
   "docs": "/docs/api"
@@ -1327,7 +1334,7 @@ Returns: `200` Project
 
 #### `POST /projects/{projectId}/duplicate`
 
-**Copy a project, optionally with tasks/events/blackboard**  
+**Copy a project, optionally with tasks/events/blackboards**  
 operationId: `duplicateProject` · scope: `projects:write` · async, idempotent
 
 | Name | In | Type | Required | Description |
@@ -1335,7 +1342,7 @@ operationId: `duplicateProject` · scope: `projects:write` · async, idempotent
 | `projectId` | path | string | yes | ID |
 | `name` | body | string | yes |  |
 | `workGroupId` | body | string |  | Target group. |
-| `include` | body | string[] |  | `tasks`, `events`, `blackboard`, `members`, `labels`. |
+| `include` | body | string[] |  | `tasks`, `events`, `blackboard` (all blackboards), `members`, `labels`. |
 
 Returns: `202` Job
 
@@ -2008,13 +2015,13 @@ Returns: `200`
 
 #### `GET /projects/{projectId}/trash`
 
-**Deleted tasks, events and elements (30-day retention)**  
+**Deleted tasks, events, elements and blackboards (30-day retention)**  
 operationId: `listTrash` · scope: `tasks:read` · paginated
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
-| `type` | query | string |  | `TASK`, `EVENT` or `ELEMENT`. |
+| `type` | query | string |  | `TASK`, `EVENT`, `ELEMENT` or `BLACKBOARD`. |
 | `limit` | query | integer |  | Page size, 1-200. Default 50. |
 | `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
 | `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
@@ -2025,7 +2032,7 @@ Returns: `200`
 
 #### `POST /projects/{projectId}/trash/{trashId}/restore`
 
-**Restore a deleted task, event or element (gets a new id; `restoredFromId` links the old one)**  
+**Restore a deleted task, event, element or blackboard (gets a new id; `restoredFromId` links the old one)**  
 operationId: `restoreFromTrash` · scope: `tasks:write`
 
 | Name | In | Type | Required | Description |
@@ -2505,13 +2512,171 @@ operationId: `deleteCalendarFeed` · scope: `events:read`
 
 Returns: `204`
 
-### Blackboard
+### Blackboards
 
-The project's grid canvas with notes, images, PDFs, links and references.
+Grid canvases with notes, images, PDFs, links and references. A project has one or more; one of them is the main one, which cannot be deleted. A blackboard can be placed on another as an element. Paths under `/blackboard` (without an id) act on the main blackboard.
+
+#### `GET /projects/{projectId}/blackboards`
+
+**List the blackboards of a project, oldest first (`sort=name` for alphabetical)**  
+operationId: `listBlackboards` · scope: `blackboard:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Blackboard[]
+
+#### `POST /projects/{projectId}/blackboards`
+
+**Create a blackboard**  
+operationId: `createBlackboard` · scope: `blackboard:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `name` | body | string |  | Up to 80 characters. Numbered automatically when omitted. |
+| `main` | body | boolean |  | Make it the main blackboard. Default false. |
+
+Returns: `201` Blackboard
+
+#### `GET /projects/{projectId}/blackboards/{blackboardId}`
+
+**One blackboard with all its elements**  
+operationId: `getBlackboardById` · scope: `blackboard:read`
+
+Blackboards placed on it appear as elements with a `reference`; their contents are never embedded. Follow the ids to go deeper.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+
+Returns: `200` Blackboard + elements
+
+#### `PATCH /projects/{projectId}/blackboards/{blackboardId}`
+
+**Rename a blackboard or make it the main one**  
+operationId: `updateBlackboard` · scope: `blackboard:write` · concurrency
+
+To change the main blackboard, send `main: true` on the new one. `main: false` on the main blackboard returns 422.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `name` | body | string |  | Up to 80 characters. |
+| `main` | body | boolean |  | Only `true` changes anything. |
+
+Returns: `200` Blackboard
+
+#### `DELETE /projects/{projectId}/blackboards/{blackboardId}`
+
+**Delete a blackboard and its elements (goes to trash for 30 days)**  
+operationId: `deleteBlackboard` · scope: `blackboard:write` · dry-run
+
+Allowed for its creator, the group leader and members with `PROJECT_EDIT`. It also disappears from the blackboards that show it. The main blackboard returns 409 `main_blackboard`.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Returns: `204`
+
+#### `GET /projects/{projectId}/blackboards/{blackboardId}/preview`
+
+**Small version of a blackboard, enough to draw a miniature**  
+operationId: `getBlackboardPreview` · scope: `blackboard:read`
+
+Blackboards inside it are plain tiles without contents, so blackboards that contain each other never recurse.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+
+Returns: `200`
+
+#### `POST /projects/{projectId}/blackboards/{blackboardId}/resize`
+
+**Add or remove rows/columns at an edge**  
+operationId: `resizeBlackboardById` · scope: `blackboard:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+| `edge` | body | string | yes | `TOP`, `BOTTOM`, `LEFT`, `RIGHT`. |
+| `delta` | body | integer | yes | +n adds, -n removes (only empty lines). |
+
+Returns: `200` Blackboard
+
+#### `POST /projects/{projectId}/blackboards/{blackboardId}/shrink-to-fit`
+
+**Trim empty rows and columns**  
+operationId: `shrinkBlackboardById` · scope: `blackboard:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+
+Returns: `200` Blackboard
+
+#### `GET /projects/{projectId}/blackboards/{blackboardId}/elements`
+
+**List the elements of a blackboard**  
+operationId: `listBlackboardElements` · scope: `blackboard:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+| `staged` | query | boolean |  | Only unplaced elements. |
+| `attachmentType` | query | string |  |  |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` BlackboardElement[]
+
+#### `POST /projects/{projectId}/blackboards/{blackboardId}/elements`
+
+**Create an element (text, image, PDF, link, task/event reference, or another blackboard)**  
+operationId: `createBlackboardElement` · scope: `blackboard:write` · idempotent
+
+To place a blackboard, send `attachmentType: "BLACKBOARD_REFERENCE"` and `reference: { "type": "BLACKBOARD", "id": "bb_..." }`. A blackboard cannot be placed on itself (422 `self_reference`), but two blackboards may contain each other.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+| `type` | body | string | yes |  |
+| `attachmentType` | body | string |  |  |
+| `row` | body | integer |  | Omit to stage. |
+| `col` | body | integer |  |  |
+| `width` | body | integer |  | Default 1. |
+| `height` | body | integer |  | Default 1. |
+| `text` | body | string |  |  |
+| `fileId` | body | string |  | For IMAGE / PDF. |
+| `url` | body | string |  | For LINK. |
+| `reference` | body | object |  | `{ type, id }` for task, event and blackboard references. |
+
+Returns: `201` BlackboardElement
 
 #### `GET /projects/{projectId}/blackboard`
 
-**Grid bounds and all elements**  
+**The main blackboard with all its elements**  
 operationId: `getBlackboard` · scope: `blackboard:read`
 
 | Name | In | Type | Required | Description |
@@ -2522,7 +2687,7 @@ Returns: `200` Blackboard + elements
 
 #### `POST /projects/{projectId}/blackboard/resize`
 
-**Add or remove rows/columns at an edge**  
+**Add or remove rows/columns of the main blackboard**  
 operationId: `resizeBlackboard` · scope: `blackboard:write`
 
 | Name | In | Type | Required | Description |
@@ -2535,7 +2700,7 @@ Returns: `200` Blackboard
 
 #### `POST /projects/{projectId}/blackboard/shrink-to-fit`
 
-**Trim empty rows and columns**  
+**Trim empty rows and columns of the main blackboard**  
 operationId: `shrinkBlackboard` · scope: `blackboard:write`
 
 | Name | In | Type | Required | Description |
@@ -2546,7 +2711,7 @@ Returns: `200` Blackboard
 
 #### `GET /projects/{projectId}/blackboard/elements`
 
-**List elements**  
+**List the elements of the main blackboard**  
 operationId: `listElements` · scope: `blackboard:read` · paginated
 
 | Name | In | Type | Required | Description |
@@ -2564,7 +2729,7 @@ Returns: `200` BlackboardElement[]
 
 #### `POST /projects/{projectId}/blackboard/elements`
 
-**Create an element (text, image, PDF, link, task/event reference)**  
+**Create an element on the main blackboard**  
 operationId: `createElement` · scope: `blackboard:write` · idempotent
 
 | Name | In | Type | Required | Description |
@@ -2579,13 +2744,13 @@ operationId: `createElement` · scope: `blackboard:write` · idempotent
 | `text` | body | string |  |  |
 | `fileId` | body | string |  | For IMAGE / PDF. |
 | `url` | body | string |  | For LINK. |
-| `reference` | body | object |  | `{ type, id }` for task/event references. |
+| `reference` | body | object |  | `{ type, id }` for task, event and blackboard references. |
 
 Returns: `201` BlackboardElement
 
 #### `GET /projects/{projectId}/blackboard/elements/{elementId}`
 
-**Get an element**  
+**Get an element of any blackboard**  
 operationId: `getElement` · scope: `blackboard:read`
 
 | Name | In | Type | Required | Description |
@@ -2597,7 +2762,7 @@ Returns: `200` BlackboardElement
 
 #### `PATCH /projects/{projectId}/blackboard/elements/{elementId}`
 
-**Edit content, geometry, link or reference**  
+**Edit content, geometry, link or reference of an element of any blackboard**  
 operationId: `updateElement` · scope: `blackboard:write` · concurrency
 
 Geometry changes that would overlap other elements return 409.

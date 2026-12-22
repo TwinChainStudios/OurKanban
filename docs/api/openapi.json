@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OurKanban API",
-    "version": "1.0.0-draft",
+    "version": "1.1.0",
     "description": "Available: every endpoint below is served at /api/v1."
   },
   "servers": [
@@ -247,7 +247,7 @@
       },
       "Project": {
         "type": "object",
-        "description": "A kanban project inside a working group, with columns, tasks, calendar and blackboard.",
+        "description": "A kanban project inside a working group, with columns, tasks, calendar and blackboards.",
         "properties": {
           "id": {
             "type": "string",
@@ -745,11 +745,19 @@
       },
       "Blackboard": {
         "type": "object",
-        "description": "The free-form grid canvas of a project.",
+        "description": "A free-form grid canvas. Every project has at least one, and exactly one is the main one.",
         "properties": {
           "id": {
             "type": "string",
             "description": "`bb_` id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Up to 80 characters."
+          },
+          "main": {
+            "type": "boolean",
+            "description": "True for the one that opens first. It cannot be deleted."
           },
           "bounds": {
             "type": "object",
@@ -759,6 +767,17 @@
             "type": "integer",
             "description": ""
           },
+          "childBlackboardIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Blackboards placed on this one. Ids only: two blackboards may contain each other, so keep track of visited ids when walking them."
+          },
+          "createdById": {
+            "type": "string",
+            "description": "Null for blackboards created automatically."
+          },
           "version": {
             "type": "integer",
             "description": "Optimistic-locking version, also sent as ETag."
@@ -767,11 +786,15 @@
       },
       "BlackboardElement": {
         "type": "object",
-        "description": "A sticky note, image, PDF, link or reference placed on the blackboard grid.",
+        "description": "A sticky note, image, PDF, link or reference placed on a blackboard grid. A reference can point to another blackboard.",
         "properties": {
           "id": {
             "type": "string",
             "description": "`el_` id."
+          },
+          "blackboardId": {
+            "type": "string",
+            "description": "The blackboard it is on."
           },
           "type": {
             "type": "string",
@@ -779,7 +802,7 @@
           },
           "attachmentType": {
             "type": "string",
-            "description": "`NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`."
+            "description": "`NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`, `BLACKBOARD_REFERENCE`."
           },
           "row": {
             "type": "integer",
@@ -811,7 +834,7 @@
           },
           "reference": {
             "type": "object",
-            "description": "`{ type: \"TASK\" | \"EVENT\", id }`"
+            "description": "`{ type: \"TASK\" | \"EVENT\" | \"BLACKBOARD\", id }`"
           },
           "creatorId": {
             "type": "string",
@@ -1097,7 +1120,7 @@
               "application/json": {
                 "example": {
                   "name": "OurKanban API",
-                  "version": "1.0.0",
+                  "version": "1.1.0",
                   "openapi": "/api/v1/openapi.json",
                   "mcp": "/api/v1/mcp",
                   "docs": "/docs/api"
@@ -3612,7 +3635,7 @@
     "/projects/{projectId}/duplicate": {
       "post": {
         "operationId": "duplicateProject",
-        "summary": "Copy a project, optionally with tasks/events/blackboard",
+        "summary": "Copy a project, optionally with tasks/events/blackboards",
         "tags": [
           "Projects"
         ],
@@ -3667,7 +3690,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "`tasks`, `events`, `blackboard`, `members`, `labels`."
+                    "description": "`tasks`, `events`, `blackboard` (all blackboards), `members`, `labels`."
                   }
                 }
               }
@@ -6171,7 +6194,7 @@
     "/projects/{projectId}/trash": {
       "get": {
         "operationId": "listTrash",
-        "summary": "Deleted tasks, events and elements (30-day retention)",
+        "summary": "Deleted tasks, events, elements and blackboards (30-day retention)",
         "tags": [
           "Tasks"
         ],
@@ -6188,7 +6211,7 @@
             "name": "type",
             "in": "query",
             "required": false,
-            "description": "`TASK`, `EVENT` or `ELEMENT`.",
+            "description": "`TASK`, `EVENT`, `ELEMENT` or `BLACKBOARD`.",
             "schema": {
               "type": "string"
             }
@@ -6262,7 +6285,7 @@
     "/projects/{projectId}/trash/{trashId}/restore": {
       "post": {
         "operationId": "restoreFromTrash",
-        "summary": "Restore a deleted task, event or element (gets a new id; `restoredFromId` links the old one)",
+        "summary": "Restore a deleted task, event, element or blackboard (gets a new id; `restoredFromId` links the old one)",
         "tags": [
           "Tasks"
         ],
@@ -8151,12 +8174,674 @@
         }
       }
     },
+    "/projects/{projectId}/blackboards": {
+      "get": {
+        "operationId": "listBlackboards",
+        "summary": "List the blackboards of a project, oldest first (`sort=name` for alphabetical)",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1-200. Default 50.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from the previous page (`nextCursor`).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "Sort field, prefix with `-` for descending. e.g. `-updatedAt`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated sparse fieldset, e.g. `id,title,priority`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated relations to inline, e.g. `assignee,column`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:read"
+            ]
+          }
+        ],
+        "x-flags": [
+          "paginated"
+        ],
+        "responses": {
+          "200": {
+            "description": "Blackboard[]"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBlackboard",
+        "summary": "Create a blackboard",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "idempotent"
+        ],
+        "responses": {
+          "201": {
+            "description": "Blackboard"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Up to 80 characters. Numbered automatically when omitted."
+                  },
+                  "main": {
+                    "type": "boolean",
+                    "description": "Make it the main blackboard. Default false."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/blackboards/{blackboardId}": {
+      "get": {
+        "operationId": "getBlackboardById",
+        "summary": "One blackboard with all its elements",
+        "description": "Blackboards placed on it appear as elements with a `reference`; their contents are never embedded. Follow the ids to go deeper.",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blackboard + elements"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateBlackboard",
+        "summary": "Rename a blackboard or make it the main one",
+        "description": "To change the main blackboard, send `main: true` on the new one. `main: false` on the main blackboard returns 422.",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Current `version` (ETag) of the object. Mismatch returns 412.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "concurrency"
+        ],
+        "responses": {
+          "200": {
+            "description": "Blackboard"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Up to 80 characters."
+                  },
+                  "main": {
+                    "type": "boolean",
+                    "description": "Only `true` changes anything."
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteBlackboard",
+        "summary": "Delete a blackboard and its elements (goes to trash for 30 days)",
+        "description": "Allowed for its creator, the group leader and members with `PROJECT_EDIT`. It also disappears from the blackboards that show it. The main blackboard returns 409 `main_blackboard`.",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "dry-run"
+        ],
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/blackboards/{blackboardId}/preview": {
+      "get": {
+        "operationId": "getBlackboardPreview",
+        "summary": "Small version of a blackboard, enough to draw a miniature",
+        "description": "Blackboards inside it are plain tiles without contents, so blackboards that contain each other never recurse.",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/blackboards/{blackboardId}/resize": {
+      "post": {
+        "operationId": "resizeBlackboardById",
+        "summary": "Add or remove rows/columns at an edge",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blackboard"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "edge",
+                  "delta"
+                ],
+                "properties": {
+                  "edge": {
+                    "type": "string",
+                    "description": "`TOP`, `BOTTOM`, `LEFT`, `RIGHT`."
+                  },
+                  "delta": {
+                    "type": "integer",
+                    "description": "+n adds, -n removes (only empty lines)."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/blackboards/{blackboardId}/shrink-to-fit": {
+      "post": {
+        "operationId": "shrinkBlackboardById",
+        "summary": "Trim empty rows and columns",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blackboard"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/blackboards/{blackboardId}/elements": {
+      "get": {
+        "operationId": "listBlackboardElements",
+        "summary": "List the elements of a blackboard",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "staged",
+            "in": "query",
+            "required": false,
+            "description": "Only unplaced elements.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "attachmentType",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1-200. Default 50.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from the previous page (`nextCursor`).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "Sort field, prefix with `-` for descending. e.g. `-updatedAt`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated sparse fieldset, e.g. `id,title,priority`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated relations to inline, e.g. `assignee,column`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:read"
+            ]
+          }
+        ],
+        "x-flags": [
+          "paginated"
+        ],
+        "responses": {
+          "200": {
+            "description": "BlackboardElement[]"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBlackboardElement",
+        "summary": "Create an element (text, image, PDF, link, task/event reference, or another blackboard)",
+        "description": "To place a blackboard, send `attachmentType: \"BLACKBOARD_REFERENCE\"` and `reference: { \"type\": \"BLACKBOARD\", \"id\": \"bb_...\" }`. A blackboard cannot be placed on itself (422 `self_reference`), but two blackboards may contain each other.",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "idempotent"
+        ],
+        "responses": {
+          "201": {
+            "description": "BlackboardElement"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "attachmentType": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "row": {
+                    "type": "integer",
+                    "description": "Omit to stage."
+                  },
+                  "col": {
+                    "type": "integer",
+                    "description": ""
+                  },
+                  "width": {
+                    "type": "integer",
+                    "description": "Default 1."
+                  },
+                  "height": {
+                    "type": "integer",
+                    "description": "Default 1."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "fileId": {
+                    "type": "string",
+                    "description": "For IMAGE / PDF."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "For LINK."
+                  },
+                  "reference": {
+                    "type": "object",
+                    "description": "`{ type, id }` for task, event and blackboard references."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{projectId}/blackboard": {
       "get": {
         "operationId": "getBlackboard",
-        "summary": "Grid bounds and all elements",
+        "summary": "The main blackboard with all its elements",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8188,9 +8873,9 @@
     "/projects/{projectId}/blackboard/resize": {
       "post": {
         "operationId": "resizeBlackboard",
-        "summary": "Add or remove rows/columns at an edge",
+        "summary": "Add or remove rows/columns of the main blackboard",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8245,9 +8930,9 @@
     "/projects/{projectId}/blackboard/shrink-to-fit": {
       "post": {
         "operationId": "shrinkBlackboard",
-        "summary": "Trim empty rows and columns",
+        "summary": "Trim empty rows and columns of the main blackboard",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8279,9 +8964,9 @@
     "/projects/{projectId}/blackboard/elements": {
       "get": {
         "operationId": "listElements",
-        "summary": "List elements",
+        "summary": "List the elements of the main blackboard",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8377,9 +9062,9 @@
       },
       "post": {
         "operationId": "createElement",
-        "summary": "Create an element (text, image, PDF, link, task/event reference)",
+        "summary": "Create an element on the main blackboard",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8456,7 +9141,7 @@
                   },
                   "reference": {
                     "type": "object",
-                    "description": "`{ type, id }` for task/event references."
+                    "description": "`{ type, id }` for task, event and blackboard references."
                   }
                 }
               }
@@ -8468,9 +9153,9 @@
     "/projects/{projectId}/blackboard/elements/{elementId}": {
       "get": {
         "operationId": "getElement",
-        "summary": "Get an element",
+        "summary": "Get an element of any blackboard",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8508,10 +9193,10 @@
       },
       "patch": {
         "operationId": "updateElement",
-        "summary": "Edit content, geometry, link or reference",
+        "summary": "Edit content, geometry, link or reference of an element of any blackboard",
         "description": "Geometry changes that would overlap other elements return 409.",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8563,7 +9248,7 @@
         "operationId": "deleteElement",
         "summary": "Delete an element",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8605,7 +9290,7 @@
         "operationId": "unstageElement",
         "summary": "Remove from the grid but keep it in the tray",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {
@@ -8647,7 +9332,7 @@
         "operationId": "getLinkPreview",
         "summary": "Fetch title, description and image for a URL",
         "tags": [
-          "Blackboard"
+          "Blackboards"
         ],
         "parameters": [
           {

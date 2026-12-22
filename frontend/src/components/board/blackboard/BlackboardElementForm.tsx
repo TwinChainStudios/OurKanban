@@ -25,7 +25,8 @@ interface Props {
   onCancel: () => void
 }
 
-const TYPE_LABELS: Record<AttachmentType, string> = {
+/** Boards are added by dragging them from the side list, not with this form. */
+const TYPE_LABELS: Record<Exclude<AttachmentType, 'BLACKBOARD_REFERENCE'>, string> = {
   NONE: 'None',
   IMAGE: 'Image',
   PDF: 'PDF',
@@ -77,7 +78,7 @@ export function BlackboardElementForm({
       )}
 
       <div className="mb-3 grid grid-cols-4 gap-1.5">
-        {(['NONE', 'IMAGE', 'PDF', 'LINK'] as AttachmentType[]).map((t) => (
+        {(['NONE', 'IMAGE', 'PDF', 'LINK'] as const).map((t) => (
           <button
             key={t}
             type="button"
