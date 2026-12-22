@@ -745,8 +745,8 @@ export function BlackboardView({ project, currentUser }: Props) {
 
           {pendingRect && (
             <BlackboardElementForm
-            spot={formSpot}
-            titleText={`New element (${pendingRect.width}×${pendingRect.height})`}
+              spot={formSpot}
+              titleText={`New element (${pendingRect.width}×${pendingRect.height})`}
               attachmentType={pendingAttachmentType}
               onAttachmentTypeChange={setPendingAttachmentType}
               textContent={pendingText}
