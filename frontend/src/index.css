@@ -79,3 +79,11 @@
     margin: 0;
   }
 }
+
+/* Hides the native scrollbar where a custom one replaces it. */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

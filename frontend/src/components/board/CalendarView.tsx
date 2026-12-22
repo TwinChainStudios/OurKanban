@@ -68,6 +68,7 @@ export function CalendarView({
   onUpdateEvent,
   onCreateEvent,
 }: Props) {
+  const [hoveredDate, setHoveredDate] = useState<string | null>(null)
   const [currentDate, setCurrentDate] = useState(() => new Date())
 
   const year = currentDate.getFullYear()
@@ -304,6 +305,13 @@ export function CalendarView({
               <div
                 key={weekIndex}
                 className="relative min-h-[160px] h-auto flex flex-col"
+                // Tasks span several days, so the hovered day comes from the pointer position.
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const dayIndex = Math.floor(((e.clientX - rect.left) / rect.width) * 7)
+                  setHoveredDate(week[Math.min(Math.max(dayIndex, 0), 6)].dateStr)
+                }}
+                onMouseLeave={() => setHoveredDate(null)}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault()
@@ -354,7 +362,9 @@ export function CalendarView({
                             onClick={() => onCreateEvent?.(item.dateStr)}
                             title="Añadir evento"
                             aria-label="Añadir evento"
-                            className="flex h-6 w-6 items-center justify-center rounded-full border border-purple-500/50 bg-purple-950/60 text-purple-300 hover:bg-purple-900 hover:text-purple-100 transition shadow-sm"
+                            className={`flex h-6 w-6 items-center justify-center rounded-full border border-purple-500/50 bg-purple-950/60 text-purple-300 hover:bg-purple-900 hover:text-purple-100 transition shadow-sm focus-visible:opacity-100 [@media(hover:none)]:opacity-100 ${
+                              hoveredDate === item.dateStr ? 'opacity-100' : 'opacity-0'
+                            }`}
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>

@@ -25,6 +25,9 @@ if (typeof window !== 'undefined' && !(window as any).global) {
   ;(window as any).global = window
 }
 
+// The board + calendar split view is hidden for now. Set to true to bring its tab back.
+const SHOW_SPLIT_VIEW: boolean = false
+
 export default function BoardPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -498,8 +501,8 @@ export default function BoardPage() {
     <div className="flex min-h-screen flex-col bg-background text-foreground relative">
       <TopBar />
 
-      <div ref={mainBoardRef} className="flex flex-1 flex-col mx-auto w-full max-w-[1800px] px-6 py-6 md:px-10 overflow-hidden">
-        <Tabs defaultValue="kanban" className="flex flex-1 flex-col overflow-hidden">
+      <div ref={mainBoardRef} className="flex flex-1 flex-col mx-auto w-full max-w-[1800px] px-6 py-6 md:px-10 overflow-clip">
+        <Tabs defaultValue="kanban" className="flex flex-1 flex-col overflow-clip">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between shrink-0 mb-6">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Project</p>
@@ -515,17 +518,19 @@ export default function BoardPage() {
               <TabsTrigger value="calendar" className="text-muted-foreground data-[state=active]:bg-zinc-50 data-[state=active]:text-zinc-950">
                 <CalendarDays className="mr-2 h-4 w-4" /> Calendar
               </TabsTrigger>
-              <TabsTrigger value="split" className="text-muted-foreground data-[state=active]:bg-zinc-50 data-[state=active]:text-zinc-950">
-                <Columns className="mr-2 h-4 w-4" /> Split View
-              </TabsTrigger>
+              {SHOW_SPLIT_VIEW && (
+                <TabsTrigger value="split" className="text-muted-foreground data-[state=active]:bg-zinc-50 data-[state=active]:text-zinc-950">
+                  <Columns className="mr-2 h-4 w-4" /> Split View
+                </TabsTrigger>
+              )}
               <TabsTrigger value="blackboard" className="text-muted-foreground data-[state=active]:bg-zinc-50 data-[state=active]:text-zinc-950">
                 <LayoutGrid className="mr-2 h-4 w-4" /> Blackboard
               </TabsTrigger>
             </TabsList>
           </div>
 
-          <div className="flex flex-1 gap-6 overflow-hidden min-h-0">
-            <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+          <div className="flex flex-1 gap-6 overflow-clip min-h-0">
+            <div className="flex-1 flex flex-col min-w-0 h-full overflow-clip">
               <TabsContent value="kanban" className="m-0 flex-1 flex flex-col min-h-0">
                 <KanbanView
                   project={project}
@@ -570,7 +575,7 @@ export default function BoardPage() {
                 />
               </TabsContent>
 
-              <TabsContent value="split" className="m-0 flex-1 flex gap-6 overflow-hidden min-h-0">
+              <TabsContent value="split" className="m-0 flex-1 flex gap-6 overflow-clip min-h-0">
                 <div className="flex-1 flex flex-col min-w-0 border-r border-border/80 pr-4">
                   <KanbanView
                     project={project}

@@ -22,6 +22,7 @@ import {
   User as UserIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { BoardScrollbar } from './BoardScrollbar'
 
 export type Priority = 'low' | 'medium' | 'high'
 
@@ -96,6 +97,7 @@ export function KanbanView({
   const activeDraggingColumnIdRef = useRef<number | null>(null)
   const lastEmitTimeRef = useRef<number>(0)
   const boardRef = useRef<HTMLDivElement>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setBoardColumns(columns.length > 0 ? columns : defaultColumns)
@@ -243,14 +245,19 @@ export function KanbanView({
   )
 
   return (
+    <div className="flex w-full min-w-0 flex-1 flex-col">
+    <BoardScrollbar scrollerRef={scrollerRef} />
     <div className="relative flex h-full w-full flex-1 overflow-hidden" data-testid="kanban-view" ref={boardRef}>
       <DragDropContext onDragStart={onDragStart} onDragEnd={onDragEnd}>
         <Droppable droppableId="board" direction="horizontal" type="COLUMN">
           {(provided: DroppableProvided) => (
             <div
-              ref={provided.innerRef}
+              ref={(el) => {
+                provided.innerRef(el)
+                scrollerRef.current = el
+              }}
               {...provided.droppableProps}
-              className="flex flex-1 snap-x snap-mandatory gap-5 overflow-x-auto pb-4 h-full w-full"
+              className="scrollbar-none flex flex-1 snap-x snap-mandatory sm:snap-none gap-5 overflow-x-auto pb-4 h-full w-full"
             >
               {boardColumns.map((column, index) => (
                 <Draggable
@@ -288,7 +295,7 @@ export function KanbanView({
               {provided.placeholder}
 
               {project.isLeader && (
-                <div className="flex w-80 shrink-0 flex-col">
+                <div className="flex w-80 shrink-0 snap-center flex-col">
                   {adding ? (
                     <div className="rounded-xl border border-border bg-card/60 p-3">
                       <Input
@@ -362,6 +369,7 @@ export function KanbanView({
           <p className="font-semibold text-sm text-foreground-secondary truncate">{t.title}</p>
         </div>
       ))}
+    </div>
     </div>
   )
 }
