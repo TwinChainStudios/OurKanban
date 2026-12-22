@@ -329,9 +329,7 @@ export function BlackboardElementCard({
         </span>
       ) : (
         <span
-          className={`absolute left-1.5 top-1.5 z-10 rounded-full bg-background/80 px-1.5 py-0.5 text-[9px] text-muted-foreground-subtle backdrop-blur-sm ${
-            isBoard ? 'opacity-0 transition group-hover:opacity-100' : ''
-          }`}
+          className="absolute left-1.5 top-1.5 z-10 rounded-full bg-background/80 px-1.5 py-0.5 text-[9px] text-muted-foreground-subtle opacity-0 backdrop-blur-sm transition group-hover:opacity-100"
         >
           {element.creatorName || 'Unknown'}
         </span>
