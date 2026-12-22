@@ -432,13 +432,15 @@ export const resources: Resource[] = [
     description:
       'Grid canvases with notes, images, PDFs, links and references. A project has one or more; one of them is the main one, which cannot be deleted. A blackboard can be placed on another as an element. Paths under `/blackboard` (without an id) act on the main blackboard.',
     endpoints: [
-      ep('listBlackboards', 'GET', `${P}/blackboards`, 'List the blackboards of a project, oldest first (`sort=name` for alphabetical)', 'blackboard:read', list({ returns: 'Blackboard[]' })),
+      ep('listBlackboards', 'GET', `${P}/blackboards`, 'List the blackboards of a project in their chosen order (`sort=name` for alphabetical)', 'blackboard:read', list({ returns: 'Blackboard[]' })),
       ep('createBlackboard', 'POST', `${P}/blackboards`, 'Create a blackboard', 'blackboard:write', {
         status: 201,
         body: [f('name', 'string', 'Up to 80 characters. Numbered automatically when omitted.'), f('main', 'boolean', 'Make it the main blackboard. Default false.')],
         returns: 'Blackboard',
         flags: ['idempotent'],
       }),
+      ep('reorderBlackboards', 'PUT', `${P}/blackboards/order`, 'Set the full order of the blackboards', 'blackboard:write', { body: [f('blackboardIds', 'string[]', 'All blackboard ids in the new order.', true)], returns: 'Blackboard[]' }),
+      ep('reorderShelf', 'PUT', `${P}/blackboards/{blackboardId}/shelf/order`, 'Set the full order of the staged elements of a blackboard', 'blackboard:write', { body: [f('elementIds', 'string[]', 'All staged element ids in the new order.', true)], returns: 'BlackboardElement[]' }),
       ep('getBlackboardById', 'GET', `${P}/blackboards/{blackboardId}`, 'One blackboard with all its elements', 'blackboard:read', {
         description: 'Blackboards placed on it appear as elements with a `reference`; their contents are never embedded. Follow the ids to go deeper.',
         returns: 'Blackboard + elements',

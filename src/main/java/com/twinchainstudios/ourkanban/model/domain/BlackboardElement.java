@@ -40,6 +40,10 @@ public class BlackboardElement {
    private Integer row;
    @Column(name = "grid_col")
    private Integer col;
+    // Place in the shelf while row/col are null. Equal numbers (0 until someone reorders)
+    // fall back to the id.
+    @Column(nullable = false, columnDefinition = "INT NOT NULL DEFAULT 0")
+    private int shelfPosition = 0;
     // Size in grid cells. Both must be >= 1.
     private int width;
     private int height;
@@ -107,6 +111,14 @@ public class BlackboardElement {
 
     public void setAttachmentType(AttachmentType attachmentType) {
         this.attachmentType = attachmentType;
+    }
+
+    public int getShelfPosition() {
+        return shelfPosition;
+    }
+
+    public void setShelfPosition(int shelfPosition) {
+        this.shelfPosition = shelfPosition;
     }
 
     public Integer getRow() {

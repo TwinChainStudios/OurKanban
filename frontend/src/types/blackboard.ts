@@ -6,6 +6,8 @@ export interface BlackboardElementDto {
   blackboardId: number
   row: number | null
   col: number | null
+  /** Sorts the shelf, then the id. Only meaningful while row and col are null. */
+  shelfPosition: number
   width: number
   height: number
   attachmentType: AttachmentType

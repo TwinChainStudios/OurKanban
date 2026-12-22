@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 
 /**
  * The boards of a project: which one is main, creating, renaming, deleting and restoring
@@ -70,6 +71,7 @@ public class BlackboardOps {
 
     private void add(Project p, Blackboard b) {
         b.setProject(p);
+        b.setListPosition(p.getBlackboards().stream().mapToInt(Blackboard::getListPosition).max().orElse(-1) + 1);
         boards.save(b);
         p.getBlackboards().add(b);
     }
@@ -99,6 +101,54 @@ public class BlackboardOps {
     public void rename(Blackboard b, String name) {
         b.setName(name.trim());
         changed(b);
+    }
+
+    /**
+     * Puts the project's boards in the given order. Boards it does not name (someone may have
+     * just added one) keep their order after the rest, and unknown ids are ignored.
+     */
+    public void reorder(Project p, List<Long> ids) {
+        List<Blackboard> sorted = inOrder(p.getBlackboards(), Blackboard::getId, ids);
+        for (int i = 0; i < sorted.size(); i++) sorted.get(i).setListPosition(i);
+        p.getBlackboards().sort(Comparator.comparing(Blackboard::getListPosition));
+        boards.flush();
+        live.boardsChanged(p);
+    }
+
+    /** Elements in the shelf of a board, in order. */
+    public static List<BlackboardElement> shelf(Blackboard b) {
+        return b.getElements().stream().filter(e -> e.getRow() == null || e.getCol() == null)
+                .sorted(Comparator.comparing(BlackboardElement::getShelfPosition)
+                        .thenComparing(BlackboardElement::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+    }
+
+    /** Takes an element off the grid, or adds a new one, at the end of its board's shelf. */
+    public void toShelf(BlackboardElement el) {
+        el.setShelfPosition(shelf(el.getBlackboard()).stream().filter(e -> e != el)
+                .mapToInt(BlackboardElement::getShelfPosition).max().orElse(-1) + 1);
+        el.setRow(null);
+        el.setCol(null);
+    }
+
+    /** Same rules as {@link #reorder} for the elements in a board's shelf. */
+    public void reorderShelf(Blackboard b, List<Long> ids) {
+        List<BlackboardElement> sorted = inOrder(shelf(b), BlackboardElement::getId, ids);
+        List<BlackboardElement> moved = new ArrayList<>();
+        for (int i = 0; i < sorted.size(); i++) {
+            if (sorted.get(i).getShelfPosition() == i) continue;
+            sorted.get(i).setShelfPosition(i);
+            moved.add(sorted.get(i));
+        }
+        elements.flush();
+        moved.forEach(live::elementSaved);
+    }
+
+    private static <T> List<T> inOrder(List<T> items, Function<T, Long> id, List<Long> ids) {
+        Map<Long, Integer> place = new HashMap<>();
+        for (Long i : ids) place.putIfAbsent(i, place.size());
+        // The sort is stable, so items that are not named stay in their current order.
+        return items.stream().sorted(Comparator.comparing(t -> place.getOrDefault(id.apply(t), Integer.MAX_VALUE))).toList();
     }
 
     public void makeMain(Project p, Blackboard target) {
@@ -195,6 +245,7 @@ public class BlackboardOps {
         el.setType(el.getAttachmentType() == AttachmentType.IMAGE ? ElementType.IMAGE : ElementType.TEXT);
         el.setWidth(((Number) s.getOrDefault("width", 1)).intValue());
         el.setHeight(((Number) s.getOrDefault("height", 1)).intValue());
+        el.setShelfPosition(s.get("shelfPosition") instanceof Number n ? n.intValue() : 0);
         el.setTextContent((String) s.get("text"));
         el.setImageUrl((String) s.get("imageUrl"));
         el.setPdfUrl((String) s.get("pdfUrl"));

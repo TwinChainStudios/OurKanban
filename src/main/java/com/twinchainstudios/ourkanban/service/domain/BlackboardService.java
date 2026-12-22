@@ -114,6 +114,16 @@ public class BlackboardService {
         boards.delete(project, board, userId);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void reorderBoards(Long projectId, String username, List<Long> ids) {
+        boards.reorder(locked(projectId, username), ids);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void reorderShelf(Long projectId, Long boardId, String username, List<Long> ids) {
+        boards.reorderShelf(board(locked(projectId, username), boardId), ids);
+    }
+
     // --- elements ---
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -154,7 +164,9 @@ public class BlackboardService {
             element.setRow(request.row());
             element.setCol(request.col());
         }
-        // else: created directly in the shelf, row/col stay null
+        else {
+            boards.toShelf(element);
+        }
 
         element = elementRepository.save(element);
         board.getElements().add(element);
@@ -181,8 +193,7 @@ public class BlackboardService {
     public BlackboardElementDto unstageElement(Long projectId, Long elementId, String username) {
         BlackboardElement element = getElementOrThrow(locked(projectId, username), elementId);
 
-        element.setRow(null);
-        element.setCol(null);
+        if (element.getRow() != null) boards.toShelf(element);
 
         return saved(element);
     }

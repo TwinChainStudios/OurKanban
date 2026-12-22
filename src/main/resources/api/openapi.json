@@ -812,6 +812,10 @@
             "type": "integer",
             "description": ""
           },
+          "shelfPosition": {
+            "type": "integer",
+            "description": "Order among the staged elements, then by id. Null when placed."
+          },
           "width": {
             "type": "integer",
             "description": "In grid cells."
@@ -8177,7 +8181,7 @@
     "/projects/{projectId}/blackboards": {
       "get": {
         "operationId": "listBlackboards",
-        "summary": "List the blackboards of a project, oldest first (`sort=name` for alphabetical)",
+        "summary": "List the blackboards of a project in their chosen order (`sort=name` for alphabetical)",
         "tags": [
           "Blackboards"
         ],
@@ -8303,6 +8307,124 @@
                   "main": {
                     "type": "boolean",
                     "description": "Make it the main blackboard. Default false."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/blackboards/order": {
+      "put": {
+        "operationId": "reorderBlackboards",
+        "summary": "Set the full order of the blackboards",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blackboard[]"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "blackboardIds"
+                ],
+                "properties": {
+                  "blackboardIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "All blackboard ids in the new order."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/blackboards/{blackboardId}/shelf/order": {
+      "put": {
+        "operationId": "reorderShelf",
+        "summary": "Set the full order of the staged elements of a blackboard",
+        "tags": [
+          "Blackboards"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blackboardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "blackboard:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BlackboardElement[]"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "elementIds"
+                ],
+                "properties": {
+                  "elementIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "All staged element ids in the new order."
                   }
                 }
               }

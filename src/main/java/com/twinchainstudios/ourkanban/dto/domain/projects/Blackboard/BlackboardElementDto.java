@@ -7,6 +7,8 @@ public class BlackboardElementDto {
     public Long blackboardId;
     public Integer row;
     public Integer col;
+    /** Sorts the shelf, then the id. Only meaningful while row and col are null. */
+    public int shelfPosition;
     public int width;
     public int height;
     public String attachmentType;
@@ -30,6 +32,7 @@ public class BlackboardElementDto {
         dto.blackboardId = e.getBlackboard().getId();
         dto.row = e.getRow();
         dto.col = e.getCol();
+        dto.shelfPosition = e.getShelfPosition();
         dto.width = e.getWidth();
         dto.height = e.getHeight();
         dto.attachmentType = e.getAttachmentType() !=null ? e.getAttachmentType().name() : "NONE";

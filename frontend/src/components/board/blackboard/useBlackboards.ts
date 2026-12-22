@@ -54,6 +54,19 @@ export function useBlackboards(projectId: number, requestedId: number | null) {
     setOpen((prev) => (prev?.id === boardId ? { ...prev, elements: prev.elements.filter((e) => e.id !== elementId) } : prev))
   }, [])
 
+  /** Shows a new order right away; the server's answer to it confirms or corrects it. */
+  const orderBoards = useCallback((ids: number[]) => {
+    setBoards((prev) => prev && [...prev].sort((a, b) => ids.indexOf(a.info.id) - ids.indexOf(b.info.id)))
+  }, [])
+
+  const orderShelf = useCallback((boardId: number, ids: number[]) => {
+    setOpen((prev) =>
+      prev?.id === boardId
+        ? { ...prev, elements: prev.elements.map((e) => (ids.includes(e.id) ? { ...e, shelfPosition: ids.indexOf(e.id) } : e)) }
+        : prev
+    )
+  }, [])
+
   const applyInfos = useCallback((infos: BlackboardInfo[]) => {
     setBoards(
       (prev) => prev && infos.map((info) => ({ info, elements: prev.find((b) => b.info.id === info.id)?.elements ?? [] }))
@@ -147,5 +160,7 @@ export function useBlackboards(projectId: number, requestedId: number | null) {
     loadOpen,
     saveElement,
     removeElement,
+    orderBoards,
+    orderShelf,
   }
 }

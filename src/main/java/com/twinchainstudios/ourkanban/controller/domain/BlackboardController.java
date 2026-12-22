@@ -37,6 +37,21 @@ public class BlackboardController {
         return blackboardService.createBoard(projectId, principal.getName(), request);
     }
 
+    @PostMapping("/blackboards/order")
+    public ResponseEntity<Void> reorderBoards(
+            @PathVariable Long projectId, @Valid @RequestBody ReorderRequest request, Principal principal) {
+        blackboardService.reorderBoards(projectId, principal.getName(), request.ids());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/blackboards/{boardId}/shelf/order")
+    public ResponseEntity<Void> reorderShelf(
+            @PathVariable Long projectId, @PathVariable Long boardId,
+            @Valid @RequestBody ReorderRequest request, Principal principal) {
+        blackboardService.reorderShelf(projectId, boardId, principal.getName(), request.ids());
+        return ResponseEntity.noContent().build();
+    }
+
     @PatchMapping("/blackboards/{boardId}")
     public BlackboardInfoDto renameBoard(
             @PathVariable Long projectId, @PathVariable Long boardId,

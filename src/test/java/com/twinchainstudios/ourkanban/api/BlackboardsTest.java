@@ -219,6 +219,75 @@ class BlackboardsTest extends ApiTestSupport {
         ok(call(theirs, "DELETE", site("/blackboards/" + own.body().get("id").asLong()), null));
     }
 
+    private List<Long> order(String path, String idField) throws Exception {
+        List<Long> ids = new ArrayList<>();
+        ok(call(web, "GET", site(path), null)).body().forEach(n -> ids.add(n.at(idField).asLong()));
+        return ids;
+    }
+
+    @Test
+    void blackboardsKeepTheOrderTheyArePutIn() throws Exception {
+        long main = num(mainId()), b = num(create("B")), c = num(create("C"));
+        assertThat(order("/blackboards", "/info/id")).containsExactly(main, b, c);
+
+        ok(call(web, "POST", site("/blackboards/order"), Map.of("ids", List.of(c, main, b))));
+        assertThat(order("/blackboards", "/info/id")).containsExactly(c, main, b);
+        assertThat(num(mainId())).as("the order does not change the main board").isEqualTo(main);
+
+        // Added while someone was dragging: it goes last instead of failing. Unknown ids do nothing.
+        long d = num(create("D"));
+        assertThat(order("/blackboards", "/info/id")).containsExactly(c, main, b, d);
+        ok(call(web, "POST", site("/blackboards/order"), Map.of("ids", List.of(b, 999999L, c, main))));
+        assertThat(order("/blackboards", "/info/id")).containsExactly(b, c, main, d);
+
+        Res viaApi = ok(call(key, "PUT", api("/blackboards/order"), Map.of("blackboardIds", List.of("bb_" + d, "bb_" + main, "bb_" + b, "bb_" + c))));
+        assertThat(viaApi.str("/data/0/id")).isEqualTo("bb_" + d);
+        assertThat(order("/blackboards", "/info/id")).containsExactly(d, main, b, c);
+        assertThat(call(key, "PUT", api("/blackboards/order"), Map.of("blackboardIds", List.of("bb_" + d))).status()).isEqualTo(422);
+        assertThat(call(jwt(user("nosy")), "POST", site("/blackboards/order"), Map.of("ids", List.of(d))).status()).isEqualTo(403);
+    }
+
+    @Test
+    void theOldestBoardIsStillMainAfterReorderingUnflaggedOnes() throws Exception {
+        long old = num(mainId()), newer = num(create("Newer"));
+        jdbc.update("UPDATE blackboards SET main_board = FALSE, list_position = 0 WHERE project_id = ?", projectId);
+        assertThat(order("/blackboards", "/info/id")).containsExactly(old, newer);
+        ok(call(web, "POST", site("/blackboards/order"), Map.of("ids", List.of(newer, old))));
+        assertThat(order("/blackboards", "/info/id")).containsExactly(newer, old);
+        assertThat(num(mainId())).isEqualTo(old);
+    }
+
+    private long shelve(String text) throws Exception {
+        return ok(call(web, "POST", site("/blackboard/elements"),
+                Map.of("width", 1, "height", 1, "attachmentType", "NONE", "textContent", text))).body().get("id").asLong();
+    }
+
+    private List<Long> shelf() throws Exception {
+        List<JsonNode> staged = new ArrayList<>();
+        ok(call(web, "GET", site("/blackboard"), null)).body().get("elements").forEach(e -> { if (e.get("row").isNull()) staged.add(e); });
+        staged.sort(java.util.Comparator.<JsonNode>comparingInt(e -> e.get("shelfPosition").asInt()).thenComparingLong(e -> e.get("id").asLong()));
+        return staged.stream().map(e -> e.get("id").asLong()).toList();
+    }
+
+    @Test
+    void theShelfKeepsItsOrderAndNewArrivalsGoLast() throws Exception {
+        long board = num(mainId()), a = shelve("a"), b = shelve("b"), c = shelve("c");
+        jdbc.update("UPDATE blackboard_elements SET shelf_position = 0 WHERE blackboard_id = ?", board); // rows from before the column
+        assertThat(shelf()).containsExactly(a, b, c);
+        ok(call(web, "POST", site("/blackboards/" + board + "/shelf/order"), Map.of("ids", List.of(c, a, b))));
+        assertThat(shelf()).containsExactly(c, a, b);
+
+        // Placing one and taking it back puts it at the end.
+        ok(call(web, "PATCH", site("/blackboard/elements/" + c + "/geometry"), Map.of("row", 0, "col", 0, "width", 1, "height", 1)));
+        assertThat(shelf()).containsExactly(a, b);
+        ok(call(web, "PATCH", site("/blackboard/elements/" + c + "/unstage"), Map.of()));
+        assertThat(shelf()).containsExactly(a, b, c);
+
+        ok(call(key, "PUT", api("/blackboards/bb_" + board + "/shelf/order"), Map.of("elementIds", List.of("el_" + b, "el_" + c, "el_" + a))));
+        assertThat(shelf()).containsExactly(b, c, a);
+        assertThat(call(key, "PUT", api("/blackboards/bb_" + board + "/shelf/order"), Map.of("elementIds", List.of("el_" + b))).status()).isEqualTo(422);
+    }
+
     @Test
     void simultaneousChangesNeitherOverlapNorFail() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(8);

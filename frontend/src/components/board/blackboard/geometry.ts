@@ -57,3 +57,34 @@ export function firstBoardSpot(board: BlackboardInfo, elements: PreviewElement[]
   }
   return null
 }
+
+export type FormSpot = 'bottom' | 'bottom-left' | 'bottom-right' | 'top' | 'top-left' | 'top-right'
+
+type Box = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>
+
+/** Room the element form takes at most, in px, and its distance to the edges of the view. */
+const FORM_WIDTH = 448
+export const FORM_HEIGHT = 300
+const FORM_MARGIN = 16
+/** Leaves the toolbar free when the form is at the top. */
+const FORM_TOP = 48
+
+/** Where in the view the form hides the least of the spot being filled. */
+export function formSpotAwayFrom(spot: Box, view: Box): FormSpot {
+  const center = (view.left + view.right - FORM_WIDTH) / 2
+  const right = view.right - FORM_WIDTH
+  const low = view.bottom - FORM_MARGIN - FORM_HEIGHT
+  const high = view.top + FORM_TOP
+  const places: [FormSpot, number, number][] = [
+    ['bottom', center, low],
+    ['bottom-left', view.left, low],
+    ['bottom-right', right, low],
+    ['top', center, high],
+    ['top-left', view.left, high],
+    ['top-right', right, high],
+  ]
+  const hidden = ([, x, y]: (typeof places)[number]) =>
+    Math.max(0, Math.min(spot.right, x + FORM_WIDTH) - Math.max(spot.left, x)) *
+    Math.max(0, Math.min(spot.bottom, y + FORM_HEIGHT) - Math.max(spot.top, y))
+  return places.reduce((best, place) => (hidden(place) < hidden(best) ? place : best))[0]
+}

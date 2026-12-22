@@ -25,6 +25,14 @@ export function createBlackboard(projectId: number, name?: string) {
   return apiPost<BlackboardInfo>(`/projects/${projectId}/blackboards`, { name })
 }
 
+export function reorderBlackboards(projectId: number, ids: number[]) {
+  return apiPost<void>(`/projects/${projectId}/blackboards/order`, { ids })
+}
+
+export function reorderShelf(projectId: number, boardId: number, ids: number[]) {
+  return apiPost<void>(`${boardUrl(projectId, boardId)}/shelf/order`, { ids })
+}
+
 export function renameBlackboard(projectId: number, boardId: number, name: string) {
   return apiPatch<BlackboardInfo>(boardUrl(projectId, boardId), { name })
 }
