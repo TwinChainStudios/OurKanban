@@ -19,6 +19,9 @@ type Mode = 'login' | 'register'
 const AuthPage: React.FC = () => {
   const [params] = useSearchParams()
   const initialMode: Mode = params.get('mode') === 'register' ? 'register' : 'login'
+  // Only the app-connection page asks to be returned to; anything else goes home.
+  const wanted = params.get('next')
+  const next = wanted?.startsWith('/oauth/authorize?') ? wanted : '/home'
   const [mode, setMode] = useState<Mode>(initialMode)
 
   const [username, setUsername] = useState('')
@@ -50,7 +53,7 @@ const [showPassword, setShowPassword] = useState(false)
       if (response.token) {
         setAuthToken(response.token)
         toast.success(mode === 'login' ? 'Welcome back' : 'Account created')
-        navigate('/home')
+        navigate(next)
       } else {
         toast.info(response.message ?? 'Check your email to continue')
         setMode('login')
@@ -70,7 +73,7 @@ const [showPassword, setShowPassword] = useState(false)
       if (response.token) {
         setAuthToken(response.token)
         toast.success('Welcome back')
-        navigate('/home')
+        navigate(next)
       } else {
         toast.error(response.message ?? 'Google sign-in did not return a token')
       }

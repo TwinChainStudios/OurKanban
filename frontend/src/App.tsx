@@ -12,6 +12,7 @@ import BoardPage from '@pages/BoardPage'
 import VerifyEmailPage from '@pages/auth/VerifyEmailPage'
 import TermsPage from '@pages/auth/TermsPage'
 import PrivacyPolicyPage from '@pages/auth/PrivacyPolicyPage'
+import OAuthAuthorizePage from '@pages/auth/OAuthAuthorizePage'
 import ErrorPage from '@pages/ErrorPage'
 import { AuthGate } from '@components/account/auth/AuthGate'
 import { AppErrorBoundary } from '@components/shared/ErrorBoundary'
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="/home" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
           <Route path="/board/:id" element={<ProtectedRoute><BoardPage /></ProtectedRoute>} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/docs/api" element={<Suspense fallback={null}><ApiDocsPage /></Suspense>} />

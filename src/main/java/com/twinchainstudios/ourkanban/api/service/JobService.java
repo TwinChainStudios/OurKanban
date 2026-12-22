@@ -112,6 +112,7 @@ public class JobService {
         n.username = c.username;
         n.tokenType = c.tokenType;
         n.apiKeyId = c.apiKeyId;
+        n.grantId = c.grantId;
         n.scopes = c.scopes;
         n.keyProjectIds = c.keyProjectIds;
         n.keyWorkGroupIds = c.keyWorkGroupIds;

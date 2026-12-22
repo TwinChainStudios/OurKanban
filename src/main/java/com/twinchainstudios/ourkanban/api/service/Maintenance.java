@@ -41,6 +41,7 @@ public class Maintenance {
     private final WorkGroupJoinRequestRepository joins;
     private final ApiKeyRepo keys;
     private final WebhookRepo webhooks;
+    private final OAuthService oauth;
     private final BlackboardImageStorageService images;
     private final PdfStorageService pdfs;
     private final Views views;
@@ -48,7 +49,8 @@ public class Maintenance {
     public Maintenance(IdempotencyRepo idempotency, ApiRequestLogRepo requestLog, TrashRepo trash, ActivityRepo activity,
                        UserPreferencesRepo prefs, UserRepository users, WorkGroupRepository groups, WorkGroupJoinRequestRepository joins,
                        ApiKeyRepo keys, WebhookRepo webhooks, BlackboardImageStorageService images, PdfStorageService pdfs,
-                       Views views) {
+                       Views views, OAuthService oauth) {
+        this.oauth = oauth;
         this.views = views;
         this.idempotency = idempotency;
         this.requestLog = requestLog;
@@ -101,6 +103,7 @@ public class Maintenance {
         Instant now = Instant.now();
         int logs = requestLog.purge(now.minus(Duration.ofDays(30)));
         int entries = activity.purge(now.minus(Duration.ofDays(365)));
+        oauth.purge(now);
         log.info("Maintenance: purged {} request logs, {} activity entries", logs, entries);
     }
 
@@ -125,6 +128,7 @@ public class Maintenance {
                 g.getUsers().remove(u);
             }
             for (ApiKey k : keys.findByUserIdAndRevokedAtIsNullOrderByIdDesc(u.getId())) k.revokedAt = Instant.now();
+            oauth.revokeAll(u.getId());
             webhooks.deleteAll(webhooks.findByUserIdOrderByIdDesc(u.getId()));
             users.delete(u); // soft delete (see User's @SQLDelete)
             log.info("Deleted account {} after its grace period", u.getId());
