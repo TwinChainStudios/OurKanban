@@ -321,7 +321,7 @@ export function BlackboardElementCard({
 
       {remote ? (
         <span
-          className="absolute left-1.5 top-1.5 z-10 max-w-[90%] truncate rounded-full px-1.5 py-0.5 text-[9px] font-medium text-zinc-950"
+          className="absolute bottom-1.5 right-1.5 z-10 max-w-[90%] truncate rounded-full px-1.5 py-0.5 text-[9px] font-medium text-zinc-950"
           style={{ background: usernameToColor(remote.username) }}
           data-testid="remote-activity"
         >
