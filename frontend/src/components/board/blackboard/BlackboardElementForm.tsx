@@ -1,4 +1,5 @@
 import type { AttachmentType } from '@app-types/blackboard'
+import type { FormSpot } from './geometry'
 import { Button } from '@components/shared/ui/button'
 import { Input } from '@components/shared/ui/input'
 
@@ -10,6 +11,8 @@ interface SizeFields {
 }
 
 interface Props {
+  /** Place in the view, on wide screens. Phones always show the form at the bottom. */
+  spot?: FormSpot
   titleText: string
   attachmentType: AttachmentType
   onAttachmentTypeChange: (t: AttachmentType) => void
@@ -33,7 +36,17 @@ const TYPE_LABELS: Record<Exclude<AttachmentType, 'BLACKBOARD_REFERENCE'>, strin
   LINK: 'Link',
 }
 
+const SPOT_CLASS: Record<FormSpot, string> = {
+  bottom: 'sm:bottom-4 sm:left-1/2 sm:-translate-x-1/2',
+  'bottom-left': 'sm:bottom-4 sm:left-0',
+  'bottom-right': 'sm:bottom-4 sm:right-0',
+  top: 'sm:bottom-auto sm:left-1/2 sm:top-12 sm:-translate-x-1/2',
+  'top-left': 'sm:bottom-auto sm:left-0 sm:top-12',
+  'top-right': 'sm:bottom-auto sm:right-0 sm:top-12',
+}
+
 export function BlackboardElementForm({
+  spot = 'bottom',
   titleText,
   attachmentType,
   onAttachmentTypeChange,
@@ -49,7 +62,10 @@ export function BlackboardElementForm({
   onCancel,
 }: Props) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 p-4 backdrop-blur-sm sm:absolute sm:inset-x-auto sm:bottom-4 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-2xl sm:border">
+    <div
+      className={`fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 p-4 backdrop-blur-sm sm:absolute sm:inset-x-auto sm:w-full sm:max-w-md sm:rounded-2xl sm:border ${SPOT_CLASS[spot]}`}
+      data-testid="element-form"
+    >
       <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">{titleText}</p>
 
       {sizeFields && (

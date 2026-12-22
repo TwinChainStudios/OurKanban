@@ -38,7 +38,7 @@ import type { ElementHandlers } from './BlackboardElementCard'
 import { useBlackboards } from './useBlackboards'
 import { useBlackboardLive } from './useBlackboardLive'
 import { STAGE_PADDING, useBoardLayout } from './useBoardLayout'
-import { BOARD_DRAG_TYPE, CELL_PITCH, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot } from './geometry'
+import { BOARD_DRAG_TYPE, CELL_PITCH, FORM_HEIGHT, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot, formSpotAwayFrom, spanPx, type FormSpot } from './geometry'
 
 interface Props {
   project: ProjectSummary
@@ -72,6 +72,7 @@ export function BlackboardView({ project, currentUser }: Props) {
   const [placeAnchor, setPlaceAnchor] = useState<{ row: number; col: number } | null>(null)
   const [hoverCell, setHoverCell] = useState<{ row: number; col: number } | null>(null)
   const [pendingRect, setPendingRect] = useState<PlacementRect | null>(null)
+  const [formSpot, setFormSpot] = useState<FormSpot>('bottom')
   const [pendingAttachmentType, setPendingAttachmentType] = useState<AttachmentType>('NONE')
   const [pendingText, setPendingText] = useState('')
   const [pendingLinkUrl, setPendingLinkUrl] = useState('')
@@ -92,6 +93,7 @@ export function BlackboardView({ project, currentUser }: Props) {
   const [resizePanelOpen, setResizePanelOpen] = useState(false)
   const [shrinking, setShrinking] = useState(false)
 
+  const viewRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null!)
   const { areaRef, stageRef, zoom, shelfSide, zoomIn, zoomOut, zoomToFit } = useBoardLayout(board, gridRef)
 
@@ -201,15 +203,31 @@ export function BlackboardView({ project, currentUser }: Props) {
       setPlaceAnchor({ row, col })
       return
     }
-    setPendingRect({
+    const rect = {
       row: Math.min(placeAnchor.row, row),
       col: Math.min(placeAnchor.col, col),
       width: Math.abs(placeAnchor.col - col) + 1,
       height: Math.abs(placeAnchor.row - row) + 1,
-    })
+    }
+    setPendingRect(rect)
+    keepInSight(rect)
     setPlaceAnchor(null)
     setHoverCell(null)
     setPlacingActive(false)
+  }
+
+  /** The chosen spot stays marked while the form is filled in, so the form must not cover it. */
+  function keepInSight(rect: PlacementRect) {
+    if (!board || !viewRef.current) return
+    const grid = gridRef.current.getBoundingClientRect()
+    const left = grid.left + (GRID_PADDING + (rect.col - board.minCol) * CELL_PITCH) * zoom
+    const top = grid.top + (GRID_PADDING + (rect.row - board.minRow) * CELL_PITCH) * zoom
+    const spot = { left, top, right: left + spanPx(rect.width) * zoom, bottom: top + spanPx(rect.height) * zoom }
+    setFormSpot(formSpotAwayFrom(spot, viewRef.current.getBoundingClientRect()))
+
+    // On phones the form is a sheet at the bottom of the screen: scroll the spot above it.
+    const hidden = spot.bottom - (window.innerHeight - FORM_HEIGHT)
+    if (window.innerWidth < 640 && hidden > 0) window.scrollBy({ top: hidden, behavior: 'smooth' })
   }
 
   function cancelPlacement() {
@@ -596,7 +614,7 @@ export function BlackboardView({ project, currentUser }: Props) {
           onNest={nestAnywhere}
         />
 
-        <div className="relative flex min-w-0 flex-1 flex-col">
+        <div ref={viewRef} className="relative flex min-w-0 flex-1 flex-col">
           {path.length > 1 && path[path.length - 1].id === activeId && (
             <nav className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto text-xs" aria-label="Open blackboards" data-testid="board-trail">
               {path.map((info, i) => (
@@ -668,7 +686,7 @@ export function BlackboardView({ project, currentUser }: Props) {
                     gridRef={gridRef}
                     placingActive={placingActive}
                     placeAnchor={placeAnchor}
-                    previewRect={dropRect ?? previewRect}
+                    previewRect={dropRect ?? previewRect ?? pendingRect}
                     onCellClick={handleCellClick}
                     onCellHover={(row, col) => setHoverCell({ row, col })}
                     onDragOver={handleGridDragOver}
@@ -727,7 +745,8 @@ export function BlackboardView({ project, currentUser }: Props) {
 
           {pendingRect && (
             <BlackboardElementForm
-              titleText={`New element (${pendingRect.width}×${pendingRect.height})`}
+            spot={formSpot}
+            titleText={`New element (${pendingRect.width}×${pendingRect.height})`}
               attachmentType={pendingAttachmentType}
               onAttachmentTypeChange={setPendingAttachmentType}
               textContent={pendingText}
