@@ -37,11 +37,8 @@ import { BlackboardSidebar } from './BlackboardSidebar'
 import type { ElementHandlers } from './BlackboardElementCard'
 import { useBlackboards } from './useBlackboards'
 import { useBlackboardLive } from './useBlackboardLive'
-import { BOARD_DRAG_TYPE, CELL_GAP, CELL_PITCH, CELL_SIZE, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot } from './geometry'
-
-const ZOOM_MIN = 0.25
-const ZOOM_MAX = 2
-const ZOOM_STEP = 0.15
+import { STAGE_PADDING, useBoardLayout } from './useBoardLayout'
+import { BOARD_DRAG_TYPE, CELL_PITCH, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot } from './geometry'
 
 interface Props {
   project: ProjectSummary
@@ -95,9 +92,8 @@ export function BlackboardView({ project, currentUser }: Props) {
   const [resizePanelOpen, setResizePanelOpen] = useState(false)
   const [shrinking, setShrinking] = useState(false)
 
-  const [zoom, setZoom] = useState(1)
   const gridRef = useRef<HTMLDivElement>(null!)
-  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const { areaRef, stageRef, zoom, shelfSide, zoomIn, zoomOut, zoomToFit } = useBoardLayout(board, gridRef)
 
   const elements = board?.elements ?? []
   // Unsaved geometry wins over saved: first our own drag, then someone else's.
@@ -566,27 +562,6 @@ export function BlackboardView({ project, currentUser }: Props) {
     if (elementId) handleUnstage(elementId)
   }
 
-  // ---- zoom ----
-
-  function zoomIn() {
-    setZoom((z) => Math.min(ZOOM_MAX, Number((z + ZOOM_STEP).toFixed(2))))
-  }
-
-  function zoomOut() {
-    setZoom((z) => Math.max(ZOOM_MIN, Number((z - ZOOM_STEP).toFixed(2))))
-  }
-
-  function autoZoom() {
-    if (!board || !scrollContainerRef.current) return
-    const container = scrollContainerRef.current.getBoundingClientRect()
-    const c = board.maxCol - board.minCol + 1
-    const r = board.maxRow - board.minRow + 1
-    const gridWidth = c * CELL_SIZE + (c - 1) * CELL_GAP + 16
-    const gridHeight = r * CELL_SIZE + (r - 1) * CELL_GAP + 16
-    const fitScale = Math.min((container.width - 32) / gridWidth, (container.height - 32) / gridHeight)
-    setZoom(Number(clamp(fitScale, ZOOM_MIN, ZOOM_MAX).toFixed(2)))
-  }
-
   // Keep showing what we have if only a refresh failed, e.g. while the server restarts.
   if (error && !board) {
     return (
@@ -606,152 +581,167 @@ export function BlackboardView({ project, currentUser }: Props) {
   const path = trail.flatMap((id) => boards.find((b) => b.info.id === id)?.info ?? [])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row" data-testid="blackboard-view">
-      <BlackboardSidebar
-        boards={boards}
-        activeId={activeId}
-        peers={live.peers}
-        onOpen={(id) => showBoard(id, [id])}
-        onCreate={handleCreateBoard}
-        onRename={async (id, name) => void (await changeBoards(() => renameBlackboard(project.id, id, name), 'Failed to rename'))}
-        onMakeMain={async (id) => void (await changeBoards(() => makeMainBlackboard(project.id, id), 'Failed to change the main blackboard'))}
-        onDelete={async (id) => void (await changeBoards(() => deleteBlackboard(project.id, id), 'Failed to delete'))}
-        onNest={nestAnywhere}
-      />
-
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-auto">
-        {path.length > 1 && path[path.length - 1].id === activeId && (
-          <nav className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto text-xs" aria-label="Open blackboards" data-testid="board-trail">
-            {path.map((info, i) => (
-              <span key={i} className="flex shrink-0 items-center gap-1">
-                {i > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground-subtle" />}
-                {i === path.length - 1 ? (
-                  <span className="font-medium text-foreground">{info.name}</span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => showBoard(info.id, path.slice(0, i + 1).map((p) => p.id))}
-                    className="rounded px-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    {info.name}
-                  </button>
-                )}
-              </span>
-            ))}
-          </nav>
-        )}
-
-        <BlackboardToolbar
-          zoom={zoom}
-          onZoomIn={zoomIn}
-          onZoomOut={zoomOut}
-          onAutoZoom={autoZoom}
-          resizePanelOpen={resizePanelOpen}
-          onToggleResizePanel={() => setResizePanelOpen((v) => !v)}
-          placingActive={placingActive}
-          onStartPlacing={() => setPlacingActive(true)}
-          onCancelPlacing={() => {
-            setPlacingActive(false)
-            setPlaceAnchor(null)
-            setHoverCell(null)
-          }}
-        />
-
-        {resizePanelOpen && (
-          <BlackboardResizePanel
-            shrinking={shrinking}
-            onShrinkToFit={handleShrinkToFit}
-            onGrow={handleGrow}
-            onClose={() => setResizePanelOpen(false)}
-          />
-        )}
-
-        <div ref={scrollContainerRef} className="flex-1 overflow-auto pb-8">
-          <div className="w-fit mx-auto p-8">
-            {board ? (
-              <BlackboardGrid
-                board={board}
-                placedElements={placedElements}
-                boards={boards}
-                activity={live.activity}
-                clientId={live.clientId}
-                projectId={project.id}
-                canManage={canManage}
-                zoom={zoom}
-                gridRef={gridRef}
-                placingActive={placingActive}
-                placeAnchor={placeAnchor}
-                previewRect={dropRect ?? previewRect}
-                onCellClick={handleCellClick}
-                onCellHover={(row, col) => setHoverCell({ row, col })}
-                onDragOver={handleGridDragOver}
-                onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropRect(null)
-                  }}
-                onDrop={handleGridDrop}
-                onPointerMove={(e) => live.stream('CURSOR', gridPoint(e))}
-                onStartMove={startMove}
-                onStartResize={startResize}
-                onSendToShelf={handleUnstage}
-                handlers={elementHandlers}
-              />
-            ) : (
-              <p className="text-muted-foreground">Loading blackboard...</p>
-            )}
-          </div>
-        </div>
-
-        <BlackboardShelf
-          shelvedElements={shelvedElements}
+    // On wide screens the view takes exactly the height left on the page, so board and shelf are both in sight.
+    <div className="relative flex-1 md:min-h-[30rem]" data-testid="blackboard-view">
+      <div className="flex flex-col gap-4 md:absolute md:inset-0 md:flex-row">
+        <BlackboardSidebar
           boards={boards}
-          activity={live.activity}
-          projectId={project.id}
-          canManage={canManage}
-          handlers={elementHandlers}
-          onDragOver={handleShelfDragOver}
-          onDrop={handleShelfDrop}
-          onAddClick={() => setShelfFormOpen(true)}
+          activeId={activeId}
+          peers={live.peers}
+          onOpen={(id) => showBoard(id, [id])}
+          onCreate={handleCreateBoard}
+          onRename={async (id, name) => void (await changeBoards(() => renameBlackboard(project.id, id, name), 'Failed to rename'))}
+          onMakeMain={async (id) => void (await changeBoards(() => makeMainBlackboard(project.id, id), 'Failed to change the main blackboard'))}
+          onDelete={async (id) => void (await changeBoards(() => deleteBlackboard(project.id, id), 'Failed to delete'))}
+          onNest={nestAnywhere}
         />
 
-        {shelfFormOpen && (
-          <BlackboardElementForm
-            titleText="New shelf element"
-            attachmentType={shelfAttachmentType}
-            onAttachmentTypeChange={setShelfAttachmentType}
-            textContent={shelfText}
-            onTextContentChange={setShelfText}
-            linkUrl={shelfLinkUrl}
-            onLinkUrlChange={setShelfLinkUrl}
-            onFileChange={setShelfFile}
-            sizeFields={{
-              width: shelfWidth,
-              height: shelfHeight,
-              onWidthChange: setShelfWidth,
-              onHeightChange: setShelfHeight,
-            }}
-            submitting={shelfCreating}
-            submitLabel="Add to shelf"
-            onSubmit={handleCreateShelfElement}
-            onCancel={cancelShelfForm}
-          />
-        )}
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {path.length > 1 && path[path.length - 1].id === activeId && (
+            <nav className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto text-xs" aria-label="Open blackboards" data-testid="board-trail">
+              {path.map((info, i) => (
+                <span key={i} className="flex shrink-0 items-center gap-1">
+                  {i > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground-subtle" />}
+                  {i === path.length - 1 ? (
+                    <span className="font-medium text-foreground">{info.name}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => showBoard(info.id, path.slice(0, i + 1).map((p) => p.id))}
+                      className="rounded px-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      {info.name}
+                    </button>
+                  )}
+                </span>
+              ))}
+            </nav>
+          )}
 
-        {pendingRect && (
-          <BlackboardElementForm
-            titleText={`New element (${pendingRect.width}×${pendingRect.height})`}
-            attachmentType={pendingAttachmentType}
-            onAttachmentTypeChange={setPendingAttachmentType}
-            textContent={pendingText}
-            onTextContentChange={setPendingText}
-            linkUrl={pendingLinkUrl}
-            onLinkUrlChange={setPendingLinkUrl}
-            onFileChange={setPendingFile}
-            submitting={creating}
-            submitLabel="Add to board"
-            onSubmit={handleCreateElement}
-            onCancel={cancelPlacement}
+          <BlackboardToolbar
+            zoom={zoom}
+            onZoomIn={zoomIn}
+            onZoomOut={zoomOut}
+            onAutoZoom={zoomToFit}
+            resizePanelOpen={resizePanelOpen}
+            onToggleResizePanel={() => setResizePanelOpen((v) => !v)}
+            placingActive={placingActive}
+            onStartPlacing={() => setPlacingActive(true)}
+            onCancelPlacing={() => {
+              setPlacingActive(false)
+              setPlaceAnchor(null)
+              setHoverCell(null)
+            }}
           />
-        )}
+
+          {resizePanelOpen && (
+            <BlackboardResizePanel
+              shrinking={shrinking}
+              onShrinkToFit={handleShrinkToFit}
+              onGrow={handleGrow}
+              onClose={() => setResizePanelOpen(false)}
+            />
+          )}
+
+          <div
+            ref={areaRef}
+            className={`flex min-h-0 flex-1 gap-4 ${shelfSide === 'right' ? 'flex-row' : 'flex-col'}`}
+            data-testid="blackboard-area"
+          >
+            {/* m-auto centres the board while it fits, and keeps every edge reachable when it does not. */}
+            <div
+              ref={stageRef}
+              className="flex max-h-[65dvh] min-h-0 min-w-0 overflow-auto md:max-h-none md:flex-1"
+              data-testid="blackboard-stage"
+            >
+              <div className="m-auto shrink-0" style={{ padding: STAGE_PADDING }}>
+                {board ? (
+                  <BlackboardGrid
+                    board={board}
+                    placedElements={placedElements}
+                    boards={boards}
+                    activity={live.activity}
+                    clientId={live.clientId}
+                    projectId={project.id}
+                    canManage={canManage}
+                    zoom={zoom}
+                    gridRef={gridRef}
+                    placingActive={placingActive}
+                    placeAnchor={placeAnchor}
+                    previewRect={dropRect ?? previewRect}
+                    onCellClick={handleCellClick}
+                    onCellHover={(row, col) => setHoverCell({ row, col })}
+                    onDragOver={handleGridDragOver}
+                    onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropRect(null)
+                      }}
+                    onDrop={handleGridDrop}
+                    onPointerMove={(e) => live.stream('CURSOR', gridPoint(e))}
+                    onStartMove={startMove}
+                    onStartResize={startResize}
+                    onSendToShelf={handleUnstage}
+                    handlers={elementHandlers}
+                  />
+                ) : (
+                  <p className="text-muted-foreground">Loading blackboard...</p>
+                )}
+              </div>
+            </div>
+
+            <BlackboardShelf
+              side={shelfSide}
+              shelvedElements={shelvedElements}
+              boards={boards}
+              activity={live.activity}
+              projectId={project.id}
+              canManage={canManage}
+              handlers={elementHandlers}
+              onDragOver={handleShelfDragOver}
+              onDrop={handleShelfDrop}
+              onAddClick={() => setShelfFormOpen(true)}
+            />
+          </div>
+
+          {shelfFormOpen && (
+            <BlackboardElementForm
+              titleText="New shelf element"
+              attachmentType={shelfAttachmentType}
+              onAttachmentTypeChange={setShelfAttachmentType}
+              textContent={shelfText}
+              onTextContentChange={setShelfText}
+              linkUrl={shelfLinkUrl}
+              onLinkUrlChange={setShelfLinkUrl}
+              onFileChange={setShelfFile}
+              sizeFields={{
+                width: shelfWidth,
+                height: shelfHeight,
+                onWidthChange: setShelfWidth,
+                onHeightChange: setShelfHeight,
+              }}
+              submitting={shelfCreating}
+              submitLabel="Add to shelf"
+              onSubmit={handleCreateShelfElement}
+              onCancel={cancelShelfForm}
+            />
+          )}
+
+          {pendingRect && (
+            <BlackboardElementForm
+              titleText={`New element (${pendingRect.width}×${pendingRect.height})`}
+              attachmentType={pendingAttachmentType}
+              onAttachmentTypeChange={setPendingAttachmentType}
+              textContent={pendingText}
+              onTextContentChange={setPendingText}
+              linkUrl={pendingLinkUrl}
+              onLinkUrlChange={setPendingLinkUrl}
+              onFileChange={setPendingFile}
+              submitting={creating}
+              submitLabel="Add to board"
+              onSubmit={handleCreateElement}
+              onCancel={cancelPlacement}
+            />
+          )}
+        </div>
       </div>
     </div>
   )

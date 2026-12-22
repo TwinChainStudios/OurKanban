@@ -3,9 +3,15 @@ import { BlackboardElementCard, type ElementHandlers } from './BlackboardElement
 import { Button } from '@components/shared/ui/button'
 import { Plus, Layers } from 'lucide-react'
 import { spanPx } from './geometry'
+import { SIDE_SHELF_WIDTH, type ShelfSide } from './useBoardLayout'
 import type { RemoteActivity } from './useBlackboardLive'
 
+/** Shelved cards are shrunk to fit these, so the shelf stays small next to the board. */
+const SIDE_CARD_WIDTH = 200
+const BOTTOM_CARD_HEIGHT = 144
+
 interface Props {
+  side: ShelfSide
   shelvedElements: BlackboardElementDto[]
   boards: BlackboardSummary[]
   activity: Record<number, RemoteActivity>
@@ -18,6 +24,7 @@ interface Props {
 }
 
 export function BlackboardShelf({
+  side,
   shelvedElements,
   boards,
   activity,
@@ -28,14 +35,18 @@ export function BlackboardShelf({
   onDrop,
   onAddClick,
 }: Props) {
+  const onRight = side === 'right'
+
   return (
     <div
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className="mx-4 mb-4 shrink-0 rounded-xl border border-dashed border-border bg-card/20 p-3"
+      className="flex shrink-0 flex-col rounded-xl border border-dashed border-border bg-card/20 p-3"
+      style={onRight ? { width: SIDE_SHELF_WIDTH } : undefined}
+      data-side={side}
       data-testid="blackboard-shelf"
     >
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex shrink-0 items-center justify-between">
         <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">
           <Layers className="h-3.5 w-3.5" />
           Shelf
@@ -51,7 +62,7 @@ export function BlackboardShelf({
         </Button>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className={`flex gap-2 ${onRight ? 'min-h-0 flex-1 flex-col overflow-y-auto' : 'overflow-x-auto pb-1'}`}>
         {shelvedElements.length === 0 && (
           <p className="py-4 text-center text-xs text-muted-foreground-subtle w-full">
             Drag elements here to set them aside, or add a new one directly.
@@ -69,6 +80,8 @@ export function BlackboardShelf({
             style={{
               width: spanPx(el.width),
               height: spanPx(el.height),
+              flexShrink: 0,
+              zoom: Math.min(1, onRight ? SIDE_CARD_WIDTH / spanPx(el.width) : BOTTOM_CARD_HEIGHT / spanPx(el.height)),
             }}
             handlers={handlers}
           />

@@ -1,8 +1,6 @@
 import { Button } from '@components/shared/ui/button'
 import { Plus, Maximize2, X, ZoomIn, ZoomOut, Scan } from 'lucide-react'
-
-const ZOOM_MIN = 0.25
-const ZOOM_MAX = 2
+import { ZOOM_MAX, ZOOM_MIN } from './useBoardLayout'
 
 interface Props {
   zoom: number
@@ -33,7 +31,7 @@ export function BlackboardToolbar({
         Click two cells to place an element. Drag to move, drag the corner to resize.
       </p>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 md:ml-auto">
         <Button
           size="sm"
           variant="outline"
@@ -42,8 +40,8 @@ export function BlackboardToolbar({
             resizePanelOpen ? 'border-border-hover bg-accent' : ''
           }`}
         >
-          <Maximize2 className="mr-2 h-4 w-4" />
-          Resize grid
+          {resizePanelOpen ? <X className="mr-2 h-4 w-4" /> : <Maximize2 className="mr-2 h-4 w-4" />}
+          {resizePanelOpen ? 'Stop resizing' : 'Resize grid'}
         </Button>
 
         <div className="flex items-center gap-1 rounded-md border border-border bg-card/20 p-0.5">
