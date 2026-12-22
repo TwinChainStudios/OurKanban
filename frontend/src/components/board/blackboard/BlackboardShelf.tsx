@@ -2,6 +2,8 @@ import type { BlackboardElementDto, BlackboardSummary } from '@app-types/blackbo
 import { BlackboardElementCard, type ElementHandlers } from './BlackboardElementCard'
 import { Button } from '@components/shared/ui/button'
 import { Plus, Layers } from 'lucide-react'
+import { DropLine } from './DropLine'
+import { useReorder } from './useReorder'
 import { spanPx } from './geometry'
 import { SIDE_SHELF_WIDTH, type ShelfSide } from './useBoardLayout'
 import type { RemoteActivity } from './useBlackboardLive'
@@ -25,6 +27,7 @@ interface Props {
   onDragOver: (e: React.DragEvent) => void
   onDrop: (e: React.DragEvent) => void
   onAddClick: () => void
+  onReorder: (ids: number[]) => void
 }
 
 export function BlackboardShelf({
@@ -40,13 +43,22 @@ export function BlackboardShelf({
   onDragOver,
   onDrop,
   onAddClick,
+  onReorder,
 }: Props) {
   const onRight = side === 'right'
+  const reorder = useReorder(shelvedElements.map((el) => el.id), onReorder)
 
   return (
     <div
       onDragOver={onDragOver}
-      onDrop={onDrop}
+      onDrop={(e) => {
+        // One that was already here only changes place.
+        if (reorder.dragging === null) onDrop(e)
+        else {
+          e.preventDefault()
+          reorder.drop()
+        }
+      }}
       className={`flex shrink-0 flex-col rounded-xl border border-dashed p-3 transition-colors ${
         dropping ? 'border-primary bg-primary/10' : 'border-border bg-card/20'
       }`}
@@ -73,30 +85,43 @@ export function BlackboardShelf({
         )}
       </div>
 
-      <div className={`flex gap-2 ${onRight ? 'min-h-0 flex-1 flex-col overflow-y-auto' : 'overflow-x-auto pb-1'}`}>
+      <div
+        // The padding gives the drop line room before the first item.
+        className={`-m-1.5 flex gap-2 p-1.5 ${onRight ? 'min-h-0 flex-1 flex-col overflow-y-auto' : 'overflow-x-auto'}`}
+        onDragOver={(e) => reorder.over(e)}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && reorder.leave()}
+      >
         {shelvedElements.length === 0 && (
           <p className="py-4 text-center text-xs text-muted-foreground-subtle w-full">
             {editing ? 'Drag elements here to set them aside, or add a new one directly.' : 'Drag elements here to set them aside.'}
           </p>
         )}
-        {shelvedElements.map((el) => (
-          <BlackboardElementCard
+        {shelvedElements.map((el, index) => (
+          <div
             key={el.id}
-            element={el}
-            linkedBoard={boards.find((b) => b.info.id === el.linkedBlackboardId)}
-            remote={activity[el.id]}
-            projectId={projectId}
-            canManage={canManage(el)}
-            canEdit={editing && canManage(el)}
-            variant="shelf"
-            style={{
-              width: spanPx(el.width),
-              height: spanPx(el.height),
-              flexShrink: 0,
-              zoom: Math.min(1, onRight ? SIDE_CARD_WIDTH / spanPx(el.width) : BOTTOM_CARD_HEIGHT / spanPx(el.height)),
-            }}
-            handlers={handlers}
-          />
+            data-reorder={el.id}
+            className="relative w-fit shrink-0"
+            onDragStart={() => reorder.start(el.id)}
+            onDragEnd={reorder.stop}
+          >
+            {reorder.at === index && <DropLine side="before" row={!onRight} />}
+            {reorder.at === shelvedElements.length && index === shelvedElements.length - 1 && <DropLine side="after" row={!onRight} />}
+            <BlackboardElementCard
+              element={el}
+              linkedBoard={boards.find((b) => b.info.id === el.linkedBlackboardId)}
+              remote={activity[el.id]}
+              projectId={projectId}
+              canManage={canManage(el)}
+              canEdit={editing && canManage(el)}
+              variant="shelf"
+              style={{
+                width: spanPx(el.width),
+                height: spanPx(el.height),
+                zoom: Math.min(1, onRight ? SIDE_CARD_WIDTH / spanPx(el.width) : BOTTOM_CARD_HEIGHT / spanPx(el.height)),
+              }}
+              handlers={handlers}
+            />
+          </div>
         ))}
       </div>
     </div>

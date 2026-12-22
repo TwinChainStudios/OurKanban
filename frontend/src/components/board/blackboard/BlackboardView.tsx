@@ -13,6 +13,8 @@ import {
   createBlackboard,
   renameBlackboard,
   makeMainBlackboard,
+  reorderBlackboards,
+  reorderShelf,
   deleteBlackboard,
   addElement,
   updateGeometry,
@@ -59,7 +61,7 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
   // Without one, or if it was deleted, the main board is open.
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedId = Number(searchParams.get('board')) || null
-  const { boards, activeId, board, error, loadBoards, loadOpen, saveElement, removeElement } = useBlackboards(
+  const { boards, activeId, board, error, loadBoards, loadOpen, saveElement, removeElement, orderBoards, orderShelf } = useBlackboards(
     project.id,
     requestedId
   )
@@ -117,7 +119,9 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
   const placedElements = elements
     .map((el) => ({ ...el, ...(dragged?.id === el.id ? dragged : live.activity[el.id]?.geometry) }))
     .filter((el): el is PlacedBlackboardElement => el.row !== null && el.col !== null)
-  const shelvedElements = elements.filter((el) => (el.row === null || el.col === null) && !live.activity[el.id]?.geometry)
+  const shelvedElements = elements
+    .filter((el) => (el.row === null || el.col === null) && !live.activity[el.id]?.geometry)
+    .sort((a, b) => a.shelfPosition - b.shelfPosition || a.id - b.id)
 
   const previewRect = useMemo<PlacementRect | null>(() => {
     if (!placingActive || !placeAnchor || !hoverCell) return null
@@ -179,6 +183,27 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
   async function handleCreateBoard() {
     const created = await changeBoards(() => createBlackboard(project.id), 'Failed to create the blackboard')
     if (created) showBoard(created.id, [created.id])
+  }
+
+  async function handleReorderBoards(ids: number[]) {
+    orderBoards(ids)
+    try {
+      await reorderBlackboards(project.id, ids)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save the new order')
+      void loadBoards()
+    }
+  }
+
+  async function handleReorderShelf(ids: number[]) {
+    if (!board) return
+    orderShelf(board.id, ids)
+    try {
+      await reorderShelf(project.id, board.id, ids)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save the new order')
+      void loadOpen(board.id)
+    }
   }
 
   async function nestBoard(shownId: number, onId: number, rect: PlacementRect | null) {
@@ -592,8 +617,11 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
   }
 
   function handleGridDragOver(e: React.DragEvent) {
+    const isBoard = e.dataTransfer.types.includes(BOARD_DRAG_TYPE)
+    // Placing a board adds an element, which is part of editing.
+    if (isBoard && !editing) return
     e.preventDefault()
-    if (!board || !e.dataTransfer.types.includes(BOARD_DRAG_TYPE)) return
+    if (!board || !isBoard) return
     const { row, col } = cellAt(e)
     const rect = boardSpotAt(board, board.elements, row, col)
     setDropRect((prev) =>
@@ -608,6 +636,7 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
     const { row, col } = cellAt(e)
 
     const shownBoard = Number(e.dataTransfer.getData(BOARD_DRAG_TYPE))
+    if (shownBoard && !editing) return
     if (shownBoard) {
       if (shownBoard === board.id) {
         toast.error('A blackboard cannot be placed on itself')
@@ -636,6 +665,7 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
   function handleShelfDrop(e: React.DragEvent) {
     e.preventDefault()
     const shownBoard = Number(e.dataTransfer.getData(BOARD_DRAG_TYPE))
+    if (shownBoard && !editing) return
     if (shownBoard && board) {
       if (shownBoard === board.id) toast.error('A blackboard cannot be placed on itself')
       else void nestBoard(shownBoard, board.id, null)
@@ -675,6 +705,7 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
       onMakeMain={async (id) => void (await changeBoards(() => makeMainBlackboard(project.id, id), 'Failed to change the main blackboard'))}
       onDelete={async (id) => void (await changeBoards(() => deleteBlackboard(project.id, id), 'Failed to delete'))}
       onNest={nestAnywhere}
+      onReorder={handleReorderBoards}
     />
   )
 
@@ -692,6 +723,7 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
       onDragOver={handleShelfDragOver}
       onDrop={handleShelfDrop}
       onAddClick={() => setShelfFormOpen(true)}
+      onReorder={handleReorderShelf}
     />
   )
 

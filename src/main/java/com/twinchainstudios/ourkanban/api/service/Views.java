@@ -539,6 +539,7 @@ public class Views {
                 "link", link,
                 "reference", reference,
                 "staged", el.getRow() == null,
+                "shelfPosition", el.getRow() == null ? el.getShelfPosition() : null,
                 "creatorId", el.getCreator() == null ? null : Ids.enc(Ids.MEMBER, el.getCreator().getId()),
                 "version", el.getVersion() == null ? 0 : el.getVersion(),
                 "createdAt", el.getCreatedAt());

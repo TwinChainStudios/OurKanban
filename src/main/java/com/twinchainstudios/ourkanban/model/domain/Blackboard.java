@@ -29,6 +29,10 @@ public class Blackboard {
     @Column(name = "main_board", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
     private boolean main = false;
 
+    /** Place in the project's list. Equal numbers (0 until someone reorders) fall back to the id. */
+    @Column(nullable = false, columnDefinition = "INT NOT NULL DEFAULT 0")
+    private int listPosition = 0;
+
     /** Bumped on every change to the board itself (name, main flag, bounds), not to its elements. */
     @Column(nullable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")
     private long revision = 0;
@@ -82,6 +86,14 @@ public class Blackboard {
 
     public void setMain(boolean main) {
         this.main = main;
+    }
+
+    public int getListPosition() {
+        return listPosition;
+    }
+
+    public void setListPosition(int listPosition) {
+        this.listPosition = listPosition;
     }
 
     public long getRevision() {

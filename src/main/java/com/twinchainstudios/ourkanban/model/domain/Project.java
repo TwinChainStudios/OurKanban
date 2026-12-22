@@ -42,7 +42,7 @@ public class Project {
     private List<DashboardColumn> columns = new ArrayList<>();
 
     @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("id ASC")
+    @OrderBy("listPosition ASC, id ASC")
     private List<Blackboard> blackboards = new ArrayList<>();
 
     public Long getId() {
@@ -127,7 +127,7 @@ public class Project {
      */
     public Blackboard getMainBlackboard() {
         return blackboards.stream().filter(Blackboard::isMain).findFirst()
-                .orElse(blackboards.isEmpty() ? null : blackboards.get(0));
+                .orElseGet(() -> blackboards.stream().min(Comparator.comparing(Blackboard::getId)).orElse(null));
     }
 
 }

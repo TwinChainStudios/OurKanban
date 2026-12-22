@@ -551,6 +551,7 @@ public class ProjectOps {
                 e.setAttachmentType(type);
                 e.setRow(el.get("row") instanceof Number n ? n.intValue() : null);
                 e.setCol(el.get("col") instanceof Number n ? n.intValue() : null);
+                e.setShelfPosition(el.get("shelfPosition") instanceof Number n ? n.intValue() : 0);
                 e.setWidth(((Number) el.getOrDefault("width", 1)).intValue());
                 e.setHeight(((Number) el.getOrDefault("height", 1)).intValue());
                 e.setTextContent((String) el.get("text"));

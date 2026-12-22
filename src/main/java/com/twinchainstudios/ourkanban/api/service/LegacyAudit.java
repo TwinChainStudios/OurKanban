@@ -190,6 +190,11 @@ public class LegacyAudit implements HandlerInterceptor {
                     new Entry("blackboard.created", "BLACKBOARD", Ids.enc(Ids.BLACKBOARD, bodyId), str(body.get("name")), groupId, projectId, null, null);
             case "BlackboardController.deleteBoard" ->
                     new Entry("blackboard.deleted", "BLACKBOARD", Ids.enc(Ids.BLACKBOARD, num(v.get("boardId"))), before == null ? null : str(before.get("boardName")), groupId, projectId, null, null);
+            case "BlackboardController.reorderBoards" ->
+                    new Entry("blackboard.reordered", "PROJECT", Ids.enc(Ids.PROJECT, projectId), projectName, groupId, projectId, null, null);
+            case "BlackboardController.reorderShelf" ->
+                    new Entry("blackboard.updated", "BLACKBOARD", Ids.enc(Ids.BLACKBOARD, num(v.get("boardId"))), null, groupId, projectId, null,
+                            J.obj("change", "reorderShelf"));
             case "BlackboardController.addRow", "BlackboardController.addColumn", "BlackboardController.shrinkToFit",
                  "BlackboardController.renameBoard", "BlackboardController.makeMainBoard" ->
                     new Entry("blackboard.updated", "BLACKBOARD", Ids.enc(Ids.BLACKBOARD, bodyId), str(body.get("name")), groupId, projectId, null,

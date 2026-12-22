@@ -260,6 +260,7 @@ export const models: Model[] = [
       f('attachmentType', 'string', '`NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`, `BLACKBOARD_REFERENCE`.'),
       f('row', 'integer | null', 'Null when staged (not yet placed).'),
       f('col', 'integer | null', ''),
+      f('shelfPosition', 'integer | null', 'Order among the staged elements, then by id. Null when placed.'),
       f('width', 'integer', 'In grid cells.'),
       f('height', 'integer', ''),
       f('text', 'string | null', ''),

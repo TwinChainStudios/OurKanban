@@ -534,6 +534,7 @@ A sticky note, image, PDF, link or reference placed on a blackboard grid. A refe
 | `attachmentType` | string | `NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`, `BLACKBOARD_REFERENCE`. |
 | `row` | integer | null | Null when staged (not yet placed). |
 | `col` | integer | null |  |
+| `shelfPosition` | integer | null | Order among the staged elements, then by id. Null when placed. |
 | `width` | integer | In grid cells. |
 | `height` | integer |  |
 | `text` | string | null |  |
@@ -2534,7 +2535,7 @@ Grid canvases with notes, images, PDFs, links and references. A project has one 
 
 #### `GET /projects/{projectId}/blackboards`
 
-**List the blackboards of a project, oldest first (`sort=name` for alphabetical)**  
+**List the blackboards of a project in their chosen order (`sort=name` for alphabetical)**  
 operationId: `listBlackboards` · scope: `blackboard:read` · paginated
 
 | Name | In | Type | Required | Description |
@@ -2560,6 +2561,31 @@ operationId: `createBlackboard` · scope: `blackboard:write` · idempotent
 | `main` | body | boolean |  | Make it the main blackboard. Default false. |
 
 Returns: `201` Blackboard
+
+#### `PUT /projects/{projectId}/blackboards/order`
+
+**Set the full order of the blackboards**  
+operationId: `reorderBlackboards` · scope: `blackboard:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardIds` | body | string[] | yes | All blackboard ids in the new order. |
+
+Returns: `200` Blackboard[]
+
+#### `PUT /projects/{projectId}/blackboards/{blackboardId}/shelf/order`
+
+**Set the full order of the staged elements of a blackboard**  
+operationId: `reorderShelf` · scope: `blackboard:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `blackboardId` | path | string | yes | ID |
+| `elementIds` | body | string[] | yes | All staged element ids in the new order. |
+
+Returns: `200` BlackboardElement[]
 
 #### `GET /projects/{projectId}/blackboards/{blackboardId}`
 

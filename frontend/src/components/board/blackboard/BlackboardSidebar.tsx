@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MoreVertical, Pencil, Plus, SquareArrowRight, Star, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, MoreVertical, Pencil, Plus, SquareArrowRight, Star, Trash2 } from 'lucide-react'
 import type { BlackboardInfo, BlackboardSummary } from '@app-types/blackboard'
 import { Input } from '@components/shared/ui/input'
 import {
@@ -12,11 +12,13 @@ import {
 import { ConfirmActionDialog } from '@components/homeManagement/ConfirmActionDialog'
 import { usernameToColor } from '@lib/avatarColor'
 import { BoardPreview } from './BoardPreview'
+import { DropLine } from './DropLine'
 import { BOARD_DRAG_TYPE } from './geometry'
+import { moved, useReorder } from './useReorder'
 import type { Peer } from './useBlackboardLive'
 
 interface Props {
-  /** Only for moving between boards. Shown as a column at every screen size. */
+  /** Only for opening and reordering boards. Shown as a column at every screen size. */
   readOnly: boolean
   boards: BlackboardSummary[]
   activeId: number | null
@@ -28,16 +30,19 @@ interface Props {
   onDelete: (boardId: number) => Promise<void>
   /** Puts one board on another as an element. */
   onNest: (shownId: number, onId: number) => void
+  onReorder: (ids: number[]) => void
 }
 
-export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, onCreate, onRename, onMakeMain, onDelete, onNest }: Props) {
+export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, onCreate, onRename, onMakeMain, onDelete, onNest, onReorder }: Props) {
   const [creating, setCreating] = useState(false)
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null)
   const [deleting, setDeleting] = useState<BlackboardInfo | null>(null)
   const [dropTarget, setDropTarget] = useState<number | null>(null)
 
-  const main = boards.filter((b) => b.info.main)
-  const ordered = [...main, ...boards.filter((b) => !b.info.main)]
+  // The list is a row on phones, so the line between items turns too.
+  const [row, setRow] = useState(false)
+  const ids = boards.map((b) => b.info.id)
+  const reorder = useReorder(ids, onReorder)
 
   async function create() {
     setCreating(true)
@@ -61,39 +66,55 @@ export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, o
     >
       <span className="py-1 pl-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">Blackboards</span>
 
-      <ul className={`flex gap-2 overflow-auto ${readOnly ? 'min-h-0 flex-1 flex-col' : 'md:min-h-0 md:flex-1 md:flex-col'}`}>
-        {ordered.map((summary) => {
+      <ul
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes(BOARD_DRAG_TYPE)) return
+          e.preventDefault()
+          const nest = reorder.over(e, !readOnly)
+          setDropTarget(nest === reorder.dragging ? null : nest)
+          setRow(getComputedStyle(e.currentTarget).flexDirection === 'row')
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+          reorder.leave()
+          setDropTarget(null)
+        }}
+        onDrop={(e) => {
+          const shown = Number(e.dataTransfer.getData(BOARD_DRAG_TYPE))
+          if (!shown) return
+          e.preventDefault()
+          setDropTarget(null)
+          if (!reorder.drop() && dropTarget !== null) onNest(shown, dropTarget)
+        }}
+        // The padding gives the drop line room before the first item.
+        className={`-m-1.5 flex gap-2 overflow-auto p-1.5 ${readOnly ? 'min-h-0 flex-1 flex-col' : 'md:min-h-0 md:flex-1 md:flex-col'}`}
+      >
+        {boards.map((summary, index) => {
           const { info } = summary
           const active = info.id === activeId
           const here = [...new Map(peers.filter((p) => p.boardId === info.id).map((p) => [p.userId, p])).values()]
           return (
             <li
               key={info.id}
-              draggable={!readOnly && renaming?.id !== info.id}
+              data-reorder={info.id}
+              draggable={renaming?.id !== info.id}
               onDragStart={(e) => {
                 e.dataTransfer.setData(BOARD_DRAG_TYPE, String(info.id))
-                e.dataTransfer.effectAllowed = 'copy'
+                reorder.start(info.id)
               }}
-              onDragOver={(e) => {
-                if (!e.dataTransfer.types.includes(BOARD_DRAG_TYPE)) return
-                e.preventDefault()
-                setDropTarget(info.id)
-              }}
-              onDragLeave={() => setDropTarget(null)}
-              onDrop={(e) => {
+              onDragEnd={() => {
+                reorder.stop()
                 setDropTarget(null)
-                const shown = Number(e.dataTransfer.getData(BOARD_DRAG_TYPE))
-                if (!shown) return
-                e.preventDefault()
-                if (shown !== info.id) onNest(shown, info.id)
               }}
-              className={`group relative shrink-0 rounded-lg border p-1.5 transition ${
-                readOnly ? '' : 'w-36 cursor-grab active:cursor-grabbing md:w-auto'
+              className={`group relative shrink-0 cursor-grab rounded-lg border p-1.5 transition active:cursor-grabbing ${
+                readOnly ? '' : 'w-36 md:w-auto'
               } ${
                 active ? 'border-primary bg-accent' : 'border-border hover:border-border-hover'
               } ${dropTarget === info.id ? 'ring-2 ring-primary' : ''}`}
               data-testid={`board-item-${info.id}`}
             >
+              {reorder.at === index && <DropLine side="before" row={row} />}
+              {reorder.at === boards.length && index === boards.length - 1 && <DropLine side="after" row={row} />}
               <button
                 type="button"
                 onClick={() => onOpen(info.id)}
@@ -161,6 +182,15 @@ export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, o
                         onSelect={() => activeId !== null && onNest(info.id, activeId)}
                       >
                         <SquareArrowRight className="mr-2 h-4 w-4" /> Put on the open board
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={index === 0} onSelect={() => onReorder(moved(ids, index, index - 1))}>
+                        <ArrowUp className="mr-2 h-4 w-4" /> Move up
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={index === boards.length - 1}
+                        onSelect={() => onReorder(moved(ids, index, index + 1))}
+                      >
+                        <ArrowDown className="mr-2 h-4 w-4" /> Move down
                       </DropdownMenuItem>
                       <DropdownMenuItem onSelect={() => setRenaming({ id: info.id, name: info.name })}>
                         <Pencil className="mr-2 h-4 w-4" /> Rename

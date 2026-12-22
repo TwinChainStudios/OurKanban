@@ -137,6 +137,53 @@ public class BlackboardController {
         log("blackboard.updated", p, b).changes(d).data(J.obj("previousMainId", Ids.enc(Ids.BLACKBOARD, before.getId()))).save();
     }
 
+    @PutMapping("/projects/{projectId}/blackboards/order")
+    @RequireScope("blackboard:write")
+    public Map<String, Object> reorderBoards(@PathVariable String projectId, @RequestBody(required = false) JsonNode body) {
+        Project p = locked(projectId);
+        boards.main(p);
+        List<Long> before = p.getBlackboards().stream().map(Blackboard::getId).toList();
+        List<Long> after = fullOrder(new Patch(body), "blackboardIds", Ids.BLACKBOARD, before, "every blackboard of the project");
+        if (!before.equals(after)) {
+            boards.reorder(p, after);
+            Diff d = new Diff();
+            d.put("blackboardIds", encoded(Ids.BLACKBOARD, before), encoded(Ids.BLACKBOARD, after));
+            activity.event("blackboard.reordered").project(p.getWorkGroup().getId(), p.getId())
+                    .subject("PROJECT", Ids.enc(Ids.PROJECT, p.getId()), p.getName()).changes(d).save();
+        }
+        return ListQuery.all(p.getBlackboards().stream().map(views::blackboard).toList());
+    }
+
+    @PutMapping("/projects/{projectId}/blackboards/{blackboardId}/shelf/order")
+    @RequireScope("blackboard:write")
+    public Map<String, Object> reorderShelf(@PathVariable String projectId, @PathVariable String blackboardId,
+                                            @RequestBody(required = false) JsonNode body) {
+        Project p = locked(projectId);
+        Blackboard b = board(p, blackboardId);
+        List<Long> before = BlackboardOps.shelf(b).stream().map(BlackboardElement::getId).toList();
+        List<Long> after = fullOrder(new Patch(body), "elementIds", Ids.ELEMENT, before, "every staged element of the blackboard");
+        if (!before.equals(after)) {
+            boards.reorderShelf(b, after);
+            Diff d = new Diff();
+            d.put("shelf", encoded(Ids.ELEMENT, before), encoded(Ids.ELEMENT, after));
+            log("blackboard.updated", p, b).changes(d).save();
+        }
+        return ListQuery.all(BlackboardOps.shelf(b).stream().map(views::element).toList());
+    }
+
+    private static List<Long> fullOrder(Patch body, String field, String prefix, List<Long> current, String what) {
+        List<Long> ids = body.ids(field, prefix);
+        if (ids == null) throw ApiException.invalid(field, "required", "is required");
+        if (ids.size() != current.size() || !new HashSet<>(ids).equals(new HashSet<>(current))) {
+            throw ApiException.invalid(field, "incomplete", "must list " + what + " exactly once");
+        }
+        return ids;
+    }
+
+    private static List<String> encoded(String prefix, List<Long> ids) {
+        return ids.stream().map(id -> Ids.enc(prefix, id)).toList();
+    }
+
     @GetMapping({"/projects/{projectId}/blackboard", "/projects/{projectId}/blackboards/{blackboardId}"})
     @RequireScope("blackboard:read")
     public Map<String, Object> get(@PathVariable String projectId, @PathVariable(required = false) String blackboardId) {
@@ -408,6 +455,8 @@ public class BlackboardController {
             place(b, el, row, col, el.getWidth(), el.getHeight());
             el.setRow(row);
             el.setCol(col);
+        } else {
+            boards.toShelf(el);
         }
         elements.save(el);
         b.getElements().add(el);
@@ -485,6 +534,7 @@ public class BlackboardController {
             if (row != null) place(el.getBlackboard(), el, row, col, width, height);
             d.put("geometry", J.obj("row", el.getRow(), "col", el.getCol(), "width", el.getWidth(), "height", el.getHeight()),
                     J.obj("row", row, "col", col, "width", width, "height", height));
+            if (row == null && el.getRow() != null) boards.toShelf(el);
             el.setRow(row);
             el.setCol(col);
             el.setWidth(width);
@@ -504,8 +554,7 @@ public class BlackboardController {
         if (el.getRow() != null) {
             Diff d = new Diff();
             d.put("geometry", J.obj("row", el.getRow(), "col", el.getCol()), J.obj("row", null, "col", null));
-            el.setRow(null);
-            el.setCol(null);
+            boards.toShelf(el);
             elements.saveAndFlush(el);
             live.elementSaved(el);
             log("element.updated", p, el).changes(d).save();
@@ -552,6 +601,7 @@ public class BlackboardController {
                 // left in the tray
             }
         }
+        if (el.getRow() == null) boards.toShelf(el);
         elements.save(el);
         b.getElements().add(el);
         trash.delete(item);
