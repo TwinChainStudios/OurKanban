@@ -202,10 +202,10 @@ public class ActivityController {
                                 title, snippet(x.description, term), s, Views.utc(e.getDate()))));
                     }
                 }
-                if (types.contains("note") && c.hasScope("blackboard:read") && p.getBlackboard() != null) {
-                    for (BlackboardElement el : p.getBlackboard().getElements()) {
+                if (types.contains("note") && c.hasScope("blackboard:read")) {
+                    for (Blackboard board : p.getBlackboards()) for (BlackboardElement el : board.getElements()) {
                         score(term, null, el.getTextContent()).ifPresent(s -> hits.add(new Hit("note", Ids.enc(Ids.ELEMENT, el.getId()), pid,
-                                "Blackboard note", snippet(el.getTextContent(), term), s, el.getCreatedAt())));
+                                "Note on " + board.getName(), snippet(el.getTextContent(), term), s, el.getCreatedAt())));
                     }
                 }
             }

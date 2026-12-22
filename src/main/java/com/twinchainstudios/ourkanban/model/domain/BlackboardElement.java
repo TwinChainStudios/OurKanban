@@ -1,6 +1,9 @@
 package com.twinchainstudios.ourkanban.model.domain;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
+
 import java.time.Instant;
 
 @Entity
@@ -59,6 +62,13 @@ public class BlackboardElement {
 
     @Column(length = 2000)
     private String linkUrl;            // raw URL for LINK elements
+
+    // Target of a BLACKBOARD_REFERENCE element. Only the reference is stored, never the
+    // target's content, so boards may contain each other in cycles.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "linked_blackboard_id")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    private Blackboard linkedBlackboard;
 
     private Instant createdAt = Instant.now();
 
@@ -194,7 +204,16 @@ public class BlackboardElement {
     public void setLinkUrl(String linkUrl) {
         this.linkUrl = linkUrl;
     }
-        public ElementType getType() {
+
+    public Blackboard getLinkedBlackboard() {
+        return linkedBlackboard;
+    }
+
+    public void setLinkedBlackboard(Blackboard linkedBlackboard) {
+        this.linkedBlackboard = linkedBlackboard;
+    }
+
+    public ElementType getType() {
         return type;
     }
 

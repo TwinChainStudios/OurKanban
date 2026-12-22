@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.twinchainstudios.ourkanban.api.core.Ids;
 import com.twinchainstudios.ourkanban.api.core.J;
 import com.twinchainstudios.ourkanban.dto.auth.UserPrincipal;
+import com.twinchainstudios.ourkanban.model.domain.Blackboard;
 import com.twinchainstudios.ourkanban.model.domain.DashboardColumn;
 import com.twinchainstudios.ourkanban.model.domain.Project;
+import com.twinchainstudios.ourkanban.repository.domain.BlackboardRepository;
 import com.twinchainstudios.ourkanban.repository.domain.DashboardColumnRepository;
 import com.twinchainstudios.ourkanban.repository.domain.ProjectRepository;
 import jakarta.servlet.http.HttpServletRequest;
@@ -49,9 +51,12 @@ public class LegacyAudit implements HandlerInterceptor {
     private final ActivityService activity;
     private final ProjectRepository projects;
     private final DashboardColumnRepository columns;
+    private final BlackboardRepository boards;
     private final ObjectMapper mapper;
 
-    public LegacyAudit(@Lazy ActivityService activity, ProjectRepository projects, DashboardColumnRepository columns, ObjectMapper mapper) {
+    public LegacyAudit(@Lazy ActivityService activity, ProjectRepository projects, DashboardColumnRepository columns,
+                       BlackboardRepository boards, ObjectMapper mapper) {
+        this.boards = boards;
         this.activity = activity;
         this.projects = projects;
         this.columns = columns;
@@ -101,9 +106,13 @@ public class LegacyAudit implements HandlerInterceptor {
             if ("DashboardColumnController.deleteColumn".equals(action(handler))) {
                 columnName = columns.findById(num(v.get("columnIndex"))).map(DashboardColumn::getName).orElse(null);
             }
+            String boardName = null;
+            if (p != null && "BlackboardController.deleteBoard".equals(action(handler))) {
+                boardName = boards.findByIdAndProjectId(num(v.get("boardId")), p.getId()).map(Blackboard::getName).orElse(null);
+            }
             if (p != null) {
                 req.setAttribute(BEFORE, J.obj("projectId", p.getId(), "workGroupId", p.getWorkGroup().getId(),
-                        "projectName", p.getName(), "columnName", columnName));
+                        "projectName", p.getName(), "columnName", columnName, "boardName", boardName));
             }
         } catch (RuntimeException e) {
             log.debug("audit preHandle: {}", e.getMessage());
@@ -177,8 +186,13 @@ public class LegacyAudit implements HandlerInterceptor {
                  "BlackboardController.uploadPdf", "BlackboardController.updateLink", "BlackboardController.unstageElement" ->
                     new Entry("element.updated", "ELEMENT", element, label(body), groupId, projectId, null,
                             J.obj("change", action.substring(action.indexOf('.') + 1)));
-            case "BlackboardController.addRow", "BlackboardController.addColumn", "BlackboardController.shrinkToFit" ->
-                    new Entry("blackboard.updated", "PROJECT", Ids.enc(Ids.PROJECT, projectId), projectName, groupId, projectId, null,
+            case "BlackboardController.createBoard" ->
+                    new Entry("blackboard.created", "BLACKBOARD", Ids.enc(Ids.BLACKBOARD, bodyId), str(body.get("name")), groupId, projectId, null, null);
+            case "BlackboardController.deleteBoard" ->
+                    new Entry("blackboard.deleted", "BLACKBOARD", Ids.enc(Ids.BLACKBOARD, num(v.get("boardId"))), before == null ? null : str(before.get("boardName")), groupId, projectId, null, null);
+            case "BlackboardController.addRow", "BlackboardController.addColumn", "BlackboardController.shrinkToFit",
+                 "BlackboardController.renameBoard", "BlackboardController.makeMainBoard" ->
+                    new Entry("blackboard.updated", "BLACKBOARD", Ids.enc(Ids.BLACKBOARD, bodyId), str(body.get("name")), groupId, projectId, null,
                             J.obj("change", action.substring(action.indexOf('.') + 1), "edge", v.get("edge")));
             case "AuthController.updateUsername", "AuthController.updatePassword", "AuthController.uploadProfilePicture",
                  "AuthController.removeProfilePicture", "AuthController.refreshGoogleProfilePicture" -> {

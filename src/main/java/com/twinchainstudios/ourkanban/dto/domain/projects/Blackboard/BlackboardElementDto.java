@@ -4,6 +4,7 @@ import com.twinchainstudios.ourkanban.model.domain.BlackboardElement;
 
 public class BlackboardElementDto {
     public Long id;
+    public Long blackboardId;
     public Integer row;
     public Integer col;
     public int width;
@@ -15,6 +16,8 @@ public class BlackboardElementDto {
     public String pdfThumbnailUrl;
     public String pdfFileName;
     public String linkUrl;
+    /** Target of a BLACKBOARD_REFERENCE. Only the id: the board itself is loaded separately. */
+    public Long linkedBlackboardId;
     public Long creatorId;
     public String creatorName;
     public String creatorProfilePicture;
@@ -24,6 +27,7 @@ public class BlackboardElementDto {
     public static BlackboardElementDto from(BlackboardElement e) {
         BlackboardElementDto dto = new BlackboardElementDto();
         dto.id = e.getId();
+        dto.blackboardId = e.getBlackboard().getId();
         dto.row = e.getRow();
         dto.col = e.getCol();
         dto.width = e.getWidth();
@@ -35,6 +39,7 @@ public class BlackboardElementDto {
         dto.pdfThumbnailUrl = e.getPdfThumbnailUrl();
         dto.pdfFileName = e.getPdfFileName();
         dto.linkUrl = e.getLinkUrl();
+        dto.linkedBlackboardId = e.getLinkedBlackboard() != null ? e.getLinkedBlackboard().getId() : null;
         dto.creatorId = e.getCreator() != null ? e.getCreator().getId() : null;
         dto.creatorName = e.getCreator() != null ? e.getCreator().getDisplayName() : null;
         dto.creatorProfilePicture = e.getCreator() != null ? e.getCreator().getProfilePicture() : null;

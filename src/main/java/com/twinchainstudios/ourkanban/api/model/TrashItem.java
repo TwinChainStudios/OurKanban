@@ -6,7 +6,7 @@ import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 import java.time.Instant;
 
-/** A deleted task, event or blackboard element, restorable for 30 days. */
+/** A deleted task, event, blackboard or blackboard element, restorable for 30 days. */
 @Entity
 @Table(name = "trash_items", indexes = {@Index(columnList = "project_id"), @Index(columnList = "type,originalId")})
 public class TrashItem {

@@ -1,8 +1,13 @@
 package com.twinchainstudios.ourkanban.api.service;
 
+import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardElementDto;
+import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardInfoDto;
+import com.twinchainstudios.ourkanban.dto.domain.websockets.BlackboardUpdate;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Evets.EventDto;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Tasks.TaskDto;
+import com.twinchainstudios.ourkanban.model.domain.BlackboardElement;
 import com.twinchainstudios.ourkanban.model.domain.Event;
+import com.twinchainstudios.ourkanban.model.domain.Project;
 import com.twinchainstudios.ourkanban.model.domain.Task;
 import com.twinchainstudios.ourkanban.service.domain.websockets.TaskService;
 import org.springframework.context.annotation.Lazy;
@@ -11,9 +16,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
+
 /**
- * Pushes changes made through the API to the web app's existing STOMP topics, so open
- * boards update live exactly as when a teammate edits them in the browser.
+ * Pushes changes to the web app's STOMP topics, so open boards update live. Task and event
+ * changes come from the API (the browser's own go through WebSocketController); blackboard
+ * changes come from both.
  */
 @Service
 public class LiveSync {
@@ -42,6 +51,32 @@ public class LiveSync {
                 e.getAuthor() != null ? e.getAuthor().getId() : null,
                 e.getAuthor() != null ? e.getAuthor().getUser().getUsername() : null, action, null, null, null);
         send("/topic/projects/" + e.getProject().getId() + "/events", dto);
+    }
+
+    // ---------- blackboards ----------
+
+    // Assigned while the caller holds the project's blackboard lock, so it follows commit
+    // order. Starts at the clock so it also keeps growing across restarts.
+    private final AtomicLong blackboardSeq = new AtomicLong(System.currentTimeMillis());
+
+    /** Call after flushing, so the element carries the version clients compare. */
+    public void elementSaved(BlackboardElement el) {
+        blackboards(el.getBlackboard().getProject(), "ELEMENT_SAVED", el.getBlackboard().getId(),
+                BlackboardElementDto.from(el), null, null);
+    }
+
+    public void elementDeleted(Project p, Long blackboardId, Long elementId) {
+        blackboards(p, "ELEMENT_DELETED", blackboardId, null, elementId, null);
+    }
+
+    public void boardsChanged(Project p) {
+        blackboards(p, "BOARDS_CHANGED", null, null, null, p.getBlackboards().stream().map(BlackboardInfoDto::from).toList());
+    }
+
+    private void blackboards(Project p, String type, Long blackboardId, BlackboardElementDto element, Long elementId,
+                             List<BlackboardInfoDto> boards) {
+        send("/topic/projects/" + p.getId() + "/blackboards",
+                new BlackboardUpdate(type, blackboardSeq.incrementAndGet(), blackboardId, element, elementId, boards));
     }
 
     private void send(String topic, Object payload) {

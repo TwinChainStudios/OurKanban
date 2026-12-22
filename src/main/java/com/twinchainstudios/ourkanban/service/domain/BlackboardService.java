@@ -1,64 +1,127 @@
 package com.twinchainstudios.ourkanban.service.domain;
 
-import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardDto;
-import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardElementDto;
-import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.CreateElementRequest;
-import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.LinkPreviewDto;
-import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.UpdateContentRequest;
-import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.UpdateGeometryRequest;
-import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.UpdateLinkRequest;
+import com.twinchainstudios.ourkanban.api.service.BlackboardOps;
+import com.twinchainstudios.ourkanban.api.service.LiveSync;
+import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.*;
 import com.twinchainstudios.ourkanban.exception.ConflictException;
 import com.twinchainstudios.ourkanban.exception.ForbiddenOperationException;
 import com.twinchainstudios.ourkanban.exception.NotFoundException;
 import com.twinchainstudios.ourkanban.model.domain.*;
 import com.twinchainstudios.ourkanban.repository.domain.BlackboardElementRepository;
-import com.twinchainstudios.ourkanban.repository.domain.BlackboardRepository;
 
-import java.util.stream.Collectors;
-
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
-import java.util.List;
 
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * Blackboard actions of the web app. A null boardId means the project's main board. Every
+ * change is pushed to everyone who has the project open (see LiveSync).
+ *
+ * Writes take the project's blackboard lock first and run at READ_COMMITTED, so after waiting
+ * for a teammate's change they see it instead of an older snapshot.
+ */
 @Service
 public class BlackboardService {
 
-    private final BlackboardRepository blackboardRepository;
     private final BlackboardElementRepository elementRepository;
     private final BlackboardImageStorageService imageStorageService;
     private final PdfStorageService pdfStorageService;
     private final LinkPreviewService linkPreviewService;
     private final ProjectService projectService;
+    private final BlackboardOps boards;
+    private final LiveSync live;
+    private final EntityManager em;
 
     public BlackboardService(
-            BlackboardRepository blackboardRepository,
             BlackboardElementRepository elementRepository,
             BlackboardImageStorageService imageStorageService,
             PdfStorageService pdfStorageService,
             LinkPreviewService linkPreviewService,
-            ProjectService projectService) {
-        this.blackboardRepository = blackboardRepository;
+            ProjectService projectService,
+            BlackboardOps boards,
+            LiveSync live,
+            EntityManager em) {
         this.elementRepository = elementRepository;
         this.imageStorageService = imageStorageService;
         this.pdfStorageService = pdfStorageService;
         this.linkPreviewService = linkPreviewService;
         this.projectService = projectService;
+        this.boards = boards;
+        this.live = live;
+        this.em = em;
     }
 
-    @Transactional
-    public BlackboardDto getBoard(Long projectId, String username) {
+    // --- boards ---
+
+    /** Every board with its miniature. Two queries, however many boards there are. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public List<BlackboardSummaryDto> listBoards(Long projectId, String username) {
         Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        Blackboard board = getOrCreateBlackboard(project);
-        return BlackboardDto.from(board);
+        boards.main(project);
+        Map<Long, List<BlackboardPreviewElementDto>> previews = elementRepository.findPreviews(projectId).stream()
+                .collect(Collectors.groupingBy(BlackboardPreviewElementDto::blackboardId));
+        return project.getBlackboards().stream()
+                .map(b -> new BlackboardSummaryDto(BlackboardInfoDto.from(b), previews.getOrDefault(b.getId(), List.of())))
+                .toList();
     }
 
-    @Transactional
-    public BlackboardElementDto addElement(Long projectId, String username, CreateElementRequest request) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BlackboardDto getBoard(Long projectId, Long boardId, String username) {
         Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        Blackboard board = getOrCreateBlackboard(project);
+        return BlackboardDto.from(board(project, boardId));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BlackboardInfoDto createBoard(Long projectId, String username, BlackboardNameRequest request) {
+        Project project = locked(projectId, username);
         ProjectMember member = resolveMember(project, username);
-         if (request.attachmentType() == AttachmentType.LINK
+        return BlackboardInfoDto.from(boards.create(project, request.name(), member.getUser().getId()));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BlackboardInfoDto renameBoard(Long projectId, Long boardId, String username, BlackboardNameRequest request) {
+        if (request.name() == null || request.name().isBlank()) {
+            throw new ConflictException("A blackboard needs a name");
+        }
+        Blackboard board = board(locked(projectId, username), boardId);
+        boards.rename(board, request.name());
+        return BlackboardInfoDto.from(board);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BlackboardInfoDto makeMainBoard(Long projectId, Long boardId, String username) {
+        Project project = locked(projectId, username);
+        Blackboard board = board(project, boardId);
+        boards.makeMain(project, board);
+        return BlackboardInfoDto.from(board);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void deleteBoard(Long projectId, Long boardId, String username) {
+        Project project = locked(projectId, username);
+        Blackboard board = board(project, boardId);
+        Long userId = resolveMember(project, username).getUser().getId();
+        if (!userId.equals(board.getCreatedByUserId()) && !project.getWorkGroup().isLeader(userId)) {
+            throw new ForbiddenOperationException("Only the creator or the group leader can delete this blackboard");
+        }
+        boards.delete(project, board, userId);
+    }
+
+    // --- elements ---
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BlackboardElementDto addElement(Long projectId, Long boardId, String username, CreateElementRequest request) {
+        Project project = locked(projectId, username);
+        Blackboard board = board(project, boardId);
+        ProjectMember member = resolveMember(project, username);
+        if (request.attachmentType() == AttachmentType.LINK
                 && (request.linkUrl() == null || request.linkUrl().isBlank())) {
             throw new ConflictException("A link element needs a URL");
         }
@@ -76,6 +139,15 @@ public class BlackboardService {
         if (request.attachmentType() == AttachmentType.LINK) {
             element.setLinkUrl(LinkPreviewService.parseWebUrl(request.linkUrl()).toString());
         }
+        if (request.attachmentType() == AttachmentType.BLACKBOARD_REFERENCE) {
+            if (request.linkedBlackboardId() == null) {
+                throw new ConflictException("Choose the blackboard to show");
+            }
+            if (request.linkedBlackboardId().equals(board.getId())) {
+                throw new ConflictException("A blackboard cannot be placed on itself");
+            }
+            element.setLinkedBlackboard(board(project, request.linkedBlackboardId()));
+        }
 
         if (request.row() != null && request.col() != null) {
             validatePlacement(board, request.row(), request.col(), request.width(), request.height(), null);
@@ -85,14 +157,14 @@ public class BlackboardService {
         // else: created directly in the shelf, row/col stay null
 
         element = elementRepository.save(element);
-        return BlackboardElementDto.from(element);
+        board.getElements().add(element);
+        return saved(element);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BlackboardElementDto updateGeometry(
             Long projectId, Long elementId, String username, UpdateGeometryRequest request) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        BlackboardElement element = getElementOrThrow(project, elementId);
+        BlackboardElement element = getElementOrThrow(locked(projectId, username), elementId);
 
         validatePlacement(
                 element.getBlackboard(), request.row(), request.col(), request.width(), request.height(), elementId);
@@ -102,42 +174,42 @@ public class BlackboardService {
         element.setWidth(request.width());
         element.setHeight(request.height());
 
-        return BlackboardElementDto.from(element);
+        return saved(element);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BlackboardElementDto unstageElement(Long projectId, Long elementId, String username) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        BlackboardElement element = getElementOrThrow(project, elementId);
+        BlackboardElement element = getElementOrThrow(locked(projectId, username), elementId);
 
         element.setRow(null);
         element.setCol(null);
 
-        return BlackboardElementDto.from(element);
+        return saved(element);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BlackboardElementDto updateContent(
             Long projectId, Long elementId, String username, UpdateContentRequest request) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        BlackboardElement element = getElementOrThrow(project, elementId);
+        BlackboardElement element = getElementOrThrow(locked(projectId, username), elementId);
 
         element.setTextContent(request.textContent());
-        return BlackboardElementDto.from(element);
+        return saved(element);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BlackboardElementDto updateImage(
             Long projectId, Long elementId, String username, MultipartFile file) {
         Project project = projectService.getProjectAndVerifyMembership(projectId, username);
         BlackboardElement element = getElementOrThrow(project, elementId);
 
         String url = imageStorageService.store(file, elementId);
+        lockAndReload(project, element);
         element.setImageUrl(url);
 
-        return BlackboardElementDto.from(element);
+        return saved(element);
     }
-    @Transactional
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BlackboardElementDto uploadPdf(Long projectId, Long elementId, String username, MultipartFile file) {
         Project project = projectService.getProjectAndVerifyMembership(projectId, username);
         BlackboardElement element = getElementOrThrow(project, elementId);
@@ -147,24 +219,24 @@ public class BlackboardService {
         }
 
         PdfStorageService.StoredPdf stored = pdfStorageService.store(file, elementId);
+        lockAndReload(project, element);
         element.setPdfUrl(stored.pdfUrl());
         element.setPdfThumbnailUrl(stored.thumbnailUrl());
         element.setPdfFileName(stored.originalFileName());
 
-        return BlackboardElementDto.from(element);
+        return saved(element);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BlackboardElementDto updateLink(Long projectId, Long elementId, String username, UpdateLinkRequest request) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        BlackboardElement element = getElementOrThrow(project, elementId);
+        BlackboardElement element = getElementOrThrow(locked(projectId, username), elementId);
 
         if (element.getAttachmentType() != AttachmentType.LINK) {
             throw new ConflictException("This element isn't a link element");
         }
 
         element.setLinkUrl(LinkPreviewService.parseWebUrl(request.linkUrl()).toString());
-        return BlackboardElementDto.from(element);
+        return saved(element);
     }
 
     @Transactional(readOnly = true)
@@ -172,9 +244,10 @@ public class BlackboardService {
         projectService.getProjectAndVerifyMembership(projectId, username);
         return linkPreviewService.fetchPreview(url);
     }
-    @Transactional
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteElement(Long projectId, Long elementId, String username) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
+        Project project = locked(projectId, username);
         BlackboardElement element = getElementOrThrow(project, elementId);
 
         if (!canDelete(project, element, username)) {
@@ -187,47 +260,43 @@ public class BlackboardService {
         if (element.getPdfUrl() != null) {
             pdfStorageService.delete(elementId);
         }
+        Blackboard board = element.getBlackboard();
+        board.getElements().remove(element);
         elementRepository.delete(element);
+        elementRepository.flush();
+        live.elementDeleted(project, board.getId(), elementId);
     }
 
-    @Transactional
-    public BlackboardDto addRow(Long projectId, String username, GridEdge edge) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        Blackboard board = getOrCreateBlackboard(project);
+    // --- grid size ---
 
-        if (edge == GridEdge.TOP) {
-            board.setMinRow(board.getMinRow() - 1);
-        } else if (edge == GridEdge.BOTTOM) {
-            board.setMaxRow(board.getMaxRow() + 1);
-        } else {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BlackboardDto addRow(Long projectId, Long boardId, String username, GridEdge edge) {
+        Blackboard board = board(locked(projectId, username), boardId);
+        if (edge != GridEdge.TOP && edge != GridEdge.BOTTOM) {
             throw new ConflictException("Rows can only be added to the TOP or BOTTOM edge");
         }
-
+        boards.setBounds(board,
+                board.getMinRow() - (edge == GridEdge.TOP ? 1 : 0), board.getMaxRow() + (edge == GridEdge.BOTTOM ? 1 : 0),
+                board.getMinCol(), board.getMaxCol());
         return BlackboardDto.from(board);
     }
 
-    @Transactional
-    public BlackboardDto addColumn(Long projectId, String username, GridEdge edge) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        Blackboard board = getOrCreateBlackboard(project);
-
-        if (edge == GridEdge.LEFT) {
-            board.setMinCol(board.getMinCol() - 1);
-        } else if (edge == GridEdge.RIGHT) {
-            board.setMaxCol(board.getMaxCol() + 1);
-        } else {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BlackboardDto addColumn(Long projectId, Long boardId, String username, GridEdge edge) {
+        Blackboard board = board(locked(projectId, username), boardId);
+        if (edge != GridEdge.LEFT && edge != GridEdge.RIGHT) {
             throw new ConflictException("Columns can only be added to the LEFT or RIGHT edge");
         }
-
+        boards.setBounds(board, board.getMinRow(), board.getMaxRow(),
+                board.getMinCol() - (edge == GridEdge.LEFT ? 1 : 0), board.getMaxCol() + (edge == GridEdge.RIGHT ? 1 : 0));
         return BlackboardDto.from(board);
     }
 
     private static final int DEFAULT_SIZE = 6;
 
-    @Transactional
-    public BlackboardDto shrinkToFit(Long projectId, String username) {
-        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
-        Blackboard board = getOrCreateBlackboard(project);
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BlackboardDto shrinkToFit(Long projectId, Long boardId, String username) {
+        Blackboard board = board(locked(projectId, username), boardId);
 
         List<BlackboardElement> placed = board.getElements().stream()
                 .filter(e -> e.getRow() != null && e.getCol() != null)
@@ -235,10 +304,7 @@ public class BlackboardService {
 
         if (placed.isEmpty()) {
             // Nothing to fit around — just reset to the original default size.
-            board.setMinRow(0);
-            board.setMaxRow(DEFAULT_SIZE - 1);
-            board.setMinCol(0);
-            board.setMaxCol(DEFAULT_SIZE - 1);
+            boards.setBounds(board, 0, DEFAULT_SIZE - 1, 0, DEFAULT_SIZE - 1);
             return BlackboardDto.from(board);
         }
 
@@ -249,12 +315,7 @@ public class BlackboardService {
 
         int[] rowBounds = expandToMinimum(tightMinRow, tightMaxRow, DEFAULT_SIZE);
         int[] colBounds = expandToMinimum(tightMinCol, tightMaxCol, DEFAULT_SIZE);
-
-        board.setMinRow(rowBounds[0]);
-        board.setMaxRow(rowBounds[1]);
-        board.setMinCol(colBounds[0]);
-        board.setMaxCol(colBounds[1]);
-
+        boards.setBounds(board, rowBounds[0], rowBounds[1], colBounds[0], colBounds[1]);
         return BlackboardDto.from(board);
     }
 
@@ -276,13 +337,32 @@ public class BlackboardService {
 
     // --- internal helpers ---
 
-    private Blackboard getOrCreateBlackboard(Project project) {
-        return blackboardRepository.findByProjectId(project.getId())
-                .orElseGet(() -> {
-                    Blackboard board = new Blackboard();
-                    board.setProject(project);
-                    return blackboardRepository.save(board);
-                });
+    private Project locked(Long projectId, String username) {
+        Project project = projectService.getProjectAndVerifyMembership(projectId, username);
+        boards.lock(project);
+        return project;
+    }
+
+    /** Uploads process the file before taking the lock, so the element may have changed meanwhile. */
+    private void lockAndReload(Project project, BlackboardElement element) {
+        boards.lock(project);
+        try {
+            em.refresh(element);
+        } catch (EntityNotFoundException deleted) {
+            throw new NotFoundException("Element not found");
+        }
+    }
+
+    private Blackboard board(Project project, Long boardId) {
+        if (boardId == null) return boards.main(project);
+        return boards.find(project, boardId).orElseThrow(() -> new NotFoundException("Blackboard not found"));
+    }
+
+    /** Flushes first, so the DTO and the live update carry the new version. */
+    private BlackboardElementDto saved(BlackboardElement element) {
+        elementRepository.flush();
+        live.elementSaved(element);
+        return BlackboardElementDto.from(element);
     }
 
     private ProjectMember resolveMember(Project project, String username) {
@@ -293,13 +373,8 @@ public class BlackboardService {
     }
 
     private BlackboardElement getElementOrThrow(Project project, Long elementId) {
-        BlackboardElement element = elementRepository.findById(elementId)
+        return elementRepository.findInProject(elementId, project.getId())
                 .orElseThrow(() -> new NotFoundException("Element not found"));
-
-        if (!element.getBlackboard().getProject().getId().equals(project.getId())) {
-            throw new NotFoundException("Element not found");
-        }
-        return element;
     }
 
     private boolean canDelete(Project project, BlackboardElement element, String username) {

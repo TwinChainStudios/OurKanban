@@ -7,6 +7,7 @@ public enum AttachmentType {
     LINK,
     TASK_REFERENCE,
     EVENT_REFERENCE,
+    BLACKBOARD_REFERENCE,
     OTHER_A,
     OTHER_B,
 }

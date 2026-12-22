@@ -41,8 +41,9 @@ public class Project {
     @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<DashboardColumn> columns = new ArrayList<>();
 
-    @OneToOne(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
-    private Blackboard blackboard;
+    @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id ASC")
+    private List<Blackboard> blackboards = new ArrayList<>();
 
     public Long getId() {
         return id;
@@ -115,11 +116,18 @@ public class Project {
     public void setColumns(List<DashboardColumn> columns) {
         this.columns = columns;
     }
-    public Blackboard getBlackboard() {
-        return blackboard;
+
+    public List<Blackboard> getBlackboards() {
+        return blackboards;
     }
-    public void setBlackboard(Blackboard blackboard) {
-        this.blackboard = blackboard;
+
+    /**
+     * The board flagged as main, or the oldest one when none is flagged (projects created
+     * before boards had the flag). Null only while the project has no board yet.
+     */
+    public Blackboard getMainBlackboard() {
+        return blackboards.stream().filter(Blackboard::isMain).findFirst()
+                .orElse(blackboards.isEmpty() ? null : blackboards.get(0));
     }
 
 }

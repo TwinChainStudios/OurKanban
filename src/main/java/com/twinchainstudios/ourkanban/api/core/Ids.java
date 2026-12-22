@@ -45,6 +45,7 @@ public final class Ids {
             case ROLE -> "Role";
             case LABEL -> "Label";
             case COMMENT -> "Comment";
+            case BLACKBOARD -> "Blackboard";
             case ELEMENT -> "Element";
             case FILE -> "File";
             case WEBHOOK -> "Webhook";

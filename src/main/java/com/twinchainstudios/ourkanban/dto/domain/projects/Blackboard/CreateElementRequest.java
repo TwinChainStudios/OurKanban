@@ -12,5 +12,6 @@ public record CreateElementRequest(
         @Positive int height,
         @NotNull AttachmentType attachmentType,
         @Size(max = 2000) String textContent,
-        @Size(max = 2000) String linkUrl
+        @Size(max = 2000) String linkUrl,
+        Long linkedBlackboardId
 ) {}
