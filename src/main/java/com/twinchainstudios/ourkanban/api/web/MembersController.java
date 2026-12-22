@@ -200,8 +200,8 @@ public class MembersController {
             }
         }
         for (Event e : p.getEvents()) if (e.getAuthor() != null && e.getAuthor().getId().equals(m.getId())) e.setAuthor(fallbackAuthor);
-        if (p.getBlackboard() != null) {
-            for (BlackboardElement el : p.getBlackboard().getElements()) {
+        for (Blackboard board : p.getBlackboards()) {
+            for (BlackboardElement el : board.getElements()) {
                 if (el.getCreator() != null && el.getCreator().getId().equals(m.getId())) el.setCreator(fallbackAuthor);
             }
         }

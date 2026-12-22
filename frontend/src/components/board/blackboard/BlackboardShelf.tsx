@@ -1,13 +1,14 @@
-import type { BlackboardElementDto } from '@app-types/blackboard'
+import type { BlackboardElementDto, BlackboardSummary } from '@app-types/blackboard'
 import { BlackboardElementCard, type ElementHandlers } from './BlackboardElementCard'
 import { Button } from '@components/shared/ui/button'
 import { Plus, Layers } from 'lucide-react'
-
-const CELL_SIZE = 96
-const CELL_GAP = 8
+import { spanPx } from './geometry'
+import type { RemoteActivity } from './useBlackboardLive'
 
 interface Props {
   shelvedElements: BlackboardElementDto[]
+  boards: BlackboardSummary[]
+  activity: Record<number, RemoteActivity>
   projectId: number
   canManage: (el: BlackboardElementDto) => boolean
   handlers: ElementHandlers
@@ -18,6 +19,8 @@ interface Props {
 
 export function BlackboardShelf({
   shelvedElements,
+  boards,
+  activity,
   projectId,
   canManage,
   handlers,
@@ -58,12 +61,14 @@ export function BlackboardShelf({
           <BlackboardElementCard
             key={el.id}
             element={el}
+            linkedBoard={boards.find((b) => b.info.id === el.linkedBlackboardId)}
+            remote={activity[el.id]}
             projectId={projectId}
             canManage={canManage(el)}
             variant="shelf"
             style={{
-              width: el.width * CELL_SIZE + (el.width - 1) * CELL_GAP,
-              height: el.height * CELL_SIZE,
+              width: spanPx(el.width),
+              height: spanPx(el.height),
             }}
             handlers={handlers}
           />

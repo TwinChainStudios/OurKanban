@@ -18,6 +18,23 @@ const list = (extra: Partial<Endpoint> = {}): Partial<Endpoint> => ({
 const P = '/projects/{projectId}'
 const T = '/tasks/{taskId}'
 
+const resizeBody = [f('edge', 'string', '`TOP`, `BOTTOM`, `LEFT`, `RIGHT`.', true), f('delta', 'integer', '+n adds, -n removes (only empty lines).', true)]
+
+const elementFilters = [q('staged', 'boolean', 'Only unplaced elements.'), q('attachmentType', 'string', '')]
+
+const elementBody = [
+  f('type', 'string', '', true),
+  f('attachmentType', 'string', ''),
+  f('row', 'integer', 'Omit to stage.'),
+  f('col', 'integer', ''),
+  f('width', 'integer', 'Default 1.'),
+  f('height', 'integer', 'Default 1.'),
+  f('text', 'string', ''),
+  f('fileId', 'string', 'For IMAGE / PDF.'),
+  f('url', 'string', 'For LINK.'),
+  f('reference', 'object', '`{ type, id }` for task, event and blackboard references.'),
+]
+
 export const resources: Resource[] = [
   {
     id: 'meta',
@@ -25,7 +42,7 @@ export const resources: Resource[] = [
     description: 'Service information, the machine-readable spec and health. Useful as the first call of an agent.',
     endpoints: [
       ep('getApiInfo', 'GET', '/', 'API version, links and server capabilities', 'public', {
-        responseExample: { name: 'OurKanban API', version: '1.0.0', openapi: '/api/v1/openapi.json', mcp: '/api/v1/mcp', docs: '/docs/api' },
+        responseExample: { name: 'OurKanban API', version: '1.1.0', openapi: '/api/v1/openapi.json', mcp: '/api/v1/mcp', docs: '/docs/api' },
       }),
       ep('getOpenApi', 'GET', '/openapi.json', 'OpenAPI 3.1 document of this API', 'public'),
       ep('getHealth', 'GET', '/health', 'Liveness / readiness check', 'public', { responseExample: { status: 'ok' } }),
@@ -166,9 +183,9 @@ export const resources: Resource[] = [
       ep('deleteProject', 'DELETE', P, 'Permanently delete a project', 'admin', { status: 204, params: [ifMatch, dryRun], flags: ['dry-run'] }),
       ep('archiveProject', 'POST', `${P}/archive`, 'Archive (read-only)', 'projects:write', { returns: 'Project' }),
       ep('unarchiveProject', 'POST', `${P}/unarchive`, 'Restore an archived project', 'projects:write', { returns: 'Project' }),
-      ep('duplicateProject', 'POST', `${P}/duplicate`, 'Copy a project, optionally with tasks/events/blackboard', 'projects:write', {
+      ep('duplicateProject', 'POST', `${P}/duplicate`, 'Copy a project, optionally with tasks/events/blackboards', 'projects:write', {
         status: 202,
-        body: [f('name', 'string', '', true), f('workGroupId', 'string', 'Target group.'), f('include', 'string[]', '`tasks`, `events`, `blackboard`, `members`, `labels`.')],
+        body: [f('name', 'string', '', true), f('workGroupId', 'string', 'Target group.'), f('include', 'string[]', '`tasks`, `events`, `blackboard` (all blackboards), `members`, `labels`.')],
         returns: 'Job',
         flags: ['async', 'idempotent'],
       }),
@@ -333,8 +350,8 @@ export const resources: Resource[] = [
         flags: ['bulk', 'dry-run'],
       }),
       ep('bulkDeleteTasks', 'POST', `${P}/tasks/bulk-delete`, 'Delete many tasks', 'tasks:write', { body: [f('ids', 'string[]', '', true)], flags: ['bulk', 'dry-run'] }),
-      ep('listTrash', 'GET', `${P}/trash`, 'Deleted tasks, events and elements (30-day retention)', 'tasks:read', list({ params: [q('type', 'string', '`TASK`, `EVENT` or `ELEMENT`.')] })),
-      ep('restoreFromTrash', 'POST', `${P}/trash/{trashId}/restore`, 'Restore a deleted task, event or element (gets a new id; `restoredFromId` links the old one)', 'tasks:write', { status: 201 }),
+      ep('listTrash', 'GET', `${P}/trash`, 'Deleted tasks, events, elements and blackboards (30-day retention)', 'tasks:read', list({ params: [q('type', 'string', '`TASK`, `EVENT`, `ELEMENT` or `BLACKBOARD`.')] })),
+      ep('restoreFromTrash', 'POST', `${P}/trash/{trashId}/restore`, 'Restore a deleted task, event, element or blackboard (gets a new id; `restoredFromId` links the old one)', 'tasks:write', { status: 201 }),
       ep('purgeTrashItem', 'DELETE', `${P}/trash/{trashId}`, 'Delete a trash item for good', 'tasks:write', { status: 204 }),
     ],
   },
@@ -411,35 +428,61 @@ export const resources: Resource[] = [
   },
   {
     id: 'blackboard',
-    name: 'Blackboard',
-    description: 'The project\'s grid canvas with notes, images, PDFs, links and references.',
+    name: 'Blackboards',
+    description:
+      'Grid canvases with notes, images, PDFs, links and references. A project has one or more; one of them is the main one, which cannot be deleted. A blackboard can be placed on another as an element. Paths under `/blackboard` (without an id) act on the main blackboard.',
     endpoints: [
-      ep('getBlackboard', 'GET', `${P}/blackboard`, 'Grid bounds and all elements', 'blackboard:read', { returns: 'Blackboard + elements' }),
-      ep('resizeBlackboard', 'POST', `${P}/blackboard/resize`, 'Add or remove rows/columns at an edge', 'blackboard:write', {
-        body: [f('edge', 'string', '`TOP`, `BOTTOM`, `LEFT`, `RIGHT`.', true), f('delta', 'integer', '+n adds, -n removes (only empty lines).', true)],
-        returns: 'Blackboard',
-      }),
-      ep('shrinkBlackboard', 'POST', `${P}/blackboard/shrink-to-fit`, 'Trim empty rows and columns', 'blackboard:write', { returns: 'Blackboard' }),
-      ep('listElements', 'GET', `${P}/blackboard/elements`, 'List elements', 'blackboard:read', list({ params: [q('staged', 'boolean', 'Only unplaced elements.'), q('attachmentType', 'string', '')], returns: 'BlackboardElement[]' })),
-      ep('createElement', 'POST', `${P}/blackboard/elements`, 'Create an element (text, image, PDF, link, task/event reference)', 'blackboard:write', {
+      ep('listBlackboards', 'GET', `${P}/blackboards`, 'List the blackboards of a project, oldest first (`sort=name` for alphabetical)', 'blackboard:read', list({ returns: 'Blackboard[]' })),
+      ep('createBlackboard', 'POST', `${P}/blackboards`, 'Create a blackboard', 'blackboard:write', {
         status: 201,
-        body: [
-          f('type', 'string', '', true),
-          f('attachmentType', 'string', ''),
-          f('row', 'integer', 'Omit to stage.'),
-          f('col', 'integer', ''),
-          f('width', 'integer', 'Default 1.'),
-          f('height', 'integer', 'Default 1.'),
-          f('text', 'string', ''),
-          f('fileId', 'string', 'For IMAGE / PDF.'),
-          f('url', 'string', 'For LINK.'),
-          f('reference', 'object', '`{ type, id }` for task/event references.'),
-        ],
+        body: [f('name', 'string', 'Up to 80 characters. Numbered automatically when omitted.'), f('main', 'boolean', 'Make it the main blackboard. Default false.')],
+        returns: 'Blackboard',
+        flags: ['idempotent'],
+      }),
+      ep('getBlackboardById', 'GET', `${P}/blackboards/{blackboardId}`, 'One blackboard with all its elements', 'blackboard:read', {
+        description: 'Blackboards placed on it appear as elements with a `reference`; their contents are never embedded. Follow the ids to go deeper.',
+        returns: 'Blackboard + elements',
+      }),
+      ep('updateBlackboard', 'PATCH', `${P}/blackboards/{blackboardId}`, 'Rename a blackboard or make it the main one', 'blackboard:write', {
+        params: [ifMatch],
+        description: 'To change the main blackboard, send `main: true` on the new one. `main: false` on the main blackboard returns 422.',
+        body: [f('name', 'string', 'Up to 80 characters.'), f('main', 'boolean', 'Only `true` changes anything.')],
+        returns: 'Blackboard',
+        flags: ['concurrency'],
+      }),
+      ep('deleteBlackboard', 'DELETE', `${P}/blackboards/{blackboardId}`, 'Delete a blackboard and its elements (goes to trash for 30 days)', 'blackboard:write', {
+        params: [dryRun],
+        description:
+          'Allowed for its creator, the group leader and members with `PROJECT_EDIT`. It also disappears from the blackboards that show it. The main blackboard returns 409 `main_blackboard`.',
+        status: 204,
+        flags: ['dry-run'],
+      }),
+      ep('getBlackboardPreview', 'GET', `${P}/blackboards/{blackboardId}/preview`, 'Small version of a blackboard, enough to draw a miniature', 'blackboard:read', {
+        description: 'Blackboards inside it are plain tiles without contents, so blackboards that contain each other never recurse.',
+      }),
+      ep('resizeBlackboardById', 'POST', `${P}/blackboards/{blackboardId}/resize`, 'Add or remove rows/columns at an edge', 'blackboard:write', { body: resizeBody, returns: 'Blackboard' }),
+      ep('shrinkBlackboardById', 'POST', `${P}/blackboards/{blackboardId}/shrink-to-fit`, 'Trim empty rows and columns', 'blackboard:write', { returns: 'Blackboard' }),
+      ep('listBlackboardElements', 'GET', `${P}/blackboards/{blackboardId}/elements`, 'List the elements of a blackboard', 'blackboard:read', list({ params: elementFilters, returns: 'BlackboardElement[]' })),
+      ep('createBlackboardElement', 'POST', `${P}/blackboards/{blackboardId}/elements`, 'Create an element (text, image, PDF, link, task/event reference, or another blackboard)', 'blackboard:write', {
+        description:
+          'To place a blackboard, send `attachmentType: "BLACKBOARD_REFERENCE"` and `reference: { "type": "BLACKBOARD", "id": "bb_..." }`. A blackboard cannot be placed on itself (422 `self_reference`), but two blackboards may contain each other.',
+        status: 201,
+        body: elementBody,
         returns: 'BlackboardElement',
         flags: ['idempotent'],
       }),
-      ep('getElement', 'GET', `${P}/blackboard/elements/{elementId}`, 'Get an element', 'blackboard:read', { returns: 'BlackboardElement' }),
-      ep('updateElement', 'PATCH', `${P}/blackboard/elements/{elementId}`, 'Edit content, geometry, link or reference', 'blackboard:write', {
+      ep('getBlackboard', 'GET', `${P}/blackboard`, 'The main blackboard with all its elements', 'blackboard:read', { returns: 'Blackboard + elements' }),
+      ep('resizeBlackboard', 'POST', `${P}/blackboard/resize`, 'Add or remove rows/columns of the main blackboard', 'blackboard:write', { body: resizeBody, returns: 'Blackboard' }),
+      ep('shrinkBlackboard', 'POST', `${P}/blackboard/shrink-to-fit`, 'Trim empty rows and columns of the main blackboard', 'blackboard:write', { returns: 'Blackboard' }),
+      ep('listElements', 'GET', `${P}/blackboard/elements`, 'List the elements of the main blackboard', 'blackboard:read', list({ params: elementFilters, returns: 'BlackboardElement[]' })),
+      ep('createElement', 'POST', `${P}/blackboard/elements`, 'Create an element on the main blackboard', 'blackboard:write', {
+        status: 201,
+        body: elementBody,
+        returns: 'BlackboardElement',
+        flags: ['idempotent'],
+      }),
+      ep('getElement', 'GET', `${P}/blackboard/elements/{elementId}`, 'Get an element of any blackboard', 'blackboard:read', { returns: 'BlackboardElement' }),
+      ep('updateElement', 'PATCH', `${P}/blackboard/elements/{elementId}`, 'Edit content, geometry, link or reference of an element of any blackboard', 'blackboard:write', {
         params: [ifMatch],
         description: 'Geometry changes that would overlap other elements return 409.',
         returns: 'BlackboardElement',

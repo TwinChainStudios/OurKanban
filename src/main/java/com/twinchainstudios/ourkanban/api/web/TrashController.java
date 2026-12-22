@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
-/** Restores anything in a project's trash (tasks, events, blackboard elements). */
+/** Restores anything in a project's trash (tasks, events, blackboards and their elements). */
 @RestController
 @RequestMapping("/v1/projects/{projectId}/trash")
 @Transactional
@@ -59,6 +59,11 @@ public class TrashController {
                 access.ctx().requireScope("blackboard:write");
                 access.require(p, "BLACKBOARD_EDIT");
                 out = views.element(blackboard.restore(p, item));
+            }
+            case "BLACKBOARD" -> {
+                access.ctx().requireScope("blackboard:write");
+                access.require(p, "BLACKBOARD_EDIT");
+                out = views.blackboard(blackboard.restoreBoard(p, item));
             }
             default -> throw ApiException.conflict("This kind of item cannot be restored");
         }

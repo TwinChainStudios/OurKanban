@@ -1,8 +1,9 @@
-export type AttachmentType = 'NONE' | 'IMAGE' | 'PDF' | 'LINK'
+export type AttachmentType = 'NONE' | 'IMAGE' | 'PDF' | 'LINK' | 'BLACKBOARD_REFERENCE'
 export type GridEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT'
 
 export interface BlackboardElementDto {
   id: number
+  blackboardId: number
   row: number | null
   col: number | null
   width: number
@@ -14,6 +15,8 @@ export interface BlackboardElementDto {
   pdfThumbnailUrl: string | null
   pdfFileName: string | null
   linkUrl: string | null
+  /** The board a BLACKBOARD_REFERENCE shows. Only its id: boards may contain each other in cycles. */
+  linkedBlackboardId: number | null
   creatorId: number | null
   creatorName: string | null
   creatorProfilePicture: string | null
@@ -26,13 +29,69 @@ export interface PlacedBlackboardElement extends BlackboardElementDto {
   col: number
 }
 
-export interface BlackboardDto {
+/** A board without its elements. */
+export interface BlackboardInfo {
   id: number
+  name: string
+  main: boolean
   minRow: number
   maxRow: number
   minCol: number
   maxCol: number
+  revision: number
+}
+
+export interface BlackboardDto extends BlackboardInfo {
   elements: BlackboardElementDto[]
+}
+
+/** The part of an element a miniature draws. */
+export type PreviewElement = Pick<
+  BlackboardElementDto,
+  | 'id'
+  | 'row'
+  | 'col'
+  | 'width'
+  | 'height'
+  | 'attachmentType'
+  | 'textContent'
+  | 'imageUrl'
+  | 'pdfThumbnailUrl'
+  | 'linkUrl'
+  | 'linkedBlackboardId'
+  | 'version'
+>
+
+export interface BlackboardSummary {
+  info: BlackboardInfo
+  elements: PreviewElement[]
+}
+
+/** Saved change, pushed to everyone in the project. */
+export type BlackboardUpdate =
+  | { type: 'ELEMENT_SAVED'; seq: number; blackboardId: number; element: BlackboardElementDto }
+  | { type: 'ELEMENT_DELETED'; seq: number; blackboardId: number; elementId: number }
+  | { type: 'BOARDS_CHANGED'; seq: number; boards: BlackboardInfo[] }
+
+export type LiveKind = 'PRESENCE' | 'CURSOR' | 'GEOMETRY' | 'TEXT' | 'END' | 'LEAVE'
+
+/** Unsaved activity (who is here, cursors, drags, typing). Never stored. */
+export interface BlackboardLiveMessage {
+  kind: LiveKind
+  projectId: number
+  clientId: string
+  blackboardId?: number
+  elementId?: number
+  row?: number
+  col?: number
+  width?: number
+  height?: number
+  x?: number
+  y?: number
+  text?: string
+  /** Set by the server. */
+  userId?: number
+  username?: string
 }
 
 export interface LinkPreviewDto {

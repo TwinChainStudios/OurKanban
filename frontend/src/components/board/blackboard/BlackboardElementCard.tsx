@@ -1,9 +1,12 @@
-import { useState } from 'react'
-import type { BlackboardElementDto } from '@app-types/blackboard'
+import { useEffect, useState } from 'react'
+import type { BlackboardElementDto, BlackboardSummary } from '@app-types/blackboard'
 import { Button } from '@components/shared/ui/button'
 import { Input } from '@components/shared/ui/input'
+import { usernameToColor } from '@lib/avatarColor'
+import { BoardPreview } from './BoardPreview'
 import { LinkPreviewCard } from './LinkPreviewCard'
-import { Trash2, Pencil, Image as ImageIcon, FileText, Link2, GripVertical, Layers } from 'lucide-react'
+import type { RemoteActivity } from './useBlackboardLive'
+import { Trash2, SquareArrowOutUpRight, Pencil, Image as ImageIcon, FileText, Link2, GripVertical, Layers } from 'lucide-react'
 
 export interface ElementHandlers {
   onDelete: (el: BlackboardElementDto) => void
@@ -12,10 +15,19 @@ export interface ElementHandlers {
   onUploadImage: (el: BlackboardElementDto, file: File) => void
   onUploadPdf: (el: BlackboardElementDto, file: File) => void
   onDragStart: (e: React.DragEvent, elementId: number) => void
+  onOpenBoard: (boardId: number) => void
+  /** Called while text is being edited, so others see it as it is typed; null when cancelled. */
+  onTyping: (elementId: number, text: string | null) => void
 }
+
+const TYPING_REPEAT_MS = 2000
 
 interface Props {
   element: BlackboardElementDto
+  /** For an element that shows a board: that board. */
+  linkedBoard?: BlackboardSummary
+  /** What someone else is doing to this element right now. */
+  remote?: RemoteActivity
   projectId: number
   canManage: boolean
   variant: 'grid' | 'shelf'
@@ -28,6 +40,8 @@ interface Props {
 
 export function BlackboardElementCard({
   element,
+  linkedBoard,
+  remote,
   projectId,
   canManage,
   variant,
@@ -46,6 +60,22 @@ export function BlackboardElementCard({
   const [savingLink, setSavingLink] = useState(false)
 
   const hasVisualAttachment = element.attachmentType !== 'NONE'
+  const isBoard = element.attachmentType === 'BLACKBOARD_REFERENCE'
+  const text = remote?.text ?? element.textContent
+
+  const { onTyping } = handlers
+  useEffect(() => {
+    if (!isEditingText) return
+    onTyping(element.id, textDraft)
+    // Repeated while the editor is open: silence means the author is gone.
+    const timer = setInterval(() => onTyping(element.id, textDraft), TYPING_REPEAT_MS)
+    return () => clearInterval(timer)
+  }, [isEditingText, textDraft, element.id, onTyping])
+
+  function cancelText() {
+    setIsEditingText(false)
+    onTyping(element.id, null)
+  }
 
   function startEditText() {
     setTextDraft(element.textContent ?? '')
@@ -73,6 +103,26 @@ export function BlackboardElementCard({
   }
 
   function renderAttachment() {
+    if (isBoard) {
+      return linkedBoard ? (
+        <div
+          onDoubleClick={() => handlers.onOpenBoard(linkedBoard.info.id)}
+          title={`Double-click to open ${linkedBoard.info.name}`}
+          className="absolute inset-0 flex flex-col p-1.5"
+          data-testid={`nested-board-${linkedBoard.info.id}`}
+        >
+          <BoardPreview board={linkedBoard} className="min-h-0 w-full flex-1" />
+          <span className="shrink-0 truncate pt-0.5 text-center text-[10px] font-medium text-foreground-secondary">
+            {linkedBoard.info.name}
+          </span>
+        </div>
+      ) : (
+        <div className="flex h-full items-center justify-center p-2 text-center text-[10px] text-muted-foreground-subtle">
+          This blackboard no longer exists
+        </div>
+      )
+    }
+
     if (element.attachmentType === 'IMAGE') {
       if (element.imageUrl) {
         return (
@@ -217,10 +267,10 @@ export function BlackboardElementCard({
       onMouseDown={variant === 'grid' ? onMouseDownMove : undefined}
       draggable={variant === 'shelf'}
       onDragStart={variant === 'shelf' ? (e) => handlers.onDragStart(e, element.id) : undefined}
-      style={style}
+      style={remote ? { ...style, outline: `2px solid ${usernameToColor(remote.username)}` } : style}
       className={`group relative overflow-hidden rounded-xl border border-border bg-background shadow-sm ${
         variant === 'shelf' ? 'shrink-0 cursor-grab active:cursor-grabbing' : ''
-      } ${variant === 'grid' && canManage ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      } ${variant === 'grid' && canManage ? 'cursor-grab active:z-20 active:cursor-grabbing' : ''} ${remote ? 'z-20' : ''}`}
       data-testid={`blackboard-element-${element.id}`}
     >
       {renderAttachment()}
@@ -248,7 +298,7 @@ export function BlackboardElementCard({
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setIsEditingText(false)}
+              onClick={cancelText}
               className="h-7 text-muted-foreground"
             >
               Cancel
@@ -256,7 +306,7 @@ export function BlackboardElementCard({
           </div>
         </div>
       ) : (
-        element.textContent && (
+        text && (
           <p
             className={`line-clamp-[8] break-words p-2 text-xs text-foreground-secondary ${
               hasVisualAttachment
@@ -264,17 +314,42 @@ export function BlackboardElementCard({
                 : 'relative z-10 h-full'
             }`}
           >
-            {element.textContent}
+            {text}
           </p>
         )
       )}
 
-      <span className="absolute left-1.5 top-1.5 z-10 rounded-full bg-background/80 px-1.5 py-0.5 text-[9px] text-muted-foreground-subtle backdrop-blur-sm">
-        {element.creatorName || 'Unknown'}
-      </span>
+      {remote ? (
+        <span
+          className="absolute bottom-1.5 right-1.5 z-10 max-w-[90%] truncate rounded-full px-1.5 py-0.5 text-[9px] font-medium text-zinc-950"
+          style={{ background: usernameToColor(remote.username) }}
+          data-testid="remote-activity"
+        >
+          {remote.username} {remote.geometry ? 'is moving this' : 'is typing'}
+        </span>
+      ) : (
+        <span
+          className={`absolute left-1.5 top-1.5 z-10 rounded-full bg-background/80 px-1.5 py-0.5 text-[9px] text-muted-foreground-subtle backdrop-blur-sm ${
+            isBoard ? 'opacity-0 transition group-hover:opacity-100' : ''
+          }`}
+        >
+          {element.creatorName || 'Unknown'}
+        </span>
+      )}
 
-      {canManage && (
-        <div className="absolute right-1 top-1 z-10 flex gap-0.5 opacity-0 transition group-hover:opacity-100">
+      {(canManage || linkedBoard) && (
+        <div className="absolute right-1 top-1 z-10 flex gap-0.5 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+          {linkedBoard && (
+            <button
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => handlers.onOpenBoard(linkedBoard.info.id)}
+              className="rounded-full bg-background/90 p-1 text-muted-foreground hover:text-foreground-secondary"
+              title="Open blackboard"
+            >
+              <SquareArrowOutUpRight className="h-3 w-3" />
+            </button>
+          )}
+          {canManage && (<>
           {variant === 'grid' && (
             <div
               draggable
@@ -296,12 +371,13 @@ export function BlackboardElementCard({
               <Layers className="h-3 w-3" />
             </button>
           )}
-          {!isEditingText && (
+          {!isEditingText && !isBoard && (
             <button
+              disabled={remote?.text !== undefined}
               onMouseDown={(e) => e.stopPropagation()}
               onClick={startEditText}
               className="rounded-full bg-background/90 p-1 text-muted-foreground hover:text-foreground-secondary"
-              title="Edit text"
+              title={remote?.text !== undefined ? `${remote.username} is editing this` : 'Edit text'}
             >
               <Pencil className="h-3 w-3" />
             </button>
@@ -320,10 +396,11 @@ export function BlackboardElementCard({
             onMouseDown={(e) => e.stopPropagation()}
             onClick={() => handlers.onDelete(element)}
             className="rounded-full bg-background/90 p-1 text-destructive hover:bg-destructive/10"
-            title="Delete"
+            title={isBoard ? 'Remove from this board' : 'Delete'}
           >
             <Trash2 className="h-3 w-3" />
           </button>
+          </>)}
         </div>
       )}
 

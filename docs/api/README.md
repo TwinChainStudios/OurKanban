@@ -6,6 +6,7 @@ Implementation notes:
 - Restored tasks, events and elements get a new id; the response carries `restoredFromId`.
 - Account deletion has a 7-day grace period; `POST /me/cancel-deletion` cancels it.
 - Uploads are limited to 20 MB (the nginx and Spring multipart limits).
+- A project has one or more blackboards, one of them main. `/projects/{id}/blackboard...` always means the main one; `/projects/{id}/blackboards/{blackboardId}...` addresses any. Boards can contain each other, so responses only ever carry the ids of nested boards (`childBlackboardIds`, `reference`), and `/preview` stops after one level.
 - Tasks support one assignee for now (`assigneeIds` accepts at most one id).
 - The OAuth authorization flow is not built yet; only the grant listing/revoking endpoints exist.
 - Actions taken in the web app (REST and WebSocket) are written to the same activity log with `source: WEB`.

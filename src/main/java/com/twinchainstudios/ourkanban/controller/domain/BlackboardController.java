@@ -10,9 +10,14 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
+import java.util.List;
 
+/**
+ * /blackboards/{boardId}/... addresses one board; the older /blackboard/... paths address the
+ * project's main board. Elements are addressed by id alone, whatever board they are on.
+ */
 @RestController
-@RequestMapping("/projects/{projectId}/blackboard")
+@RequestMapping("/projects/{projectId}")
 public class BlackboardController {
 
     private final BlackboardService blackboardService;
@@ -21,20 +26,53 @@ public class BlackboardController {
         this.blackboardService = blackboardService;
     }
 
-    @GetMapping
-    public BlackboardDto getBoard(@PathVariable Long projectId, Principal principal) {
-        return blackboardService.getBoard(projectId, principal.getName());
+    @GetMapping("/blackboards")
+    public List<BlackboardSummaryDto> listBoards(@PathVariable Long projectId, Principal principal) {
+        return blackboardService.listBoards(projectId, principal.getName());
     }
 
-    @PostMapping("/elements")
+    @PostMapping("/blackboards")
+    public BlackboardInfoDto createBoard(
+            @PathVariable Long projectId, @Valid @RequestBody BlackboardNameRequest request, Principal principal) {
+        return blackboardService.createBoard(projectId, principal.getName(), request);
+    }
+
+    @PatchMapping("/blackboards/{boardId}")
+    public BlackboardInfoDto renameBoard(
+            @PathVariable Long projectId, @PathVariable Long boardId,
+            @Valid @RequestBody BlackboardNameRequest request, Principal principal) {
+        return blackboardService.renameBoard(projectId, boardId, principal.getName(), request);
+    }
+
+    @PostMapping("/blackboards/{boardId}/main")
+    public BlackboardInfoDto makeMainBoard(
+            @PathVariable Long projectId, @PathVariable Long boardId, Principal principal) {
+        return blackboardService.makeMainBoard(projectId, boardId, principal.getName());
+    }
+
+    @DeleteMapping("/blackboards/{boardId}")
+    public ResponseEntity<Void> deleteBoard(
+            @PathVariable Long projectId, @PathVariable Long boardId, Principal principal) {
+        blackboardService.deleteBoard(projectId, boardId, principal.getName());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping({"/blackboard", "/blackboards/{boardId}"})
+    public BlackboardDto getBoard(
+            @PathVariable Long projectId, @PathVariable(required = false) Long boardId, Principal principal) {
+        return blackboardService.getBoard(projectId, boardId, principal.getName());
+    }
+
+    @PostMapping({"/blackboard/elements", "/blackboards/{boardId}/elements"})
     public BlackboardElementDto addElement(
             @PathVariable Long projectId,
+            @PathVariable(required = false) Long boardId,
             @Valid @RequestBody CreateElementRequest request,
             Principal principal) {
-        return blackboardService.addElement(projectId, principal.getName(), request);
+        return blackboardService.addElement(projectId, boardId, principal.getName(), request);
     }
 
-    @PatchMapping("/elements/{elementId}/geometry")
+    @PatchMapping("/blackboard/elements/{elementId}/geometry")
     public BlackboardElementDto updateGeometry(
             @PathVariable Long projectId,
             @PathVariable Long elementId,
@@ -43,7 +81,7 @@ public class BlackboardController {
         return blackboardService.updateGeometry(projectId, elementId, principal.getName(), request);
     }
 
-    @PatchMapping("/elements/{elementId}/content")
+    @PatchMapping("/blackboard/elements/{elementId}/content")
     public BlackboardElementDto updateContent(
             @PathVariable Long projectId,
             @PathVariable Long elementId,
@@ -52,7 +90,7 @@ public class BlackboardController {
         return blackboardService.updateContent(projectId, elementId, principal.getName(), request);
     }
 
-    @PostMapping("/elements/{elementId}/image")
+    @PostMapping("/blackboard/elements/{elementId}/image")
     public BlackboardElementDto updateImage(
             @PathVariable Long projectId,
             @PathVariable Long elementId,
@@ -61,7 +99,7 @@ public class BlackboardController {
         return blackboardService.updateImage(projectId, elementId, principal.getName(), file);
     }
 
-    @DeleteMapping("/elements/{elementId}")
+    @DeleteMapping("/blackboard/elements/{elementId}")
     public ResponseEntity<Void> deleteElement(
 
             @PathVariable Long projectId, @PathVariable Long elementId, Principal principal) {
@@ -69,27 +107,33 @@ public class BlackboardController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/rows/{edge}")
+    @PostMapping({"/blackboard/rows/{edge}", "/blackboards/{boardId}/rows/{edge}"})
     public BlackboardDto addRow(
-            @PathVariable Long projectId, @PathVariable GridEdge edge, Principal principal) {
-        return blackboardService.addRow(projectId, principal.getName(), edge);
+            @PathVariable Long projectId, @PathVariable(required = false) Long boardId,
+            @PathVariable GridEdge edge, Principal principal) {
+        return blackboardService.addRow(projectId, boardId, principal.getName(), edge);
     }
 
-    @PostMapping("/columns/{edge}")
+    @PostMapping({"/blackboard/columns/{edge}", "/blackboards/{boardId}/columns/{edge}"})
     public BlackboardDto addColumn(
-            @PathVariable Long projectId, @PathVariable GridEdge edge, Principal principal) {
-        return blackboardService.addColumn(projectId, principal.getName(), edge);
+            @PathVariable Long projectId, @PathVariable(required = false) Long boardId,
+            @PathVariable GridEdge edge, Principal principal) {
+        return blackboardService.addColumn(projectId, boardId, principal.getName(), edge);
     }
-        @PostMapping("/shrink-to-fit")
-    public BlackboardDto shrinkToFit(@PathVariable Long projectId, Principal principal) {
-        return blackboardService.shrinkToFit(projectId, principal.getName());
+
+    @PostMapping({"/blackboard/shrink-to-fit", "/blackboards/{boardId}/shrink-to-fit"})
+    public BlackboardDto shrinkToFit(
+            @PathVariable Long projectId, @PathVariable(required = false) Long boardId, Principal principal) {
+        return blackboardService.shrinkToFit(projectId, boardId, principal.getName());
     }
-        @PatchMapping("/elements/{elementId}/unstage")
+
+    @PatchMapping("/blackboard/elements/{elementId}/unstage")
     public BlackboardElementDto unstageElement(
             @PathVariable Long projectId, @PathVariable Long elementId, Principal principal) {
         return blackboardService.unstageElement(projectId, elementId, principal.getName());
     }
-        @PostMapping("/elements/{elementId}/pdf")
+
+    @PostMapping("/blackboard/elements/{elementId}/pdf")
     public BlackboardElementDto uploadPdf(
             @PathVariable Long projectId,
             @PathVariable Long elementId,
@@ -98,7 +142,7 @@ public class BlackboardController {
         return blackboardService.uploadPdf(projectId, elementId, principal.getName(), file);
     }
 
-    @PatchMapping("/elements/{elementId}/link")
+    @PatchMapping("/blackboard/elements/{elementId}/link")
     public BlackboardElementDto updateLink(
             @PathVariable Long projectId,
             @PathVariable Long elementId,
@@ -107,7 +151,7 @@ public class BlackboardController {
         return blackboardService.updateLink(projectId, elementId, principal.getName(), request);
     }
 
-    @GetMapping("/link-preview")
+    @GetMapping("/blackboard/link-preview")
     public LinkPreviewDto getLinkPreview(
             @PathVariable Long projectId,
             @RequestParam String url,

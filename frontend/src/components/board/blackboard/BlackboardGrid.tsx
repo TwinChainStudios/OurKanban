@@ -1,12 +1,15 @@
-import type { BlackboardDto, BlackboardElementDto, PlacedBlackboardElement, PlacementRect } from '@app-types/blackboard'
+import type { BlackboardDto, BlackboardElementDto, BlackboardSummary, PlacedBlackboardElement, PlacementRect } from '@app-types/blackboard'
 import { BlackboardElementCard, type ElementHandlers } from './BlackboardElementCard'
-
-const CELL_SIZE = 96
-const CELL_GAP = 8
+import { CELL_GAP, CELL_SIZE } from './geometry'
+import { LiveCursors } from './LiveCursors'
+import type { RemoteActivity } from './useBlackboardLive'
 
 interface Props {
   board: BlackboardDto
   placedElements: PlacedBlackboardElement[]
+  boards: BlackboardSummary[]
+  activity: Record<number, RemoteActivity>
+  clientId: string
   projectId: number
   canManage: (el: BlackboardElementDto) => boolean
   zoom: number
@@ -17,7 +20,9 @@ interface Props {
   onCellClick: (row: number, col: number) => void
   onCellHover: (row: number, col: number) => void
   onDragOver: (e: React.DragEvent) => void
+  onDragLeave: (e: React.DragEvent) => void
   onDrop: (e: React.DragEvent) => void
+  onPointerMove: (e: React.PointerEvent) => void
   onStartMove: (e: React.MouseEvent, el: PlacedBlackboardElement) => void
   onStartResize: (e: React.MouseEvent, el: PlacedBlackboardElement) => void
   onSendToShelf: (elementId: number) => void
@@ -27,6 +32,9 @@ interface Props {
 export function BlackboardGrid({
   board,
   placedElements,
+  boards,
+  activity,
+  clientId,
   projectId,
   canManage,
   zoom,
@@ -37,7 +45,9 @@ export function BlackboardGrid({
   onCellClick,
   onCellHover,
   onDragOver,
+  onDragLeave,
   onDrop,
+  onPointerMove,
   onStartMove,
   onStartResize,
   onSendToShelf,
@@ -58,7 +68,10 @@ export function BlackboardGrid({
         transformOrigin: 'top left',
       }}
       onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
       onDrop={onDrop}
+      onPointerMove={onPointerMove}
+      data-testid="blackboard-grid"
     >
       {Array.from({ length: rows }).map((_, r) =>
         Array.from({ length: cols }).map((_, c) => {
@@ -96,6 +109,8 @@ export function BlackboardGrid({
         <BlackboardElementCard
           key={el.id}
           element={el}
+          linkedBoard={boards.find((b) => b.info.id === el.linkedBlackboardId)}
+          remote={activity[el.id]}
           projectId={projectId}
           canManage={canManage(el)}
           variant="grid"
@@ -109,6 +124,8 @@ export function BlackboardGrid({
           handlers={handlers}
         />
       ))}
+
+      <LiveCursors boardId={board.id} clientId={clientId} zoom={zoom} />
     </div>
   )
 }

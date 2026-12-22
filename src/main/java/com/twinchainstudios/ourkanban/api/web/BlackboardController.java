@@ -10,21 +10,26 @@ import com.twinchainstudios.ourkanban.api.service.*;
 import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.LinkPreviewDto;
 import com.twinchainstudios.ourkanban.model.domain.*;
 import com.twinchainstudios.ourkanban.repository.domain.BlackboardElementRepository;
-import com.twinchainstudios.ourkanban.repository.domain.BlackboardRepository;
 import com.twinchainstudios.ourkanban.service.domain.BlackboardImageStorageService;
 import com.twinchainstudios.ourkanban.service.domain.LinkPreviewService;
 import com.twinchainstudios.ourkanban.service.domain.PdfStorageService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.util.*;
 
+/**
+ * /blackboards/{blackboardId}/... addresses one board; /blackboard/... is a shortcut for the
+ * project's main board. Elements are addressed by id alone, whatever board they are on.
+ * Writes hold the project's blackboard lock (see BlackboardOps) and push live updates.
+ */
 @RestController("apiBlackboardController")
 @RequestMapping("/v1")
-@Transactional
+@Transactional(isolation = Isolation.READ_COMMITTED)
 public class BlackboardController {
 
     static final int DEFAULT_SIZE = 6;
@@ -32,7 +37,8 @@ public class BlackboardController {
 
     private final Access access;
     private final Views views;
-    private final BlackboardRepository boards;
+    private final BlackboardOps boards;
+    private final LiveSync live;
     private final BlackboardElementRepository elements;
     private final StoredFileRepo files;
     private final FileStore fileStore;
@@ -42,12 +48,13 @@ public class BlackboardController {
     private final TrashRepo trash;
     private final ActivityService activity;
 
-    public BlackboardController(Access access, Views views, BlackboardRepository boards, BlackboardElementRepository elements,
+    public BlackboardController(Access access, Views views, BlackboardOps boards, LiveSync live, BlackboardElementRepository elements,
                                 StoredFileRepo files, FileStore fileStore, BlackboardImageStorageService images,
                                 PdfStorageService pdfs, LinkPreviewService previews, TrashRepo trash, ActivityService activity) {
         this.access = access;
         this.views = views;
         this.boards = boards;
+        this.live = live;
         this.elements = elements;
         this.files = files;
         this.fileStore = fileStore;
@@ -58,20 +65,26 @@ public class BlackboardController {
         this.activity = activity;
     }
 
-    Blackboard board(Project p) {
-        if (p.getBlackboard() != null) return p.getBlackboard();
-        return boards.findByProjectId(p.getId()).orElseGet(() -> {
-            Blackboard b = new Blackboard();
-            b.setProject(p);
-            p.setBlackboard(b);
-            return boards.save(b);
-        });
+    /** The addressed board; null means the main one. */
+    private Blackboard board(Project p, String blackboardId) {
+        if (blackboardId == null) return boards.main(p);
+        return boards.find(p, Ids.dec(Ids.BLACKBOARD, blackboardId)).orElseThrow(() -> ApiException.notFound("Blackboard"));
+    }
+
+    private Project locked(String projectId) {
+        Project p = access.writable(projectId, "BLACKBOARD_EDIT");
+        boards.lock(p);
+        return p;
     }
 
     private BlackboardElement element(Project p, String elementId) {
-        return elements.findById(Ids.dec(Ids.ELEMENT, elementId))
-                .filter(e -> e.getBlackboard().getProject().getId().equals(p.getId()))
+        return elements.findInProject(Ids.dec(Ids.ELEMENT, elementId), p.getId())
                 .orElseThrow(() -> ApiException.notFound("Element"));
+    }
+
+    private ActivityService.Builder log(String event, Project p, Blackboard b) {
+        return activity.event(event).project(p.getWorkGroup().getId(), p.getId())
+                .subject("BLACKBOARD", Ids.enc(Ids.BLACKBOARD, b.getId()), b.getName());
     }
 
     private ActivityService.Builder log(String event, Project p, BlackboardElement el) {
@@ -87,19 +100,117 @@ public class BlackboardController {
         return m;
     }
 
-    // ---------- board ----------
+    // ---------- boards ----------
 
-    @GetMapping("/projects/{projectId}/blackboard")
+    @GetMapping("/projects/{projectId}/blackboards")
     @RequireScope("blackboard:read")
-    public Map<String, Object> get(@PathVariable String projectId) {
-        return full(board(access.project(projectId, "PROJECT_VIEW")));
+    public Map<String, Object> listBoards(@PathVariable String projectId, HttpServletRequest req) {
+        Project p = access.project(projectId, "PROJECT_VIEW");
+        boards.main(p);
+        Map<String, Comparator<Blackboard>> sorts = Map.of("name", Comparator.comparing(b -> b.getName().toLowerCase()));
+        return ListQuery.of(req).page(p.getBlackboards(), sorts, views::blackboard);
     }
 
-    @PostMapping("/projects/{projectId}/blackboard/resize")
+    private static String name(Patch b) {
+        String name = b.str("name", Blackboard.MAX_NAME_LENGTH);
+        if (name != null && name.isBlank()) throw ApiException.invalid("name", "blank", "must not be blank");
+        return name;
+    }
+
+    @PostMapping("/projects/{projectId}/blackboards")
     @RequireScope("blackboard:write")
-    public Map<String, Object> resize(@PathVariable String projectId, @RequestBody(required = false) JsonNode body) {
-        Project p = access.writable(projectId, "BLACKBOARD_EDIT");
-        Blackboard b = board(p);
+    public ResponseEntity<Object> createBoard(@PathVariable String projectId, @RequestBody(required = false) JsonNode body) {
+        Project p = locked(projectId);
+        Patch req = new Patch(body);
+        Blackboard b = boards.create(p, name(req), access.ctx().userId);
+        log("blackboard.created", p, b).save();
+        if (Boolean.TRUE.equals(req.bool("main"))) makeMain(p, b);
+        return ResponseEntity.status(201).body(views.blackboard(b));
+    }
+
+    private void makeMain(Project p, Blackboard b) {
+        Blackboard before = p.getMainBlackboard();
+        if (before.getId().equals(b.getId())) return;
+        boards.makeMain(p, b);
+        Diff d = new Diff();
+        d.put("main", false, true);
+        log("blackboard.updated", p, b).changes(d).data(J.obj("previousMainId", Ids.enc(Ids.BLACKBOARD, before.getId()))).save();
+    }
+
+    @GetMapping({"/projects/{projectId}/blackboard", "/projects/{projectId}/blackboards/{blackboardId}"})
+    @RequireScope("blackboard:read")
+    public Map<String, Object> get(@PathVariable String projectId, @PathVariable(required = false) String blackboardId) {
+        return full(board(access.project(projectId, "PROJECT_VIEW"), blackboardId));
+    }
+
+    @GetMapping("/projects/{projectId}/blackboards/{blackboardId}/preview")
+    @RequireScope("blackboard:read")
+    public Map<String, Object> preview(@PathVariable String projectId, @PathVariable String blackboardId) {
+        return views.blackboardPreview(board(access.project(projectId, "PROJECT_VIEW"), blackboardId));
+    }
+
+    @PatchMapping("/projects/{projectId}/blackboards/{blackboardId}")
+    @RequireScope("blackboard:write")
+    public Map<String, Object> updateBoard(@PathVariable String projectId, @PathVariable String blackboardId,
+                                           @RequestBody(required = false) JsonNode body, HttpServletRequest req) {
+        Project p = locked(projectId);
+        Blackboard b = board(p, blackboardId);
+        Concurrency.check(req, b.getRevision(), () -> views.blackboard(b));
+        Patch patch = new Patch(body);
+        if (patch.has("name")) {
+            String name = name(patch);
+            if (name == null) throw ApiException.invalid("name", "blank", "must not be blank");
+            Diff d = new Diff();
+            d.put("name", b.getName(), name.trim());
+            if (!d.isEmpty()) {
+                boards.rename(b, name);
+                log("blackboard.updated", p, b).changes(d).save();
+            }
+        }
+        if (patch.has("main")) {
+            if (Boolean.TRUE.equals(patch.bool("main"))) makeMain(p, b);
+            else if (b.getId().equals(p.getMainBlackboard().getId())) {
+                throw ApiException.invalid("main", "main_required", "a project always has a main blackboard; set main on another one instead");
+            }
+        }
+        return views.blackboard(b);
+    }
+
+    @DeleteMapping("/projects/{projectId}/blackboards/{blackboardId}")
+    @RequireScope("blackboard:write")
+    public ResponseEntity<Object> deleteBoard(@PathVariable String projectId, @PathVariable String blackboardId,
+                                              @RequestParam(defaultValue = "false") boolean dryRun) {
+        Project p = locked(projectId);
+        Blackboard b = board(p, blackboardId);
+        Long me = access.ctx().userId;
+        if (!me.equals(b.getCreatedByUserId()) && !p.getWorkGroup().isLeader(me) && !access.has(p, "PROJECT_EDIT")) {
+            throw ApiException.forbidden("Only the creator, the group leader or project editors can delete this blackboard");
+        }
+        if (b.getId().equals(p.getMainBlackboard().getId())) {
+            throw new ApiException(409, "main_blackboard", "The main blackboard cannot be deleted. Make another one main first.");
+        }
+        Object impact = !dryRun ? null : J.obj("wouldDelete", J.obj("blackboardId", blackboardId, "elements", b.getElements().size(),
+                "placementsOnOtherBlackboards", elements.findByLinkedBlackboardId(b.getId()).size()));
+        ActivityService.Builder entry = log("blackboard.deleted", p, b);
+        TrashItem item = boards.delete(p, b, me);
+        entry.data(J.obj("trashId", Ids.enc("trash", item.id))).save();
+        return DryRun.finish(dryRun, 204, impact);
+    }
+
+    /** Re-creates a deleted board and its elements from the trash. */
+    public Blackboard restoreBoard(Project p, TrashItem item) {
+        Long originalId = item.originalId;
+        Blackboard b = boards.restore(p, item, access.ctx().userId, access.member(p));
+        log("blackboard.restored", p, b).data(J.obj("restoredFromId", Ids.enc(Ids.BLACKBOARD, originalId))).save();
+        return b;
+    }
+
+    @PostMapping({"/projects/{projectId}/blackboard/resize", "/projects/{projectId}/blackboards/{blackboardId}/resize"})
+    @RequireScope("blackboard:write")
+    public Map<String, Object> resize(@PathVariable String projectId, @PathVariable(required = false) String blackboardId,
+                                      @RequestBody(required = false) JsonNode body) {
+        Project p = locked(projectId);
+        Blackboard b = board(p, blackboardId);
         Patch req = new Patch(body);
         String edge = req.oneOf("edge", "TOP", "BOTTOM", "LEFT", "RIGHT");
         Integer delta = req.integer("delta");
@@ -121,37 +232,32 @@ public class BlackboardController {
             }
         }
         Map<String, Object> before = views.blackboard(b);
-        b.setMinRow(minRow);
-        b.setMaxRow(maxRow);
-        b.setMinCol(minCol);
-        b.setMaxCol(maxCol);
+        boards.setBounds(b, minRow, maxRow, minCol, maxCol);
         Diff d = new Diff();
         d.put("bounds", before.get("bounds"), views.blackboard(b).get("bounds"));
-        activity.event("blackboard.updated").project(p.getWorkGroup().getId(), p.getId())
-                .subject("BLACKBOARD", Ids.enc(Ids.BLACKBOARD, b.getId()), p.getName()).changes(d).save();
+        log("blackboard.updated", p, b).changes(d).save();
         return views.blackboard(b);
     }
 
-    @PostMapping("/projects/{projectId}/blackboard/shrink-to-fit")
+    @PostMapping({"/projects/{projectId}/blackboard/shrink-to-fit", "/projects/{projectId}/blackboards/{blackboardId}/shrink-to-fit"})
     @RequireScope("blackboard:write")
-    public Map<String, Object> shrink(@PathVariable String projectId) {
-        Project p = access.writable(projectId, "BLACKBOARD_EDIT");
-        Blackboard b = board(p);
+    public Map<String, Object> shrink(@PathVariable String projectId, @PathVariable(required = false) String blackboardId) {
+        Project p = locked(projectId);
+        Blackboard b = board(p, blackboardId);
         Map<String, Object> before = views.blackboard(b);
         List<BlackboardElement> placed = b.getElements().stream().filter(e -> e.getRow() != null && e.getCol() != null).toList();
         if (placed.isEmpty()) {
-            b.setMinRow(0); b.setMaxRow(DEFAULT_SIZE - 1); b.setMinCol(0); b.setMaxCol(DEFAULT_SIZE - 1);
+            boards.setBounds(b, 0, DEFAULT_SIZE - 1, 0, DEFAULT_SIZE - 1);
         } else {
             int[] rows = expand(placed.stream().mapToInt(BlackboardElement::getRow).min().getAsInt(),
                     placed.stream().mapToInt(e -> e.getRow() + e.getHeight() - 1).max().getAsInt());
             int[] cols = expand(placed.stream().mapToInt(BlackboardElement::getCol).min().getAsInt(),
                     placed.stream().mapToInt(e -> e.getCol() + e.getWidth() - 1).max().getAsInt());
-            b.setMinRow(rows[0]); b.setMaxRow(rows[1]); b.setMinCol(cols[0]); b.setMaxCol(cols[1]);
+            boards.setBounds(b, rows[0], rows[1], cols[0], cols[1]);
         }
         Diff d = new Diff();
         d.put("bounds", before.get("bounds"), views.blackboard(b).get("bounds"));
-        if (!d.isEmpty()) activity.event("blackboard.updated").project(p.getWorkGroup().getId(), p.getId())
-                .subject("BLACKBOARD", Ids.enc(Ids.BLACKBOARD, b.getId()), p.getName()).changes(d).save();
+        if (!d.isEmpty()) log("blackboard.updated", p, b).changes(d).save();
         return views.blackboard(b);
     }
 
@@ -165,10 +271,10 @@ public class BlackboardController {
 
     // ---------- elements ----------
 
-    @GetMapping("/projects/{projectId}/blackboard/elements")
+    @GetMapping({"/projects/{projectId}/blackboard/elements", "/projects/{projectId}/blackboards/{blackboardId}/elements"})
     @RequireScope("blackboard:read")
-    public Map<String, Object> list(@PathVariable String projectId, HttpServletRequest req) {
-        Blackboard b = board(access.project(projectId, "PROJECT_VIEW"));
+    public Map<String, Object> list(@PathVariable String projectId, @PathVariable(required = false) String blackboardId, HttpServletRequest req) {
+        Blackboard b = board(access.project(projectId, "PROJECT_VIEW"), blackboardId);
         ListQuery q = ListQuery.of(req);
         Boolean staged = q.bool("staged");
         String type = q.param("attachmentType");
@@ -194,14 +300,15 @@ public class BlackboardController {
         if (v.equals("TEXT")) v = "NONE";
         if (v.equals("REFERENCE")) {
             Patch r = b.obj("reference");
-            v = r != null && "EVENT".equalsIgnoreCase(r.str("type")) ? "EVENT_REFERENCE" : "TASK_REFERENCE";
+            String target = r == null || r.str("type") == null ? "TASK" : r.str("type").toUpperCase();
+            v = target + "_REFERENCE";
         }
         try {
             AttachmentType t = AttachmentType.valueOf(v);
             if (t == AttachmentType.OTHER_A || t == AttachmentType.OTHER_B) throw new IllegalArgumentException();
             return t;
         } catch (IllegalArgumentException ex) {
-            throw ApiException.invalid("attachmentType", "enum", "must be NONE (text), IMAGE, PDF, LINK, TASK_REFERENCE or EVENT_REFERENCE");
+            throw ApiException.invalid("attachmentType", "enum", "must be NONE (text), IMAGE, PDF, LINK, TASK_REFERENCE, EVENT_REFERENCE or BLACKBOARD_REFERENCE");
         }
     }
 
@@ -233,10 +340,23 @@ public class BlackboardController {
         return f;
     }
 
-    private String reference(Project p, Patch b, AttachmentType type) {
+    private static String referenceId(Patch b) {
         Patch r = b.obj("reference");
         if (r == null) throw ApiException.invalid("reference", "required", "is required for reference elements");
-        String id = r.requireStr("id");
+        return r.requireStr("id");
+    }
+
+    /** The board an element on {@code on} should show. Cycles through other boards are fine. */
+    private Blackboard linkedBoard(Project p, Blackboard on, Patch b) {
+        Long id = Ids.tryDec(Ids.BLACKBOARD, referenceId(b));
+        Blackboard target = id == null ? null : boards.find(p, id).orElse(null);
+        if (target == null) throw ApiException.invalid("reference.id", "not_found", "must be a blackboard in this project");
+        if (target.getId().equals(on.getId())) throw ApiException.invalid("reference.id", "self_reference", "a blackboard cannot be placed on itself");
+        return target;
+    }
+
+    private String reference(Project p, Patch b, AttachmentType type) {
+        String id = referenceId(b);
         if (type == AttachmentType.TASK_REFERENCE) {
             Long tid = Ids.tryDec(Ids.TASK, id);
             if (tid == null || p.getTasks().stream().noneMatch(t -> t.getId().equals(tid))) throw ApiException.invalid("reference.id", "not_found", "must be a task in this project");
@@ -255,11 +375,12 @@ public class BlackboardController {
         }
     }
 
-    @PostMapping("/projects/{projectId}/blackboard/elements")
+    @PostMapping({"/projects/{projectId}/blackboard/elements", "/projects/{projectId}/blackboards/{blackboardId}/elements"})
     @RequireScope("blackboard:write")
-    public ResponseEntity<Object> create(@PathVariable String projectId, @RequestBody(required = false) JsonNode body) {
-        Project p = access.writable(projectId, "BLACKBOARD_EDIT");
-        Blackboard b = board(p);
+    public ResponseEntity<Object> create(@PathVariable String projectId, @PathVariable(required = false) String blackboardId,
+                                         @RequestBody(required = false) JsonNode body) {
+        Project p = locked(projectId);
+        Blackboard b = board(p, blackboardId);
         Patch req = new Patch(body);
         AttachmentType type = attachmentType(req);
         BlackboardElement el = new BlackboardElement();
@@ -278,6 +399,7 @@ public class BlackboardController {
             case IMAGE -> { f = file(p, req, "image/"); if (f == null && req.str("url") == null) throw ApiException.invalid("fileId", "required", "pass fileId (or url) for an image"); }
             case PDF -> { f = file(p, req, "application/pdf"); if (f == null) throw ApiException.invalid("fileId", "required", "pass the fileId of an uploaded PDF"); }
             case TASK_REFERENCE, EVENT_REFERENCE -> el.setLinkUrl(reference(p, req, type));
+            case BLACKBOARD_REFERENCE -> el.setLinkedBlackboard(linkedBoard(p, b, req));
             default -> { }
         }
         Integer row = req.integer("row"), col = req.integer("col");
@@ -300,6 +422,7 @@ public class BlackboardController {
             el.setPdfFileName(stored.originalFileName());
         }
         elements.flush();
+        live.elementSaved(el);
         log("element.created", p, el).save();
         return ResponseEntity.status(201).body(views.element(el));
     }
@@ -308,7 +431,7 @@ public class BlackboardController {
     @RequireScope("blackboard:write")
     public Map<String, Object> update(@PathVariable String projectId, @PathVariable String elementId,
                                       @RequestBody(required = false) JsonNode body, HttpServletRequest req) {
-        Project p = access.writable(projectId, "BLACKBOARD_EDIT");
+        Project p = locked(projectId);
         BlackboardElement el = element(p, elementId);
         Concurrency.check(req, el.getVersion() == null ? 0 : el.getVersion(), () -> views.element(el));
         Patch b = new Patch(body);
@@ -345,11 +468,13 @@ public class BlackboardController {
             } else throw ApiException.invalid("fileId", "not_applicable", "only image and PDF elements have a file");
         }
         if (b.has("reference")) {
-            if (el.getAttachmentType() != AttachmentType.TASK_REFERENCE && el.getAttachmentType() != AttachmentType.EVENT_REFERENCE)
-                throw ApiException.invalid("reference", "not_applicable", "only reference elements have a reference");
-            String v = reference(p, b, el.getAttachmentType());
-            d.put("reference", el.getLinkUrl(), v);
-            el.setLinkUrl(v);
+            Object before = views.element(el).get("reference");
+            switch (el.getAttachmentType() == null ? AttachmentType.NONE : el.getAttachmentType()) {
+                case TASK_REFERENCE, EVENT_REFERENCE -> el.setLinkUrl(reference(p, b, el.getAttachmentType()));
+                case BLACKBOARD_REFERENCE -> el.setLinkedBlackboard(linkedBoard(p, el.getBlackboard(), b));
+                default -> throw ApiException.invalid("reference", "not_applicable", "only reference elements have a reference");
+            }
+            d.put("reference", before, views.element(el).get("reference"));
         }
         if (b.has("row") || b.has("col") || b.has("width") || b.has("height")) {
             int width = b.has("width") ? span(b, "width", el.getWidth()) : el.getWidth();
@@ -366,6 +491,7 @@ public class BlackboardController {
             el.setHeight(height);
         }
         elements.saveAndFlush(el);
+        live.elementSaved(el);
         if (!d.isEmpty()) log("element.updated", p, el).changes(d).save();
         return views.element(el);
     }
@@ -373,7 +499,7 @@ public class BlackboardController {
     @PostMapping("/projects/{projectId}/blackboard/elements/{elementId}/unstage")
     @RequireScope("blackboard:write")
     public Map<String, Object> unstage(@PathVariable String projectId, @PathVariable String elementId) {
-        Project p = access.writable(projectId, "BLACKBOARD_EDIT");
+        Project p = locked(projectId);
         BlackboardElement el = element(p, elementId);
         if (el.getRow() != null) {
             Diff d = new Diff();
@@ -381,6 +507,7 @@ public class BlackboardController {
             el.setRow(null);
             el.setCol(null);
             elements.saveAndFlush(el);
+            live.elementSaved(el);
             log("element.updated", p, el).changes(d).save();
         }
         return views.element(el);
@@ -389,52 +516,33 @@ public class BlackboardController {
     @DeleteMapping("/projects/{projectId}/blackboard/elements/{elementId}")
     @RequireScope("blackboard:write")
     public ResponseEntity<Void> delete(@PathVariable String projectId, @PathVariable String elementId) {
-        Project p = access.writable(projectId, "BLACKBOARD_EDIT");
+        Project p = locked(projectId);
         BlackboardElement el = element(p, elementId);
         boolean creator = el.getCreator() != null && el.getCreator().getUser().getId().equals(access.ctx().userId);
         if (!creator && !p.getWorkGroup().isLeader(access.ctx().userId) && !access.has(p, "PROJECT_EDIT")) {
             throw ApiException.forbidden("Only the creator, the group leader or project editors can delete this element");
         }
-        TrashItem item = new TrashItem();
-        item.projectId = p.getId();
-        item.type = "ELEMENT";
-        item.originalId = el.getId();
-        Map<String, Object> snap = views.element(el);
-        snap.put("rawLinkUrl", el.getLinkUrl());
-        snap.put("pdfFileName", el.getPdfFileName());
-        snap.put("pdfThumbnailUrl", el.getPdfThumbnailUrl());
-        snap.put("pdfUrl", el.getPdfUrl());
-        item.snapshot = views.writeJson(snap);
-        item.label = String.valueOf(snap.getOrDefault("text", "element"));
-        if (item.label.length() > 200) item.label = item.label.substring(0, 200);
-        item.deletedByUserId = access.ctx().userId;
-        item.expiresAt = Instant.now().plusSeconds(30L * 24 * 3600);
-        trash.save(item);
+        Map<String, Object> snap = boards.snapshot(el);
+        TrashItem item = boards.trash(p, "ELEMENT", el.getId(), Objects.toString(snap.get("text"), "element"), snap, access.ctx().userId);
         log("element.deleted", p, el).data(J.obj("trashId", Ids.enc("trash", item.id))).save();
         el.getBlackboard().getElements().remove(el);
         elements.delete(el);
         elements.flush();
+        live.elementDeleted(p, el.getBlackboard().getId(), el.getId());
         return ResponseEntity.noContent().build();
     }
 
-    /** Re-creates a deleted element from its trash snapshot (staged if its old cells are taken). */
+    /**
+     * Re-creates a deleted element from its trash snapshot, on its old board (the main one if
+     * that is gone), and in the shelf if its old cells are taken.
+     */
     @SuppressWarnings("unchecked")
     public BlackboardElement restore(Project p, TrashItem item) {
+        boards.lock(p);
         Map<String, Object> s = (Map<String, Object>) views.readJson(item.snapshot);
-        Blackboard b = board(p);
-        BlackboardElement el = new BlackboardElement();
-        el.setBlackboard(b);
-        el.setCreator(access.member(p));
-        el.setAttachmentType(AttachmentType.valueOf(String.valueOf(s.getOrDefault("attachmentType", "NONE"))));
-        el.setType(el.getAttachmentType() == AttachmentType.IMAGE ? ElementType.IMAGE : ElementType.TEXT);
-        el.setWidth(((Number) s.getOrDefault("width", 1)).intValue());
-        el.setHeight(((Number) s.getOrDefault("height", 1)).intValue());
-        el.setTextContent((String) s.get("text"));
-        el.setImageUrl((String) s.get("imageUrl"));
-        el.setPdfUrl((String) s.get("pdfUrl"));
-        el.setPdfThumbnailUrl((String) s.get("pdfThumbnailUrl"));
-        el.setPdfFileName((String) s.get("pdfFileName"));
-        el.setLinkUrl((String) s.get("rawLinkUrl"));
+        Long oldBoard = Ids.tryDec(Ids.BLACKBOARD, (String) s.get("blackboardId"));
+        Blackboard b = (oldBoard == null ? Optional.<Blackboard>empty() : boards.find(p, oldBoard)).orElseGet(() -> boards.main(p));
+        BlackboardElement el = boards.fromSnapshot(p, b, s, access.member(p));
         if (s.get("row") instanceof Number r && s.get("col") instanceof Number c) {
             try {
                 place(b, el, r.intValue(), c.intValue(), el.getWidth(), el.getHeight());
@@ -448,6 +556,7 @@ public class BlackboardController {
         b.getElements().add(el);
         trash.delete(item);
         elements.flush();
+        live.elementSaved(el);
         log("element.restored", p, el).data(J.obj("restoredFromId", Ids.enc(Ids.ELEMENT, item.originalId))).save();
         return el;
     }

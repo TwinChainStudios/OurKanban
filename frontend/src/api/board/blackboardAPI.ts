@@ -3,18 +3,43 @@ import type {
   AttachmentType,
   BlackboardDto,
   BlackboardElementDto,
+  BlackboardInfo,
+  BlackboardSummary,
   GridEdge,
   LinkPreviewDto,
 } from '@app-types/blackboard'
 
+// Elements are addressed by id alone, whatever board they are on.
 const base = (projectId: number) => `/projects/${projectId}/blackboard`
+const boardUrl = (projectId: number, boardId: number) => `/projects/${projectId}/blackboards/${boardId}`
 
-export function getBlackboard(projectId: number) {
-  return apiGet<BlackboardDto>(base(projectId))
+export function listBlackboards(projectId: number) {
+  return apiGet<BlackboardSummary[]>(`/projects/${projectId}/blackboards`)
+}
+
+export function getBlackboard(projectId: number, boardId: number) {
+  return apiGet<BlackboardDto>(boardUrl(projectId, boardId))
+}
+
+export function createBlackboard(projectId: number, name?: string) {
+  return apiPost<BlackboardInfo>(`/projects/${projectId}/blackboards`, { name })
+}
+
+export function renameBlackboard(projectId: number, boardId: number, name: string) {
+  return apiPatch<BlackboardInfo>(boardUrl(projectId, boardId), { name })
+}
+
+export function makeMainBlackboard(projectId: number, boardId: number) {
+  return apiPost<BlackboardInfo>(`${boardUrl(projectId, boardId)}/main`, {})
+}
+
+export function deleteBlackboard(projectId: number, boardId: number) {
+  return apiDelete<void>(boardUrl(projectId, boardId))
 }
 
 export function addElement(
   projectId: number,
+  boardId: number,
   data: {
     row?: number
     col?: number
@@ -23,9 +48,10 @@ export function addElement(
     attachmentType: AttachmentType
     textContent?: string
     linkUrl?: string
+    linkedBlackboardId?: number
   }
 ) {
-  return apiPost<BlackboardElementDto>(`${base(projectId)}/elements`, data)
+  return apiPost<BlackboardElementDto>(`${boardUrl(projectId, boardId)}/elements`, data)
 }
 
 export function updateGeometry(
@@ -60,16 +86,16 @@ export function deleteElement(projectId: number, elementId: number) {
   return apiDelete<void>(`${base(projectId)}/elements/${elementId}`)
 }
 
-export function addRow(projectId: number, edge: GridEdge) {
-  return apiPost<BlackboardDto>(`${base(projectId)}/rows/${edge}`, {})
+export function addRow(projectId: number, boardId: number, edge: GridEdge) {
+  return apiPost<BlackboardDto>(`${boardUrl(projectId, boardId)}/rows/${edge}`, {})
 }
 
-export function addColumn(projectId: number, edge: GridEdge) {
-  return apiPost<BlackboardDto>(`${base(projectId)}/columns/${edge}`, {})
+export function addColumn(projectId: number, boardId: number, edge: GridEdge) {
+  return apiPost<BlackboardDto>(`${boardUrl(projectId, boardId)}/columns/${edge}`, {})
 }
 
-export function shrinkToFit(projectId: number) {
-  return apiPost<BlackboardDto>(`${base(projectId)}/shrink-to-fit`, {})
+export function shrinkToFit(projectId: number, boardId: number) {
+  return apiPost<BlackboardDto>(`${boardUrl(projectId, boardId)}/shrink-to-fit`, {})
 }
 
 export function unstageElement(projectId: number, elementId: number) {

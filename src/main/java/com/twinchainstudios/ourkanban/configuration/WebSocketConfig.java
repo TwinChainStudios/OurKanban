@@ -35,12 +35,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.addEndpoint("/ws")
                 .setAllowedOriginPatterns("http://localhost:5173", frontendUrl, frontendUrlWww)
                 .withSockJS();
+        // Handle and deliver messages in the order they were sent, so a late "dragging" or
+        // "typing" message never lands after the one that ended it.
+        registry.setPreserveReceiveOrder(true);
     }
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         // /queue is needed for per-user destinations such as /user/queue/errors.
         registry.enableSimpleBroker("/topic", "/queue");
+        registry.setPreservePublishOrder(true);
         registry.setUserDestinationPrefix("/user");
         registry.setApplicationDestinationPrefixes("/app");
     }

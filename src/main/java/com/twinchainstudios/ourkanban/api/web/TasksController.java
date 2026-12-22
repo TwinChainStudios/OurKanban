@@ -422,6 +422,7 @@ public class TasksController {
             case "TASK" -> Ids.TASK;
             case "EVENT" -> Ids.EVENT;
             case "ELEMENT" -> Ids.ELEMENT;
+            case "BLACKBOARD" -> Ids.BLACKBOARD;
             default -> type.toLowerCase();
         };
     }

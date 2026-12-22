@@ -1,5 +1,6 @@
 package com.twinchainstudios.ourkanban.api.service;
 
+import com.twinchainstudios.ourkanban.api.core.Ids;
 import com.twinchainstudios.ourkanban.api.model.ApiKey;
 import com.twinchainstudios.ourkanban.api.model.TrashItem;
 import com.twinchainstudios.ourkanban.api.model.UserPreferences;
@@ -21,6 +22,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /** Retention and housekeeping for the public API's tables. */
 @Service
@@ -40,10 +43,13 @@ public class Maintenance {
     private final WebhookRepo webhooks;
     private final BlackboardImageStorageService images;
     private final PdfStorageService pdfs;
+    private final Views views;
 
     public Maintenance(IdempotencyRepo idempotency, ApiRequestLogRepo requestLog, TrashRepo trash, ActivityRepo activity,
                        UserPreferencesRepo prefs, UserRepository users, WorkGroupRepository groups, WorkGroupJoinRequestRepository joins,
-                       ApiKeyRepo keys, WebhookRepo webhooks, BlackboardImageStorageService images, PdfStorageService pdfs) {
+                       ApiKeyRepo keys, WebhookRepo webhooks, BlackboardImageStorageService images, PdfStorageService pdfs,
+                       Views views) {
+        this.views = views;
         this.idempotency = idempotency;
         this.requestLog = requestLog;
         this.trash = trash;
@@ -67,17 +73,26 @@ public class Maintenance {
         List<TrashItem> expired = new ArrayList<>();
         for (TrashItem t : trash.findAll()) if (t.expiresAt != null && t.expiresAt.isBefore(now)) expired.add(t);
         for (TrashItem t : expired) {
-            if ("ELEMENT".equals(t.type)) {
+            for (Long elementId : elementIds(t)) {
                 try {
-                    images.delete(t.originalId);
-                    pdfs.delete(t.originalId);
+                    images.delete(elementId);
+                    pdfs.delete(elementId);
                 } catch (Exception e) {
-                    log.debug("Could not remove files of element {}", t.originalId);
+                    log.debug("Could not remove files of element {}", elementId);
                 }
             }
         }
         int trashed = trash.purge(now);
         if (idem + trashed > 0) log.info("Maintenance: purged {} idempotency records, {} trash items", idem, trashed);
+    }
+
+    /** The blackboard elements a trash item holds: itself, or everything on a deleted board. */
+    private List<Long> elementIds(TrashItem t) {
+        if ("ELEMENT".equals(t.type)) return List.of(t.originalId);
+        if (!"BLACKBOARD".equals(t.type) || !(views.readJson(t.snapshot) instanceof Map<?, ?> s) || !(s.get("elements") instanceof List<?> list)) {
+            return List.of();
+        }
+        return list.stream().map(e -> Ids.tryDec(Ids.ELEMENT, String.valueOf(((Map<?, ?>) e).get("id")))).filter(Objects::nonNull).toList();
     }
 
     @Scheduled(cron = "0 42 3 * * *")

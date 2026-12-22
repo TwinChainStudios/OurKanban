@@ -46,7 +46,7 @@ public class ProjectOps {
     private final CommentRepo comments;
     private final TaskLabelRepo taskLabels;
     private final EventRepository eventRepo;
-    private final BlackboardRepository boards;
+    private final BlackboardOps blackboards;
     private final BlackboardElementRepository elements;
     private final StoredFileRepo files;
     private final ActivityRepo activityRepo;
@@ -61,7 +61,7 @@ public class ProjectOps {
 
     public ProjectOps(ProjectService projectService, ProjectRepository projects, WorkGroupRepository groups,
                       DashboardColumnRepository columns, LabelRepo labels, TemplateRepo templates, ChecklistRepo checklist,
-                      CommentRepo comments, TaskLabelRepo taskLabels, EventRepository eventRepo, BlackboardRepository boards,
+                      CommentRepo comments, TaskLabelRepo taskLabels, EventRepository eventRepo, BlackboardOps blackboards,
                       BlackboardElementRepository elements, StoredFileRepo files, ActivityRepo activityRepo, Views views,
                       Access access, RoleOps roles, TaskOps taskOps, EventOps eventOps, CustomFields customFields,
                       FileStore fileStore, ActivityService activity) {
@@ -75,7 +75,7 @@ public class ProjectOps {
         this.comments = comments;
         this.taskLabels = taskLabels;
         this.eventRepo = eventRepo;
-        this.boards = boards;
+        this.blackboards = blackboards;
         this.elements = elements;
         this.files = files;
         this.activityRepo = activityRepo;
@@ -238,8 +238,14 @@ public class ProjectOps {
             out.put("events", eventRepo.findByProjectId(p.getId()).stream().map(views::event).toList());
         }
         if (include.isEmpty() || include.contains("blackboard")) {
-            boards.findByProjectId(p.getId()).ifPresent(b -> out.put("blackboard", J.obj("bounds", views.blackboard(b).get("bounds"),
-                    "elements", b.getElements().stream().map(views::element).toList())));
+            // A flat list: elements that show another board carry its id, so boards nested in
+            // each other (even in a cycle) are written exactly once.
+            blackboards.main(p);
+            out.put("blackboards", p.getBlackboards().stream().map(b -> {
+                Map<String, Object> m = views.blackboard(b);
+                m.put("elements", b.getElements().stream().map(views::element).toList());
+                return m;
+            }).toList());
         }
         if (include.contains("activity")) {
             out.put("activity", activityRepo.search(p.getId(), null, null, null, null, null, null, null, null,
@@ -283,12 +289,18 @@ public class ProjectOps {
 
     /** A parsed import: what will be created. */
     public record ImportPlan(String name, Map<String, Object> structure, List<Map<String, Object>> tasks,
-                             List<Map<String, Object>> events, List<Map<String, Object>> elements, Map<String, Object> bounds) {
+                             List<Map<String, Object>> events, List<Map<String, Object>> blackboards) {
         public Map<String, Object> summary() {
             return J.obj("name", name, "columns", ((List<?>) structure.getOrDefault("columns", List.of())).size(),
                     "labels", ((List<?>) structure.getOrDefault("labels", List.of())).size(),
-                    "tasks", tasks.size(), "events", events.size(), "blackboardElements", elements.size());
+                    "tasks", tasks.size(), "events", events.size(), "blackboards", blackboards.size(),
+                    "blackboardElements", blackboards.stream().mapToInt(b -> elementsOf(b).size()).sum());
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> elementsOf(Map<String, Object> blackboard) {
+        return (List<Map<String, Object>>) blackboard.getOrDefault("elements", List.of());
     }
 
     @SuppressWarnings("unchecked")
@@ -306,12 +318,14 @@ public class ProjectOps {
                 // keep old ids so tasks can be remapped
                 structure.put("columns", data.getOrDefault("columns", structure.get("columns")));
                 structure.put("labels", data.getOrDefault("labels", structure.get("labels")));
-                Map<String, Object> bb = (Map<String, Object>) data.get("blackboard");
+                // Exports made when projects had a single board have "blackboard" instead of the list.
+                Map<String, Object> single = (Map<String, Object>) data.get("blackboard");
+                List<Map<String, Object>> blackboards = (List<Map<String, Object>>) data.getOrDefault("blackboards",
+                        single == null ? List.of() : List.of(single));
                 return new ImportPlan(nameOverride != null ? nameOverride : (String) project.get("name"), structure,
                         (List<Map<String, Object>>) data.getOrDefault("tasks", List.of()),
                         (List<Map<String, Object>>) data.getOrDefault("events", List.of()),
-                        bb == null ? List.of() : (List<Map<String, Object>>) bb.getOrDefault("elements", List.of()),
-                        bb == null ? null : (Map<String, Object>) bb.get("bounds"));
+                        blackboards);
             }
             case "TRELLO" -> {
                 Object parsed = views.readJson(text);
@@ -345,7 +359,7 @@ public class ProjectOps {
                             "checklistItems", checks.getOrDefault((String) card.get("id"), List.of())));
                 }
                 return new ImportPlan(nameOverride != null ? nameOverride : Objects.toString(board.get("name"), "Trello import"),
-                        J.obj("columns", cols, "labels", lbls), tasks, List.of(), List.of(), null);
+                        J.obj("columns", cols, "labels", lbls), tasks, List.of(), List.of());
             }
             case "CSV", "JIRA" -> {
                 List<List<String>> rows = Csv.parse(text);
@@ -379,7 +393,7 @@ public class ProjectOps {
                 List<Object> cols = colNames.stream().map(n -> (Object) J.obj("id", "name:" + n, "name", n)).toList();
                 List<Object> lbls = labelNames.stream().map(n -> (Object) J.obj("id", "name:" + n, "name", n, "color", "#a3a3a3")).toList();
                 return new ImportPlan(nameOverride != null ? nameOverride : (source.equals("JIRA") ? "Jira import" : "CSV import"),
-                        J.obj("columns", cols, "labels", lbls), tasks, List.of(), List.of(), null);
+                        J.obj("columns", cols, "labels", lbls), tasks, List.of(), List.of());
             }
             default -> throw ApiException.invalid("source", "enum", "must be OURKANBAN, CSV, TRELLO or JIRA");
         }
@@ -490,26 +504,51 @@ public class ProjectOps {
                 eventOps.create(p, Patch.of(body));
             }
         }
-        if ((include.isEmpty() || include.contains("blackboard")) && !plan.elements().isEmpty()) {
-            Blackboard b = boards.findByProjectId(p.getId()).orElseGet(() -> {
-                Blackboard nb = new Blackboard();
-                nb.setProject(p);
-                return boards.save(nb);
-            });
-            if (plan.bounds() != null) {
-                b.setMinRow(((Number) plan.bounds().get("minRow")).intValue());
-                b.setMaxRow(((Number) plan.bounds().get("maxRow")).intValue());
-                b.setMinCol(((Number) plan.bounds().get("minCol")).intValue());
-                b.setMaxCol(((Number) plan.bounds().get("maxCol")).intValue());
+        if (include.isEmpty() || include.contains("blackboard")) importBlackboards(p, plan.blackboards());
+        activity.event("project.imported").project(g.getId(), p.getId()).subject("PROJECT", Ids.enc(Ids.PROJECT, p.getId()), p.getName())
+                .data(plan.summary()).save();
+        return p;
+    }
+
+    /** Creates every board first, so elements can show boards that come later in the list. */
+    @SuppressWarnings("unchecked")
+    private void importBlackboards(Project p, List<Map<String, Object>> source) {
+        if (source.isEmpty()) return;
+        if (source.size() > BlackboardOps.MAX_BOARDS) {
+            throw ApiException.invalid("fileId", "too_many_blackboards", "has more than " + BlackboardOps.MAX_BOARDS + " blackboards");
+        }
+        Map<String, Object> mainSource = source.stream().filter(m -> Boolean.TRUE.equals(m.get("main"))).findFirst().orElse(source.get(0));
+        List<Blackboard> created = new ArrayList<>();
+        Map<String, Blackboard> byOldId = new HashMap<>();
+        for (Map<String, Object> m : source) {
+            String name = m.get("name") instanceof String n && !n.isBlank() ? n.trim() : null;
+            if (name != null && name.length() > Blackboard.MAX_NAME_LENGTH) name = name.substring(0, Blackboard.MAX_NAME_LENGTH);
+            Blackboard b;
+            if (m == mainSource) {
+                b = blackboards.main(p);
+                b.setName(name);
+            } else {
+                b = blackboards.create(p, name, access.ctx().userId);
             }
-            ProjectMember me = access.member(p);
-            for (Map<String, Object> el : plan.elements()) {
-                String type = Objects.toString(el.get("attachmentType"), "NONE");
-                if (type.equals("IMAGE") || type.equals("PDF")) continue; // binary files are not copied
+            BlackboardOps.applyBounds(b, (Map<String, Object>) m.get("bounds"));
+            created.add(b);
+            if (m.get("id") != null) byOldId.put(m.get("id").toString(), b);
+        }
+        ProjectMember me = access.member(p);
+        for (int i = 0; i < created.size(); i++) {
+            Blackboard b = created.get(i);
+            for (Map<String, Object> el : elementsOf(source.get(i))) {
+                AttachmentType type = AttachmentType.valueOf(Objects.toString(el.get("attachmentType"), "NONE"));
+                if (type == AttachmentType.IMAGE || type == AttachmentType.PDF) continue; // binary files are not copied
                 BlackboardElement e = new BlackboardElement();
+                if (type == AttachmentType.BLACKBOARD_REFERENCE) {
+                    Object target = el.get("reference") instanceof Map<?, ?> ref ? ref.get("id") : null;
+                    e.setLinkedBlackboard(byOldId.get(String.valueOf(target)));
+                    if (e.getLinkedBlackboard() == null) continue;
+                }
                 e.setBlackboard(b);
                 e.setCreator(me);
-                e.setAttachmentType(AttachmentType.valueOf(type));
+                e.setAttachmentType(type);
                 e.setRow(el.get("row") instanceof Number n ? n.intValue() : null);
                 e.setCol(el.get("col") instanceof Number n ? n.intValue() : null);
                 e.setWidth(((Number) el.getOrDefault("width", 1)).intValue());
@@ -520,9 +559,6 @@ public class ProjectOps {
                 b.getElements().add(e);
             }
         }
-        activity.event("project.imported").project(g.getId(), p.getId()).subject("PROJECT", Ids.enc(Ids.PROJECT, p.getId()), p.getName())
-                .data(plan.summary()).save();
-        return p;
     }
 
     public byte[] fileContent(StoredFile f) {

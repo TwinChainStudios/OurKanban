@@ -46,7 +46,8 @@ public class ActivityService {
             "checklist.created", "checklist.updated", "checklist.deleted",
             "attachment.created", "attachment.deleted", "dependency.created", "dependency.deleted",
             "event.created", "event.updated", "event.deleted", "event.restored", "event.rsvp",
-            "blackboard.updated", "element.created", "element.updated", "element.deleted", "element.restored",
+            "blackboard.created", "blackboard.updated", "blackboard.deleted", "blackboard.restored",
+            "element.created", "element.updated", "element.deleted", "element.restored",
             "file.uploaded", "file.deleted", "announcement.created", "announcement.deleted",
             "user.updated", "apikey.created", "apikey.updated", "apikey.rotated", "apikey.revoked",
             "webhook.created", "webhook.updated", "webhook.deleted", "ping");

@@ -69,7 +69,7 @@ export const models: Model[] = [
   },
   {
     name: 'Project',
-    description: 'A kanban project inside a working group, with columns, tasks, calendar and blackboard.',
+    description: 'A kanban project inside a working group, with columns, tasks, calendar and blackboards.',
     fields: [
       f('id', 'string', '`prj_` id.'),
       f('workGroupId', 'string', ''),
@@ -238,21 +238,26 @@ export const models: Model[] = [
   },
   {
     name: 'Blackboard',
-    description: 'The free-form grid canvas of a project.',
+    description: 'A free-form grid canvas. Every project has at least one, and exactly one is the main one.',
     fields: [
       f('id', 'string', '`bb_` id.'),
+      f('name', 'string', 'Up to 80 characters.'),
+      f('main', 'boolean', 'True for the one that opens first. It cannot be deleted.'),
       f('bounds', 'object', '`{ minRow, maxRow, minCol, maxCol }`'),
       f('elementCount', 'integer', ''),
+      f('childBlackboardIds', 'string[]', 'Blackboards placed on this one. Ids only: two blackboards may contain each other, so keep track of visited ids when walking them.'),
+      f('createdById', 'string | null', 'Null for blackboards created automatically.'),
       version,
     ],
   },
   {
     name: 'BlackboardElement',
-    description: 'A sticky note, image, PDF, link or reference placed on the blackboard grid.',
+    description: 'A sticky note, image, PDF, link or reference placed on a blackboard grid. A reference can point to another blackboard.',
     fields: [
       f('id', 'string', '`el_` id.'),
+      f('blackboardId', 'string', 'The blackboard it is on.'),
       f('type', 'string', '`TEXT`, `IMAGE`.'),
-      f('attachmentType', 'string', '`NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`.'),
+      f('attachmentType', 'string', '`NONE`, `PDF`, `IMAGE`, `LINK`, `TASK_REFERENCE`, `EVENT_REFERENCE`, `BLACKBOARD_REFERENCE`.'),
       f('row', 'integer | null', 'Null when staged (not yet placed).'),
       f('col', 'integer | null', ''),
       f('width', 'integer', 'In grid cells.'),
@@ -260,7 +265,7 @@ export const models: Model[] = [
       f('text', 'string | null', ''),
       f('fileId', 'string | null', 'Image or PDF file.'),
       f('link', 'object | null', '`{ url, title, description, imageUrl }` preview.'),
-      f('reference', 'object | null', '`{ type: "TASK" | "EVENT", id }`'),
+      f('reference', 'object | null', '`{ type: "TASK" | "EVENT" | "BLACKBOARD", id }`'),
       f('creatorId', 'string', ''),
       version,
       ...audit,

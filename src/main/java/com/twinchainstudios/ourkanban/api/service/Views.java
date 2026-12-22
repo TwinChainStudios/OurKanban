@@ -476,9 +476,32 @@ public class Views {
         return J.obj(
                 "id", Ids.enc(Ids.BLACKBOARD, b.getId()),
                 "projectId", Ids.enc(Ids.PROJECT, b.getProject().getId()),
+                "name", b.getName(),
+                "main", b.getId().equals(b.getProject().getMainBlackboard().getId()),
                 "bounds", J.obj("minRow", b.getMinRow(), "maxRow", b.getMaxRow(), "minCol", b.getMinCol(), "maxCol", b.getMaxCol()),
                 "elementCount", b.getElements().size(),
-                "version", (long) (b.getMaxRow() - b.getMinRow()) * 1000 + (b.getMaxCol() - b.getMinCol()));
+                "childBlackboardIds", b.getElements().stream().map(BlackboardElement::getLinkedBlackboard).filter(Objects::nonNull)
+                        .map(Blackboard::getId).distinct().sorted().map(id -> Ids.enc(Ids.BLACKBOARD, id)).toList(),
+                "createdById", Ids.enc(Ids.USER, b.getCreatedByUserId()),
+                "version", b.getRevision());
+    }
+
+    /** Simplified placed elements, for drawing a miniature. Nested boards are ids, never expanded. */
+    public Map<String, Object> blackboardPreview(Blackboard b) {
+        return J.obj(
+                "id", Ids.enc(Ids.BLACKBOARD, b.getId()),
+                "name", b.getName(),
+                "bounds", blackboard(b).get("bounds"),
+                "elements", b.getElements().stream().filter(e -> e.getRow() != null && e.getCol() != null).map(e -> {
+                    String text = e.getTextContent();
+                    return J.obj(
+                            "id", Ids.enc(Ids.ELEMENT, e.getId()),
+                            "attachmentType", e.getAttachmentType() == null ? "NONE" : e.getAttachmentType().name(),
+                            "row", e.getRow(), "col", e.getCol(), "width", e.getWidth(), "height", e.getHeight(),
+                            "text", text != null && text.length() > 120 ? text.substring(0, 120) : text,
+                            "thumbnailUrl", e.getImageUrl() != null ? e.getImageUrl() : e.getPdfThumbnailUrl(),
+                            "blackboardId", e.getLinkedBlackboard() == null ? null : Ids.enc(Ids.BLACKBOARD, e.getLinkedBlackboard().getId()));
+                }).toList());
     }
 
     public static final String REF_PREFIX = "ref:";
@@ -498,8 +521,12 @@ public class Views {
         } else if (raw != null) {
             link = J.obj("url", raw);
         }
+        if (el.getLinkedBlackboard() != null) {
+            reference = J.obj("type", "BLACKBOARD", "id", Ids.enc(Ids.BLACKBOARD, el.getLinkedBlackboard().getId()));
+        }
         return J.obj(
                 "id", Ids.enc(Ids.ELEMENT, el.getId()),
+                "blackboardId", Ids.enc(Ids.BLACKBOARD, el.getBlackboard().getId()),
                 "type", el.getAttachmentType() == AttachmentType.IMAGE ? "IMAGE" : "TEXT",
                 "attachmentType", type,
                 "row", el.getRow(),
