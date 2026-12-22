@@ -8,7 +8,7 @@ import { createApiKey, listApiKeys, revokeApiKey, type ApiKey } from '@api/accou
 const PRESETS: { id: string; label: string; scopes: string[] }[] = [
   { id: 'read', label: 'Read only', scopes: ['read'] },
   { id: 'write', label: 'Read and write', scopes: ['write'] },
-  { id: 'full', label: 'Full access (incl. deleting groups/projects, webhooks)', scopes: ['write', 'admin', 'webhooks:manage'] },
+  { id: 'full', label: 'Full access', scopes: ['write', 'admin', 'webhooks:manage'] },
 ]
 
 const EXPIRY: { id: string; label: string; days: number | null }[] = [
@@ -102,11 +102,11 @@ export function ApiKeysSection() {
           className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
           data-testid="settings-api-key-name"
         />
-        <div className="flex gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
           <select
             value={preset}
             onChange={(e) => setPreset(e.target.value)}
-            className="h-9 flex-1 rounded-md border border-border bg-card/60 px-2 text-sm text-foreground-secondary"
+            className="h-9 w-full min-w-0 rounded-md sm:flex-1 border border-border bg-card/60 px-2 text-sm text-foreground-secondary"
             aria-label="Access"
           >
             {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
@@ -114,12 +114,15 @@ export function ApiKeysSection() {
           <select
             value={expiry}
             onChange={(e) => setExpiry(e.target.value)}
-            className="h-9 rounded-md border border-border bg-card/60 px-2 text-sm text-foreground-secondary"
+            className="h-9 w-full rounded-md sm:w-auto border border-border bg-card/60 px-2 text-sm text-foreground-secondary"
             aria-label="Expires"
           >
             {EXPIRY.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
           </select>
         </div>
+        {preset === 'full' && (
+          <p className="text-xs text-muted-foreground">Includes deleting groups and projects, and managing webhooks.</p>
+        )}
         <Button type="submit" disabled={busy || !name.trim()} className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
           {busy ? 'Creating...' : 'Create API key'}
         </Button>
@@ -135,7 +138,7 @@ export function ApiKeysSection() {
             <li key={k.id} className="flex items-center justify-between gap-3 px-3 py-2">
               <div className="min-w-0">
                 <p className="truncate text-sm text-foreground-secondary">{k.name}</p>
-                <p className="truncate font-mono text-[11px] text-muted-foreground">
+                <p className="break-words font-mono text-[11px] text-muted-foreground">
                   {k.prefix}… · {k.scopes.join(', ')} · used {when(k.lastUsedAt)} · expires {when(k.expiresAt)}
                 </p>
               </div>
