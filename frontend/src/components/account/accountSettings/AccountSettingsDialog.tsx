@@ -145,7 +145,7 @@ export const AccountSettingsDialog: React.FC<Props> = ({ open, onOpenChange }) =
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-background text-foreground sm:max-w-md" data-testid="account-settings-dialog">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto border-border bg-background text-foreground sm:max-w-lg" data-testid="account-settings-dialog">
         <DialogHeader>
           <div className="flex items-center gap-4 border-b border-border pb-6">
             <UserAvatar
