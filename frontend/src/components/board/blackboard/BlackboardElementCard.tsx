@@ -29,7 +29,10 @@ interface Props {
   /** What someone else is doing to this element right now. */
   remote?: RemoteActivity
   projectId: number
+  /** May move this element. */
   canManage: boolean
+  /** May also resize it, delete it and change what it shows. */
+  canEdit: boolean
   variant: 'grid' | 'shelf'
   style?: React.CSSProperties
   handlers: ElementHandlers
@@ -44,6 +47,7 @@ export function BlackboardElementCard({
   remote,
   projectId,
   canManage,
+  canEdit,
   variant,
   style,
   handlers,
@@ -51,11 +55,14 @@ export function BlackboardElementCard({
   onMouseDownResize,
   onSendToShelf,
 }: Props) {
-  const [isEditingText, setIsEditingText] = useState(false)
+  // A draft left open is only hidden while the element cannot be edited, and comes back afterwards.
+  const [textOpen, setTextOpen] = useState(false)
+  const isEditingText = textOpen && canEdit
   const [textDraft, setTextDraft] = useState(element.textContent ?? '')
   const [savingText, setSavingText] = useState(false)
 
-  const [isEditingLink, setIsEditingLink] = useState(false)
+  const [linkOpen, setLinkOpen] = useState(false)
+  const isEditingLink = linkOpen && canEdit
   const [linkDraft, setLinkDraft] = useState(element.linkUrl ?? '')
   const [savingLink, setSavingLink] = useState(false)
 
@@ -73,25 +80,25 @@ export function BlackboardElementCard({
   }, [isEditingText, textDraft, element.id, onTyping])
 
   function cancelText() {
-    setIsEditingText(false)
+    setTextOpen(false)
     onTyping(element.id, null)
   }
 
   function startEditText() {
     setTextDraft(element.textContent ?? '')
-    setIsEditingText(true)
+    setTextOpen(true)
   }
 
   async function submitText() {
     setSavingText(true)
     const ok = await handlers.onSaveText(element, textDraft.trim())
     setSavingText(false)
-    if (ok) setIsEditingText(false)
+    if (ok) setTextOpen(false)
   }
 
   function startEditLink() {
     setLinkDraft(element.linkUrl ?? '')
-    setIsEditingLink(true)
+    setLinkOpen(true)
   }
 
   async function submitLink() {
@@ -99,7 +106,7 @@ export function BlackboardElementCard({
     setSavingLink(true)
     const ok = await handlers.onSaveLink(element, linkDraft.trim())
     setSavingLink(false)
-    if (ok) setIsEditingLink(false)
+    if (ok) setLinkOpen(false)
   }
 
   function renderAttachment() {
@@ -134,7 +141,7 @@ export function BlackboardElementCard({
           />
         )
       }
-      if (canManage) {
+      if (canEdit) {
         return (
           <label className="relative z-10 flex h-full w-full cursor-pointer flex-col items-center justify-center gap-1 text-muted-foreground-subtle">
             <ImageIcon className="h-5 w-5" />
@@ -181,7 +188,7 @@ export function BlackboardElementCard({
           </button>
         )
       }
-      if (canManage) {
+      if (canEdit) {
         return (
           <label className="relative z-10 flex h-full w-full cursor-pointer flex-col items-center justify-center gap-1 text-muted-foreground-subtle">
             <FileText className="h-5 w-5" />
@@ -227,7 +234,7 @@ export function BlackboardElementCard({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setIsEditingLink(false)}
+                onClick={() => setLinkOpen(false)}
                 className="h-7 text-muted-foreground"
               >
                 Cancel
@@ -243,7 +250,7 @@ export function BlackboardElementCard({
           </div>
         )
       }
-      if (canManage) {
+      if (canEdit) {
         return (
           <button
             type="button"
@@ -270,7 +277,7 @@ export function BlackboardElementCard({
       style={remote ? { ...style, outline: `2px solid ${usernameToColor(remote.username)}` } : style}
       className={`group relative overflow-hidden rounded-xl border border-border bg-background shadow-sm ${
         variant === 'shelf' ? 'shrink-0 cursor-grab active:cursor-grabbing' : ''
-      } ${variant === 'grid' && canManage ? 'cursor-grab active:z-20 active:cursor-grabbing' : ''} ${remote ? 'z-20' : ''}`}
+      } ${variant === 'grid' && canManage ? 'cursor-grab select-none active:z-20 active:cursor-grabbing' : ''} ${remote ? 'z-20' : ''}`}
       data-testid={`blackboard-element-${element.id}`}
     >
       {renderAttachment()}
@@ -369,7 +376,7 @@ export function BlackboardElementCard({
               <Layers className="h-3 w-3" />
             </button>
           )}
-          {!isEditingText && !isBoard && (
+          {canEdit && !isEditingText && !isBoard && (
             <button
               disabled={remote?.text !== undefined}
               onMouseDown={(e) => e.stopPropagation()}
@@ -380,7 +387,7 @@ export function BlackboardElementCard({
               <Pencil className="h-3 w-3" />
             </button>
           )}
-          {element.attachmentType === 'LINK' && element.linkUrl && !isEditingLink && (
+          {canEdit && element.attachmentType === 'LINK' && element.linkUrl && !isEditingLink && (
             <button
               onMouseDown={(e) => e.stopPropagation()}
               onClick={startEditLink}
@@ -390,19 +397,21 @@ export function BlackboardElementCard({
               <Link2 className="h-3 w-3" />
             </button>
           )}
-          <button
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={() => handlers.onDelete(element)}
-            className="rounded-full bg-background/90 p-1 text-destructive hover:bg-destructive/10"
-            title={isBoard ? 'Remove from this board' : 'Delete'}
-          >
-            <Trash2 className="h-3 w-3" />
-          </button>
+          {canEdit && (
+            <button
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => handlers.onDelete(element)}
+              className="rounded-full bg-background/90 p-1 text-destructive hover:bg-destructive/10"
+              title={isBoard ? 'Remove from this board' : 'Delete'}
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          )}
           </>)}
         </div>
       )}
 
-      {variant === 'grid' && canManage && onMouseDownResize && (
+      {variant === 'grid' && canEdit && onMouseDownResize && (
         <div
           onMouseDown={onMouseDownResize}
           className="absolute bottom-0 right-0 z-10 h-3 w-3 cursor-se-resize opacity-0 transition group-hover:opacity-100"

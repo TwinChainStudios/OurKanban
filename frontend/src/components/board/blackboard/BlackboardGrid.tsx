@@ -13,6 +13,10 @@ interface Props {
   clientId: string
   projectId: number
   canManage: (el: BlackboardElementDto) => boolean
+  /** Off, elements can only be moved. */
+  editing: boolean
+  /** Element following the pointer off the board: dimmed here, in its place. */
+  carriedId?: number
   zoom: number
   gridRef: React.RefObject<HTMLDivElement> 
   placingActive: boolean
@@ -38,6 +42,8 @@ export function BlackboardGrid({
   clientId,
   projectId,
   canManage,
+  editing,
+  carriedId,
   zoom,
   gridRef,
   placingActive,
@@ -119,10 +125,12 @@ export function BlackboardGrid({
             remote={activity[el.id]}
             projectId={projectId}
             canManage={canManage(el)}
+            canEdit={editing && canManage(el)}
             variant="grid"
             style={{
               gridColumn: `${el.col - board.minCol + 1} / span ${el.width}`,
               gridRow: `${el.row - board.minRow + 1} / span ${el.height}`,
+              opacity: el.id === carriedId ? 0.35 : undefined,
             }}
             onMouseDownMove={(e) => onStartMove(e, el)}
             onMouseDownResize={(e) => onStartResize(e, el)}

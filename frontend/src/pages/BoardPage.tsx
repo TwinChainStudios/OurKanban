@@ -84,6 +84,8 @@ export default function BoardPage() {
 
   const selectedTask = selectedItemType === 'task' ? tasks.find((t) => t.id === selectedItemId) || null : null
   const selectedEvent = selectedItemType === 'event' ? events.find((e) => e.id === selectedItemId) || null : null
+  // Where the open tab can put its own controls, next to the tabs.
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
   const mainBoardRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -519,22 +521,25 @@ export default function BoardPage() {
               </h1>
             </div>
 
-            <TabsList className="bg-card/60 border border-border" data-testid="board-tabs">
-              <TabsTrigger value="kanban" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                <Layout className="mr-2 h-4 w-4" /> Board
-              </TabsTrigger>
-              <TabsTrigger value="calendar" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                <CalendarDays className="mr-2 h-4 w-4" /> Calendar
-              </TabsTrigger>
-              {SHOW_SPLIT_VIEW && (
-                <TabsTrigger value="split" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  <Columns className="mr-2 h-4 w-4" /> Split View
+            <div className="flex flex-wrap items-center gap-3">
+              <div ref={setHeaderSlot} className="contents" />
+              <TabsList className="bg-card/60 border border-border" data-testid="board-tabs">
+                <TabsTrigger value="kanban" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                  <Layout className="mr-2 h-4 w-4" /> Board
                 </TabsTrigger>
-              )}
-              <TabsTrigger value="blackboard" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                <LayoutGrid className="mr-2 h-4 w-4" /> Blackboard
-              </TabsTrigger>
-            </TabsList>
+                <TabsTrigger value="calendar" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                  <CalendarDays className="mr-2 h-4 w-4" /> Calendar
+                </TabsTrigger>
+                {SHOW_SPLIT_VIEW && (
+                  <TabsTrigger value="split" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                    <Columns className="mr-2 h-4 w-4" /> Split View
+                  </TabsTrigger>
+                )}
+                <TabsTrigger value="blackboard" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                  <LayoutGrid className="mr-2 h-4 w-4" /> Blackboard
+                </TabsTrigger>
+              </TabsList>
+            </div>
           </div>
 
           <div className="flex flex-1 gap-6 overflow-clip min-h-0">
@@ -653,7 +658,7 @@ export default function BoardPage() {
                 </div>
               </TabsContent>
               <TabsContent value="blackboard" className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
-                <BlackboardView project={project} currentUser={currentUserAsMember} />
+                <BlackboardView project={project} currentUser={currentUserAsMember} headerSlot={headerSlot} />
               </TabsContent>
             </div>
             

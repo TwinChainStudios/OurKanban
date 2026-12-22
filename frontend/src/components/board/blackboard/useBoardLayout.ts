@@ -5,9 +5,8 @@ import { GRID_PADDING, clamp, spanPx } from './geometry'
 export const ZOOM_MIN = 0.25
 export const ZOOM_MAX = 2
 const ZOOM_STEP = 0.15
-/** A board opens fitted to the view, but never so small or so big that it is awkward to read. */
+/** A board opens fitted to the view, but never so small that it is awkward to read. */
 const OPEN_MIN = 0.45
-const OPEN_MAX = 1.5
 
 /** Free space kept around the board, in px. */
 export const STAGE_PADDING = 16
@@ -81,7 +80,7 @@ export function useBoardLayout(board: BlackboardInfo | null, gridRef: RefObject<
   const fit = grid && sizes ? Math.floor(fitScale(grid, sizes.stage.width, sizes.stage.height) * 100) / 100 : 1
   const manual = chosen && chosen.boardId === board?.id ? chosen.zoom : null
   const zoom =
-    manual === null ? clamp(fit, OPEN_MIN, OPEN_MAX) : manual === 'fit' ? clamp(fit, ZOOM_MIN, ZOOM_MAX) : manual
+    manual === null ? clamp(fit, OPEN_MIN, ZOOM_MAX) : manual === 'fit' ? clamp(fit, ZOOM_MIN, ZOOM_MAX) : manual
 
   // The point of the board in the middle of the view, kept there while zooming.
   const anchor = useRef<{ x: number; y: number } | null>(null)

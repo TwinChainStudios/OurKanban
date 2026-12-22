@@ -12,6 +12,10 @@ const BOTTOM_CARD_HEIGHT = 144
 
 interface Props {
   side: ShelfSide
+  /** Off, elements can only be moved in and out. */
+  editing: boolean
+  /** An element is being held over the shelf. */
+  dropping: boolean
   shelvedElements: BlackboardElementDto[]
   boards: BlackboardSummary[]
   activity: Record<number, RemoteActivity>
@@ -25,6 +29,8 @@ interface Props {
 
 export function BlackboardShelf({
   side,
+  editing,
+  dropping,
   shelvedElements,
   boards,
   activity,
@@ -41,9 +47,12 @@ export function BlackboardShelf({
     <div
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className="flex shrink-0 flex-col rounded-xl border border-dashed border-border bg-card/20 p-3"
+      className={`flex shrink-0 flex-col rounded-xl border border-dashed p-3 transition-colors ${
+        dropping ? 'border-primary bg-primary/10' : 'border-border bg-card/20'
+      }`}
       style={onRight ? { width: SIDE_SHELF_WIDTH } : undefined}
       data-side={side}
+      data-shelf
       data-testid="blackboard-shelf"
     >
       <div className="mb-2 flex shrink-0 items-center justify-between">
@@ -51,21 +60,23 @@ export function BlackboardShelf({
           <Layers className="h-3.5 w-3.5" />
           Shelf
         </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onAddClick}
-          className="h-7 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
-        >
-          <Plus className="mr-1.5 h-3.5 w-3.5" />
-          Add to shelf
-        </Button>
+        {editing && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onAddClick}
+            className="h-7 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
+          >
+            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            Add to shelf
+          </Button>
+        )}
       </div>
 
       <div className={`flex gap-2 ${onRight ? 'min-h-0 flex-1 flex-col overflow-y-auto' : 'overflow-x-auto pb-1'}`}>
         {shelvedElements.length === 0 && (
           <p className="py-4 text-center text-xs text-muted-foreground-subtle w-full">
-            Drag elements here to set them aside, or add a new one directly.
+            {editing ? 'Drag elements here to set them aside, or add a new one directly.' : 'Drag elements here to set them aside.'}
           </p>
         )}
         {shelvedElements.map((el) => (
@@ -76,6 +87,7 @@ export function BlackboardShelf({
             remote={activity[el.id]}
             projectId={projectId}
             canManage={canManage(el)}
+            canEdit={editing && canManage(el)}
             variant="shelf"
             style={{
               width: spanPx(el.width),

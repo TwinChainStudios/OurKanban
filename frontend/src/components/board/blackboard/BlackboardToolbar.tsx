@@ -1,17 +1,15 @@
 import { Button } from '@components/shared/ui/button'
-import { Plus, Maximize2, X, ZoomIn, ZoomOut, Scan } from 'lucide-react'
-import { ZOOM_MAX, ZOOM_MIN } from './useBoardLayout'
+import { Plus, Maximize2, X, Check } from 'lucide-react'
+import { ZoomControls, type ZoomProps } from './ZoomControls'
 
-interface Props {
-  zoom: number
-  onZoomIn: () => void
-  onZoomOut: () => void
-  onAutoZoom: () => void
+interface Props extends ZoomProps {
   resizePanelOpen: boolean
   onToggleResizePanel: () => void
   placingActive: boolean
   onStartPlacing: () => void
   onCancelPlacing: () => void
+  /** Leaves the editing layout. */
+  onDone: () => void
 }
 
 export function BlackboardToolbar({
@@ -24,6 +22,7 @@ export function BlackboardToolbar({
   placingActive,
   onStartPlacing,
   onCancelPlacing,
+  onDone,
 }: Props) {
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3 shrink-0">
@@ -44,37 +43,7 @@ export function BlackboardToolbar({
           {resizePanelOpen ? 'Stop resizing' : 'Resize grid'}
         </Button>
 
-        <div className="flex items-center gap-1 rounded-md border border-border bg-card/20 p-0.5">
-          <button
-            type="button"
-            onClick={onZoomOut}
-            disabled={zoom <= ZOOM_MIN}
-            title="Zoom out"
-            className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground disabled:opacity-30"
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-          </button>
-          <span className="w-10 text-center text-[10px] text-muted-foreground-subtle">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={onZoomIn}
-            disabled={zoom >= ZOOM_MAX}
-            title="Zoom in"
-            className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground disabled:opacity-30"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onAutoZoom}
-            title="Fit to view"
-            className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
-          >
-            <Scan className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <ZoomControls zoom={zoom} onZoomIn={onZoomIn} onZoomOut={onZoomOut} onAutoZoom={onAutoZoom} />
 
         {placingActive ? (
           <Button size="sm" variant="ghost" onClick={onCancelPlacing} className="text-muted-foreground">
@@ -92,6 +61,17 @@ export function BlackboardToolbar({
             Add element
           </Button>
         )}
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onDone}
+          title="Hide the panels and buttons"
+          className="border-border bg-transparent text-foreground-secondary hover:bg-accent hover:text-foreground"
+        >
+          <Check className="mr-2 h-4 w-4" />
+          Done editing
+        </Button>
       </div>
     </div>
   )
