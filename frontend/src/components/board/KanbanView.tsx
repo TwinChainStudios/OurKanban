@@ -1,3 +1,4 @@
+import { priorityStyle } from '@lib/priorityStyles'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import {
   DragDropContext,
@@ -312,7 +313,7 @@ export function KanbanView({
                         placeholder="Column name"
                         autoFocus
                         onKeyDown={(e) => e.key === 'Enter' && handleAddColumn()}
-                        className="border-border bg-background text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+                        className="border-border bg-background text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
                         data-testid="new-column-input"
                       />
                       <div className="mt-2 flex items-center gap-2">
@@ -364,13 +365,13 @@ export function KanbanView({
             zIndex: 1000,
             transition: 'top 0.05s linear, left 0.05s linear',
           }}
-          className="w-64 rounded-2xl border border-amber-500/80 bg-zinc-950/95 p-4 shadow-2xl shadow-amber-500/20 ring-2 ring-amber-500/40"
+          className="w-64 rounded-2xl border border-warning bg-popover/95 p-4 shadow-2xl shadow-warning/20 ring-2 ring-warning/40"
         >
           <div className="flex items-center gap-2 mb-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-zinc-950">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-warning text-[9px] font-bold text-warning-foreground">
               {getInitials(t.moverName)}
             </span>
-            <span className="text-[11px] font-semibold text-amber-300 truncate">
+            <span className="text-[11px] font-semibold text-warning-text truncate">
               {t.moverName} está moviendo
             </span>
           </div>
@@ -463,7 +464,7 @@ function BoardColumnView({
           {dragHandleProps && (
             <div
               {...dragHandleProps}
-              className="cursor-grab text-muted-foreground-subtle hover:text-foreground-secondary active:cursor-grabbing"
+              className="cursor-grab text-muted-foreground-subtle hover:text-foreground-secondary active:cursor-grabbing opacity-0 transition focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
             >
               <GripVertical className="h-4 w-4" />
             </div>
@@ -500,12 +501,7 @@ function BoardColumnView({
                 const isAssignedToMe = task.assignee?.id === currentUser.id
                 const isBeingMovedByOther = Boolean(task.moverName && task.moverName !== currentUser.username)
 
-                const priorityBorder =
-                  task.priority === 'high'
-                    ? 'border-l-4 border-l-red-500'
-                    : task.priority === 'medium'
-                      ? 'border-l-4 border-l-amber-500'
-                      : 'border-l-4 border-l-emerald-500'
+                const priorityBorder = priorityStyle(task.priority).edge
 
                 return (
                   <Draggable
@@ -523,14 +519,14 @@ function BoardColumnView({
                         onClick={() => !isBeingMovedByOther && onSelectTask(task)}
                         className={`group relative rounded-2xl border bg-background p-4 transition ${priorityBorder} ${
                           isBeingMovedByOther
-                            ? 'opacity-40 cursor-not-allowed border-amber-500/50 ring-2 ring-amber-500/30'
-                            : `cursor-pointer hover:border-border-hover ${taskRingClass(isSelected, isAssignedToMe)}`
+                            ? 'opacity-70 cursor-not-allowed border-warning/50 ring-2 ring-warning/30'
+                            : `cursor-pointer hover:border-y-border-hover hover:border-r-border-hover ${taskRingClass(isSelected, isAssignedToMe)}`
                         } ${taskSnapshot.isDragging ? 'shadow-lg shadow-black/60' : ''}`}
                       >
                         {isBeingMovedByOther && task.moverName && (
                           <span
                             title={`Moviendo por ${task.moverName}`}
-                            className="absolute -top-2.5 -right-2.5 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-zinc-950 shadow-md ring-2 ring-background border border-amber-400"
+                            className="absolute -top-2.5 -right-2.5 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-warning text-[10px] font-bold text-warning-foreground shadow-md ring-2 ring-background border border-warning"
                           >
                             {getInitials(task.moverName)}
                           </span>
@@ -548,8 +544,8 @@ function BoardColumnView({
                         </div>
 
                         {task.assignee && (
-                          <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-indigo-300 bg-indigo-950/50 px-2 py-0.5 rounded-full w-max border border-indigo-800/40">
-                            <UserIcon className="h-3 w-3 text-indigo-400" />
+                          <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-assignee-text bg-assignee/10 px-2 py-0.5 rounded-full w-max border border-assignee/40">
+                            <UserIcon className="h-3 w-3 text-assignee-text" />
                             <span className="truncate">{task.assignee.username}</span>
                           </div>
                         )}
@@ -585,14 +581,14 @@ function BoardColumnView({
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Task title"
-                    className="border-border bg-zinc-900 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+                    className="border-border bg-card text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
                     data-testid="task-title-input"
                   />
                   <textarea
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Description"
-                    className="min-h-[80px] w-full rounded-md border border-border bg-zinc-900 px-3 py-2 text-xs text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
+                    className="min-h-[80px] w-full rounded-md border border-border bg-card px-3 py-2 text-xs text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
 
                   <div>
@@ -605,11 +601,11 @@ function BoardColumnView({
                         onClick={() => setPriority('low')}
                         className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium transition ${
                           priority === 'low'
-                            ? 'bg-emerald-950 border border-emerald-500 text-success'
-                            : 'bg-zinc-900 border border-border text-muted-foreground'
+                            ? `border ${priorityStyle('low').soft}`
+                            : 'bg-card border border-border text-muted-foreground'
                         }`}
                       >
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-priority-low" />
                         Low
                       </button>
                       <button
@@ -617,11 +613,11 @@ function BoardColumnView({
                         onClick={() => setPriority('medium')}
                         className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium transition ${
                           priority === 'medium'
-                            ? 'bg-amber-950 border border-amber-500 text-amber-300'
-                            : 'bg-zinc-900 border border-border text-muted-foreground'
+                            ? `border ${priorityStyle('medium').soft}`
+                            : 'bg-card border border-border text-muted-foreground'
                         }`}
                       >
-                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-priority-medium" />
                         Med
                       </button>
                       <button
@@ -629,11 +625,11 @@ function BoardColumnView({
                         onClick={() => setPriority('high')}
                         className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium transition ${
                           priority === 'high'
-                            ? 'bg-red-950 border border-destructive text-red-300'
-                            : 'bg-zinc-900 border border-border text-muted-foreground'
+                            ? `border ${priorityStyle('high').soft}`
+                            : 'bg-card border border-border text-muted-foreground'
                         }`}
                       >
-                        <span className="h-1.5 w-1.5 rounded-full bg-destructive" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-priority-high" />
                         High
                       </button>
                     </div>
@@ -650,7 +646,7 @@ function BoardColumnView({
                           e.target.value? Number(e.target.value) : undefined
                         )
                       }
-                      className="w-full rounded-md border border-border bg-zinc-900 p-1.5 text-xs text-foreground-secondary focus:outline-none"
+                      className="w-full rounded-md border border-border bg-card p-1.5 text-xs text-foreground-secondary focus:outline-none"
                     >
                       <option key="unassigned" value="">
                         Unassigned
@@ -672,7 +668,7 @@ function BoardColumnView({
                         type="date"
                         value={startDate}
                         onChange={(e) => setStartDate(e.target.value)}
-                        className="border-border bg-zinc-900 text-foreground-secondary"
+                        className="border-border bg-card text-foreground-secondary"
                       />
                     </div>
 
@@ -684,7 +680,7 @@ function BoardColumnView({
                         type="date"
                         value={endDate}
                         onChange={(e) => setEndDate(e.target.value)}
-                        className="border-border bg-zinc-900 text-foreground-secondary"
+                        className="border-border bg-card text-foreground-secondary"
                       />
                     </div>
                   </div>
@@ -717,7 +713,7 @@ function BoardColumnView({
             ) : (
               <button
                 type="button"
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground-secondary"
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground-secondary opacity-0 transition focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={() => setAddingTask(true)}
                 data-testid={`add-task-${column.id}`}
               >
@@ -736,9 +732,9 @@ function BoardColumnView({
 // which made a selected task that is assigned to you lose its indigo outline.
 function taskRingClass(isSelected: boolean, isAssignedToMe: boolean): string {
   if (isSelected && isAssignedToMe) {
-    return 'border-input ring-2 ring-indigo-400 ring-offset-2 ring-offset-background shadow-lg shadow-indigo-950/60'
+    return 'border-input ring-2 ring-assignee ring-offset-2 ring-offset-background shadow-lg shadow-assignee/30'
   }
-  if (isSelected) return 'border-input ring-2 ring-zinc-500/40 shadow-lg shadow-black/80'
-  if (isAssignedToMe) return 'border-border ring-2 ring-indigo-500/80 shadow-md shadow-indigo-950/50'
+  if (isSelected) return 'border-input ring-2 ring-ring/40 shadow-lg shadow-black/80'
+  if (isAssignedToMe) return 'border-border ring-2 ring-assignee/80 shadow-md shadow-assignee/20'
   return 'border-border'
 }

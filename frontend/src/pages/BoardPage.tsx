@@ -1,3 +1,4 @@
+import { priorityStyle } from '@lib/priorityStyles'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { getProjectDetails } from '@api/homeManagement/projectAPI'
@@ -516,18 +517,18 @@ export default function BoardPage() {
             </div>
 
             <TabsList className="bg-card/60 border border-border" data-testid="board-tabs">
-              <TabsTrigger value="kanban" className="text-muted-foreground data-[state=active]:bg-zinc-50 data-[state=active]:text-zinc-950">
+              <TabsTrigger value="kanban" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
                 <Layout className="mr-2 h-4 w-4" /> Board
               </TabsTrigger>
-              <TabsTrigger value="calendar" className="text-muted-foreground data-[state=active]:bg-zinc-50 data-[state=active]:text-zinc-950">
+              <TabsTrigger value="calendar" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
                 <CalendarDays className="mr-2 h-4 w-4" /> Calendar
               </TabsTrigger>
               {SHOW_SPLIT_VIEW && (
-                <TabsTrigger value="split" className="text-muted-foreground data-[state=active]:bg-zinc-50 data-[state=active]:text-zinc-950">
+                <TabsTrigger value="split" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
                   <Columns className="mr-2 h-4 w-4" /> Split View
                 </TabsTrigger>
               )}
-              <TabsTrigger value="blackboard" className="text-muted-foreground data-[state=active]:bg-zinc-50 data-[state=active]:text-zinc-950">
+              <TabsTrigger value="blackboard" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
                 <LayoutGrid className="mr-2 h-4 w-4" /> Blackboard
               </TabsTrigger>
             </TabsList>
@@ -645,10 +646,10 @@ export default function BoardPage() {
             </div>
             
             {eventDraftDate && !selectedTask && !selectedEvent && (
-              <div data-task-sidebar="true" className="w-80 shrink-0 h-full rounded-xl border border-purple-500/50 bg-background p-5 flex flex-col justify-between overflow-y-auto z-10">
+              <div data-task-sidebar="true" className="w-80 shrink-0 h-full rounded-xl border border-event/50 bg-background p-5 flex flex-col justify-between overflow-y-auto z-10">
                 <div>
                   <div className="flex items-center justify-between border-b border-border pb-3">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-purple-300">New Event</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-event-text">New Event</span>
                     <button onClick={() => setEventDraftDate(null)} className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground">
                       <X className="h-4 w-4" />
                     </button>
@@ -661,16 +662,16 @@ export default function BoardPage() {
                         onChange={(e) => setEventDraftTitle(e.target.value)}
                         autoFocus
                         placeholder="Event title"
-                        className="mt-1 border-border bg-zinc-900 text-foreground-secondary"
+                        className="mt-1 border-border bg-card text-foreground-secondary"
                       />
                     </div>
                     <div>
                       <label className="text-xs font-medium text-muted-foreground">Date</label>
-                      <Input type="date" value={eventDraftDate} onChange={(e) => setEventDraftDate(e.target.value)} className="mt-1 border-border bg-zinc-900 text-foreground-secondary" />
+                      <Input type="date" value={eventDraftDate} onChange={(e) => setEventDraftDate(e.target.value)} className="mt-1 border-border bg-card text-foreground-secondary" />
                     </div>
                   </div>
                 </div>
-                <Button onClick={handleCreateEvent} disabled={!eventDraftTitle.trim()} className="w-full bg-purple-700 text-white hover:bg-purple-600">
+                <Button onClick={handleCreateEvent} disabled={!eventDraftTitle.trim()} className="w-full bg-event text-event-foreground hover:bg-event/90">
                   Create event
                 </Button>
               </div>
@@ -699,12 +700,12 @@ export default function BoardPage() {
                     <div className="mt-4 space-y-4 text-xs">
                       <div>
                         <label className="font-medium text-muted-foreground">Title</label>
-                        <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="mt-1 border-border bg-zinc-900 text-foreground-secondary" />
+                        <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="mt-1 border-border bg-card text-foreground-secondary" />
                       </div>
                       {selectedTask && (
                         <div>
                           <label className="font-medium text-muted-foreground">Description</label>
-                          <textarea value={editDesc} onChange={(e) => setEditDesc(e.target.value)} className="mt-1 min-h-[90px] w-full rounded-md border border-border bg-zinc-900 p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-zinc-500" />
+                          <textarea value={editDesc} onChange={(e) => setEditDesc(e.target.value)} className="mt-1 min-h-[90px] w-full rounded-md border border-border bg-card p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring" />
                         </div>
                       )}
 
@@ -717,33 +718,33 @@ export default function BoardPage() {
                               onClick={() => setEditPriority('low')}
                               className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
                                 editPriority === 'low'
-                                  ? 'bg-emerald-950 border-emerald-500 text-success'
-                                  : 'bg-zinc-900 border-border text-muted-foreground hover:bg-zinc-800'
+                                  ? `border ${priorityStyle('low').soft}`
+                                  : 'bg-card border-border text-muted-foreground hover:bg-accent'
                               }`}
                             >
-                              <span className="h-2 w-2 rounded-full bg-emerald-500" /> Low
+                              <span className="h-2 w-2 rounded-full bg-priority-low" /> Low
                             </button>
                             <button
                               type="button"
                               onClick={() => setEditPriority('medium')}
                               className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
                                 editPriority === 'medium'
-                                  ? 'bg-amber-950 border-amber-500 text-amber-300'
-                                  : 'bg-zinc-900 border-border text-muted-foreground hover:bg-zinc-800'
+                                  ? `border ${priorityStyle('medium').soft}`
+                                  : 'bg-card border-border text-muted-foreground hover:bg-accent'
                               }`}
                             >
-                              <span className="h-2 w-2 rounded-full bg-amber-500" /> Medium
+                              <span className="h-2 w-2 rounded-full bg-priority-medium" /> Medium
                             </button>
                             <button
                               type="button"
                               onClick={() => setEditPriority('high')}
                               className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
                                 editPriority === 'high'
-                                  ? 'bg-red-950 border-destructive text-red-300'
-                                  : 'bg-zinc-900 border-border text-muted-foreground hover:bg-zinc-800'
+                                  ? `border ${priorityStyle('high').soft}`
+                                  : 'bg-card border-border text-muted-foreground hover:bg-accent'
                               }`}
                             >
-                              <span className="h-2 w-2 rounded-full bg-destructive" /> High
+                              <span className="h-2 w-2 rounded-full bg-priority-high" /> High
                             </button>
                           </div>
                         </div>
@@ -755,7 +756,7 @@ export default function BoardPage() {
                           <select
                             value={editAssigneeId || ''}
                             onChange={(e) => setEditAssigneeId(e.target.value ? Number(e.target.value) : undefined)}
-                            className="w-full rounded-md border border-border bg-zinc-900 p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-zinc-500"
+                            className="w-full rounded-md border border-border bg-card p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring"
                           >
                             <option value="">Unassigned</option>
                             {groupMembers.map((m) => (
@@ -777,13 +778,13 @@ export default function BoardPage() {
                               setEditStart(e.target.value)
                               if (selectedEvent) setEditEnd(e.target.value)
                             }}
-                            className="mt-1 border-border bg-zinc-900 text-foreground-secondary"
+                            className="mt-1 border-border bg-card text-foreground-secondary"
                           />
                         </div>
                         {selectedTask && (
                           <div>
                             <label className="font-medium text-muted-foreground">End Date</label>
-                            <Input type="date" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} className="mt-1 border-border bg-zinc-900 text-foreground-secondary" />
+                            <Input type="date" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} className="mt-1 border-border bg-card text-foreground-secondary" />
                           </div>
                         )}
                       </div>
@@ -799,14 +800,7 @@ export default function BoardPage() {
                         <div>
                           <div className="flex items-center gap-2 mb-1">
                             <span
-                              className={`h-2.5 w-2.5 rounded-full ${
-                                selectedTask.priority === 'high'
-                                  ? 'bg-destructive'
-                                  : selectedTask.priority === 'medium'
-                                    ? 'bg-amber-500'
-                                    : 'bg-emerald-500'
-                              }`}
-                            />
+                              className={`h-2.5 w-2.5 rounded-full ${priorityStyle(selectedTask.priority).dot}`}                            />
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                               {selectedTask.priority || 'medium'} priority
                             </span>
@@ -821,8 +815,8 @@ export default function BoardPage() {
                       {selectedEvent && (
                         <div>
                           <div className="flex items-center gap-2 mb-1">
-                            <span className="h-2.5 w-2.5 rounded-full bg-purple-400" />
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-300">
+                            <span className="h-2.5 w-2.5 rounded-full bg-event" />
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-event-text">
                               Event
                             </span>
                           </div>
@@ -830,7 +824,7 @@ export default function BoardPage() {
                         </div>
                       )}
 
-                      <div className="space-y-2 rounded-xl border border-border bg-zinc-900/50 p-3 text-xs">
+                      <div className="space-y-2 rounded-xl border border-border bg-card/60 p-3 text-xs">
                         <div>
                           <span className="font-medium text-muted-foreground block">Author:</span>
                           <span className="text-foreground-secondary">
@@ -863,12 +857,12 @@ export default function BoardPage() {
                 {!isEditing && canModifySelected && (
                   <div className="pt-4 border-t border-border mt-4">
                     {selectedTask && (
-                      <Button variant="ghost" size="sm" onClick={() => handleDeleteTask(selectedTask.id)} className="w-full text-destructive hover:bg-red-950/30 hover:text-red-300">
+                      <Button variant="ghost" size="sm" onClick={() => handleDeleteTask(selectedTask.id)} className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive">
                         <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete Task
                       </Button>
                     )}
                     {selectedEvent && (
-                      <Button variant="ghost" size="sm" onClick={() => handleDeleteEvent(selectedEvent.id)} className="w-full text-destructive hover:bg-red-950/30 hover:text-red-300">
+                      <Button variant="ghost" size="sm" onClick={() => handleDeleteEvent(selectedEvent.id)} className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive">
                         <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete Event
                       </Button>
                     )}
@@ -884,17 +878,17 @@ export default function BoardPage() {
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/40 backdrop-blur-[2px]">
           <div
             ref={errorBoxRef}
-            className="w-full max-w-sm rounded-xl border border-red-500/50 bg-zinc-950 p-5 shadow-2xl shadow-black/80 ring-1 ring-red-500/30 animate-in fade-in zoom-in-95 duration-150"
+            className="w-full max-w-sm rounded-xl border border-destructive/50 bg-popover p-5 shadow-2xl shadow-black/80 ring-1 ring-destructive/30 animate-in fade-in zoom-in-95 duration-150"
           >
             <div className="flex items-start gap-3">
-              <div className="rounded-full bg-red-950/80 p-2 text-red-400 shrink-0 border border-red-800/60">
+              <div className="rounded-full bg-destructive/15 p-2 text-destructive shrink-0 border border-destructive/40">
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-bold text-sm text-foreground tracking-wide">
                   NO SE PUEDE EDITAR:
                 </p>
-                <p className="mt-1 text-xs text-red-300 break-words leading-relaxed">
+                <p className="mt-1 text-xs text-destructive break-words leading-relaxed">
                   {errorMessage}
                 </p>
               </div>
@@ -904,7 +898,7 @@ export default function BoardPage() {
               <Button
                 size="sm"
                 onClick={() => setErrorMessage(null)}
-                className="bg-red-600/90 text-white hover:bg-red-600 px-4 py-1 text-xs font-semibold rounded-md transition"
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90 px-4 py-1 text-xs font-semibold rounded-md transition"
               >
                 OK
               </Button>

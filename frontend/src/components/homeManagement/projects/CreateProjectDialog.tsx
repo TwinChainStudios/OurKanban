@@ -45,7 +45,7 @@ export const CreateProjectDialog: React.FC<Props> = ({ group, onClose, onCreated
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Project name"
-          className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+          className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
           data-testid="create-project-input"
           autoFocus
         />

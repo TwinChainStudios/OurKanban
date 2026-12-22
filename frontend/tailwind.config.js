@@ -56,6 +56,26 @@ module.exports = {
   warning: {
     DEFAULT: 'hsl(var(--warning) / <alpha-value>)',
     foreground: 'hsl(var(--warning-foreground) / <alpha-value>)',
+    text: 'hsl(var(--warning-text) / <alpha-value>)',
+  },
+  priority: {
+    'critical': 'hsl(var(--priority-critical) / <alpha-value>)',
+    'critical-text': 'hsl(var(--priority-critical-text) / <alpha-value>)',
+    'high': 'hsl(var(--priority-high) / <alpha-value>)',
+    'high-text': 'hsl(var(--priority-high-text) / <alpha-value>)',
+    'medium': 'hsl(var(--priority-medium) / <alpha-value>)',
+    'medium-text': 'hsl(var(--priority-medium-text) / <alpha-value>)',
+    'low': 'hsl(var(--priority-low) / <alpha-value>)',
+    'low-text': 'hsl(var(--priority-low-text) / <alpha-value>)',
+  },
+  event: {
+    DEFAULT: 'hsl(var(--event) / <alpha-value>)',
+    foreground: 'hsl(var(--event-foreground) / <alpha-value>)',
+    text: 'hsl(var(--event-text) / <alpha-value>)',
+  },
+  assignee: {
+    DEFAULT: 'hsl(var(--assignee) / <alpha-value>)',
+    text: 'hsl(var(--assignee-text) / <alpha-value>)',
   },
   border: 'hsl(var(--border) / <alpha-value>)',
   'border-hover': 'hsl(var(--border-hover) / <alpha-value>)',

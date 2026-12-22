@@ -25,10 +25,10 @@ export interface TaskFilters {
 export const NO_FILTERS: TaskFilters = { people: [], priorities: [] }
 
 export const PRIORITIES = [
-  { id: 'critical', label: 'Critical', dotClass: 'bg-fuchsia-500' },
-  { id: 'high', label: 'High', dotClass: 'bg-red-500' },
-  { id: 'medium', label: 'Medium', dotClass: 'bg-amber-500' },
-  { id: 'low', label: 'Low', dotClass: 'bg-emerald-500' },
+  { id: 'critical', label: 'Critical', dotClass: 'bg-priority-critical' },
+  { id: 'high', label: 'High', dotClass: 'bg-priority-high' },
+  { id: 'medium', label: 'Medium', dotClass: 'bg-priority-medium' },
+  { id: 'low', label: 'Low', dotClass: 'bg-priority-low' },
 ]
 
 export function personOf(task: FilterableTask): PersonFilter {

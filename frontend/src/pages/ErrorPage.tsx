@@ -33,7 +33,7 @@ const ErrorPage: React.FC<ErrorPageProps> = ({
         className="pointer-events-none absolute inset-0 opacity-[0.06]"
         style={{
           backgroundImage:
-            'linear-gradient(to right, rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.5) 1px, transparent 1px)',
+            'linear-gradient(to right, hsl(var(--foreground) / 0.5) 1px, transparent 1px), linear-gradient(to bottom, hsl(var(--foreground) / 0.5) 1px, transparent 1px)',
           backgroundSize: '80px 80px',
         }}
       />
@@ -41,7 +41,7 @@ const ErrorPage: React.FC<ErrorPageProps> = ({
       <LandingTopBar />
 
       <main className="relative z-10 mx-auto flex w-full max-w-[1400px] flex-1 flex-col items-start justify-center px-6 py-24 md:px-12 md:py-32">
-        <span className="mb-6 inline-flex items-center gap-3 rounded-full border border-border bg-zinc-900/50 px-5 py-2 text-sm uppercase tracking-[0.2em] text-muted-foreground sm:mb-8"> 
+        <span className="mb-6 inline-flex items-center gap-3 rounded-full border border-border bg-card/60 px-5 py-2 text-sm uppercase tracking-[0.2em] text-muted-foreground sm:mb-8"> 
         <span
             className={`h-3 w-3 rounded-full ${
               isNotFound ? 'bg-warning' : 'bg-destructive'
@@ -65,7 +65,7 @@ const ErrorPage: React.FC<ErrorPageProps> = ({
           <Link to="/">
             <Button
               size="lg"
-              className="h-12 rounded-full bg-zinc-50 px-6 text-base text-zinc-950 transition-transform hover:-translate-y-0.5 hover:bg-primary/90 sm:px-8"
+              className="h-12 rounded-full bg-primary px-6 text-base text-primary-foreground transition-transform hover:-translate-y-0.5 hover:bg-primary/90 sm:px-8"
               data-testid="error-home-btn"
             >
               <Home className="mr-2 h-4 w-4" />

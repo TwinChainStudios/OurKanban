@@ -15,7 +15,7 @@ export function UserAvatar({ username, profilePicture, avatarColor, className }:
     // wrong avatar before it loads.
     return (
       <div
-        className={cn('animate-pulse rounded-full bg-zinc-800', className)}
+        className={cn('animate-pulse rounded-full bg-muted', className)}
         aria-hidden="true"
       />
     )

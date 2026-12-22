@@ -97,7 +97,7 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
       </div>
 
       {!collapsed && (group.projects.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-zinc-900/20 p-8 text-center text-sm text-muted-foreground sm:p-10">
+        <div className="rounded-xl border border-dashed border-border bg-card/40 p-8 text-center text-sm text-muted-foreground sm:p-10">
           No projects here yet.
         </div>
       ) : (

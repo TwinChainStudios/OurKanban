@@ -57,10 +57,10 @@ export const ProjectCard: React.FC<Props> = ({ project, canManage, onChanged }) 
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="border-border bg-background text-foreground-secondary">
-                <DropdownMenuItem onClick={() => setRenameOpen(true)} data-testid={`project-rename-${project.id}`} className="focus:bg-zinc-900 focus:text-foreground">
+                <DropdownMenuItem onClick={() => setRenameOpen(true)} data-testid={`project-rename-${project.id}`} className="focus:bg-accent focus:text-accent-foreground">
                   Rename
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setDeleteOpen(true)} data-testid={`project-delete-${project.id}`} className="text-destructive focus:bg-destructive/10 focus:text-red-300">
+                <DropdownMenuItem onClick={() => setDeleteOpen(true)} data-testid={`project-delete-${project.id}`} className="text-destructive focus:bg-destructive/10 focus:text-destructive">
                   Delete
                 </DropdownMenuItem>
               </DropdownMenuContent>

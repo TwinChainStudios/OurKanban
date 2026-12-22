@@ -91,7 +91,7 @@ export const ConfirmActionDialog: React.FC<Props> = ({
           <Button
             onClick={handleConfirm}
             disabled={busy}
-            className="bg-destructive text-foreground hover:bg-red-600"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
             {confirmText}
           </Button>

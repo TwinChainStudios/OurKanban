@@ -36,12 +36,12 @@ export default function VerifyEmailPage() {
         className="pointer-events-none absolute inset-0 opacity-[0.025]"
         style={{
           backgroundImage:
-            'linear-gradient(to right, rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.5) 1px, transparent 1px)',
+            'linear-gradient(to right, hsl(var(--foreground) / 0.5) 1px, transparent 1px), linear-gradient(to bottom, hsl(var(--foreground) / 0.5) 1px, transparent 1px)',
           backgroundSize: '80px 80px',
         }}
       />
       {status === 'loading' && <p>Verifying...</p>}
-      {status === 'success' && <p className="text-emerald-400">{message}</p>}
+      {status === 'success' && <p className="text-success">{message}</p>}
       {status === 'error' && <p className="text-destructive">{message}</p>}
       <Link to="/login" className="underline text-muted-foreground hover:text-foreground">Back to sign in</Link>
     </div>

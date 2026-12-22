@@ -52,7 +52,7 @@ export const LandingTopBar: React.FC = () => {
 
               <Link to="/home">
                 <Button
-                  className="rounded-full bg-zinc-50 px-4 text-zinc-950 hover:bg-primary/90 sm:px-5"
+                  className="rounded-full bg-primary px-4 text-primary-foreground hover:bg-primary/90 sm:px-5"
                   data-testid="landing-go-home-btn"
                 >
                   Go to home
