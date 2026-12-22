@@ -6,7 +6,7 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "events")
-public class Event {
+public class Event extends Timestamped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

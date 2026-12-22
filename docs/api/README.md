@@ -7,6 +7,7 @@ Implementation notes:
 - Account deletion has a 7-day grace period; `POST /me/cancel-deletion` cancels it.
 - Uploads are limited to 20 MB (the nginx and Spring multipart limits).
 - A project has one or more blackboards, one of them main. `/projects/{id}/blackboard...` always means the main one; `/projects/{id}/blackboards/{blackboardId}...` addresses any. Boards can contain each other, so responses only ever carry the ids of nested boards (`childBlackboardIds`, `reference`), and `/preview` stops after one level.
+- `createdAt` and `updatedAt` of groups, projects, members, tasks and events live in the core tables (`Timestamped`). Rows older than those columns are filled from the activity log at startup (`TimestampBackfill`) and stay `null` when it has nothing about them.
 - Tasks support one assignee for now (`assigneeIds` accepts at most one id).
 - OAuth 2.1 (`OAuthController`, `OAuthService`, `OAuthClients`, `OAuthTokenFilter`) lets apps such as Claude connect to the MCP server. Clients register themselves (DCR) or use a metadata document URL (CIMD); all are public clients with PKCE. The consent screen is the web app's `/oauth/authorize`. nginx must route `/.well-known/` to the backend, and `app.frontend-url` / `app.frontend-url-www` must be the public addresses, because they are the issuer and resource names.
 - Actions taken in the web app (REST and WebSocket) are written to the same activity log with `source: WEB`.

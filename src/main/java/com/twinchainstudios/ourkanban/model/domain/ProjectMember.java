@@ -18,7 +18,7 @@ import jakarta.persistence.*;
         )
     }
 )
-public class ProjectMember {
+public class ProjectMember extends Timestamped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

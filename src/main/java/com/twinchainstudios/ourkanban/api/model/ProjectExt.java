@@ -19,6 +19,8 @@ public class ProjectExt {
     @Lob @Column(columnDefinition = "TEXT") public String customFields;
     public long revision;
     public long nextTaskNumber = 1;
+    /** When this row was added, which can be long after the object was created. */
     public Instant createdAt = Instant.now();
+    /** Last change to these extra fields. Read it through Views.updatedAt. */
     public Instant updatedAt = Instant.now();
 }

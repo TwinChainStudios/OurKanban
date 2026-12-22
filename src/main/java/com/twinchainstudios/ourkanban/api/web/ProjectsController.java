@@ -91,7 +91,7 @@ public class ProjectsController {
                 .filter(p -> term == null || p.getName().toLowerCase().contains(term))
                 .sorted(Comparator.comparing(Project::getId)).toList();
         return q.page(list, Map.of("name", ListQuery.by(Project::getName), "createdAt", ListQuery.by(Project::getId),
-                "updatedAt", ListQuery.by(p -> views.ext(p).updatedAt)), p -> view(p, q.expand));
+                "updatedAt", ListQuery.by(p -> Views.updatedAt(p, views.ext(p).createdAt, views.ext(p).updatedAt))), p -> view(p, q.expand));
     }
 
     @PostMapping("/workgroups/{workGroupId}/projects")
@@ -362,13 +362,13 @@ public class ProjectsController {
                 if (t.getEndDate() != null && t.getEndDate().isBefore(today)) overdue++;
                 workload.merge(t.getAssignee() == null ? "unassigned" : t.getAssignee().getDisplayName(), 1, Integer::sum);
             }
-            LocalDate created = e.createdAt.atZone(ZoneOffset.UTC).toLocalDate();
-            if (!created.isBefore(from) && !created.isAfter(to)) createdInRange++;
+            LocalDate created = t.getCreatedAt() == null ? null : t.getCreatedAt().atZone(ZoneOffset.UTC).toLocalDate();
+            if (created != null && !created.isBefore(from) && !created.isAfter(to)) createdInRange++;
             if (isDone && e.completedAt != null) {
                 LocalDate completed = e.completedAt.atZone(ZoneOffset.UTC).toLocalDate();
                 if (!completed.isBefore(from) && !completed.isAfter(to)) {
                     completedInRange++;
-                    cycleHours.add(Duration.between(e.createdAt, e.completedAt).toHours());
+                    if (t.getCreatedAt() != null) cycleHours.add(Duration.between(t.getCreatedAt(), e.completedAt).toHours());
                     String key = switch (groupBy) {
                         case "day" -> completed.toString();
                         case "week" -> completed.get(IsoFields.WEEK_BASED_YEAR) + "-W" + String.format("%02d", completed.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR));

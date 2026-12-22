@@ -185,7 +185,7 @@ public class ActivityController {
                 if (types.contains("task") && c.hasScope("tasks:read")) {
                     for (Task t : p.getTasks()) {
                         score(term, t.getTitle(), t.getDescription()).ifPresent(s -> hits.add(new Hit("task", Ids.enc(Ids.TASK, t.getId()), pid,
-                                "#" + views.ext(t).number + " " + t.getTitle(), snippet(t.getDescription(), term), s, views.ext(t).updatedAt)));
+                                "#" + views.ext(t).number + " " + t.getTitle(), snippet(t.getDescription(), term), s, Views.updatedAt(t, views.ext(t)))));
                     }
                 }
                 if (types.contains("comment") && c.hasScope("tasks:read")) {
