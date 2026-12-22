@@ -59,7 +59,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
       {
         list: [
           '**Personal API keys** (`okb_live_...`, `okb_test_...`): long-lived, created by a user, limited to the scopes and projects chosen at creation. Best for scripts, CI and agents.',
-          '**OAuth 2.1 access tokens** (authorization code + PKCE): for third-party apps acting on behalf of a user who approved a consent screen. Short-lived, refreshable.',
+          '**OAuth 2.1 access tokens** (authorization code + PKCE): for third-party apps acting on behalf of a user who approved a consent screen. Valid for 1 hour, refreshable. See "Connecting apps with OAuth".',
           '**Session JWTs**: what the web app itself uses. Accepted so the web client and the public API are the same API, but not meant for integrations.',
         ],
       },
@@ -87,6 +87,34 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
         },
       },
       { p: 'Shortcut scopes: `read` (all `:read`), `write` (all `:read` and `:write`). Missing scope returns `403 insufficient_scope` with the required scope in the error body.' },
+    ],
+  },
+  {
+    id: 'oauth',
+    title: 'Connecting apps with OAuth',
+    blocks: [
+      {
+        p: 'Third-party apps use OAuth 2.1: authorization code with PKCE (S256), public clients without a secret. Everything can be discovered from `/.well-known/oauth-authorization-server`; the MCP server also has `/.well-known/oauth-protected-resource/api/v1/mcp`, which its `401` responses point to.',
+      },
+      {
+        table: {
+          head: ['Step', 'Address'],
+          rows: [
+            ['Register (RFC 7591)', '`POST /api/v1/oauth/register` with `client_name` and `redirect_uris`. Not needed if your `client_id` is the https URL of a Client ID Metadata Document.'],
+            ['Ask the user', '`/oauth/authorize` in the browser, with `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`, `scope`, `state` and optionally `resource`'],
+            ['Get tokens', '`POST /api/v1/oauth/token`, form-encoded, `grant_type=authorization_code` or `refresh_token`'],
+            ['Disconnect (RFC 7009)', '`POST /api/v1/oauth/revoke`, form-encoded, `token` and `client_id`'],
+          ],
+        },
+      },
+      {
+        list: [
+          'Scopes are `read` and `write`, and the user can grant `read` when the app asked for `write`. Apps never get `profile:write`, `keys:manage`, `webhooks:manage` or `admin`, so they cannot change your password, create keys, or delete groups and projects.',
+          'Access tokens last 1 hour. Every refresh returns a new refresh token, valid for 60 days; reusing an old one ends the connection.',
+          'A token requested with the MCP server as `resource` works only there.',
+          'Users see and disconnect their apps in Account settings, or with `GET` and `DELETE /oauth/grants`.',
+        ],
+      },
     ],
   },
   {
@@ -290,7 +318,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
       },
       { h: 'MCP server' },
       {
-        p: 'OurKanban will also expose a Model Context Protocol server at `/api/v1/mcp` (Streamable HTTP transport). It publishes the same operations as MCP tools (named after `operationId`), projects and tasks as MCP resources, and authenticates with the same API keys or OAuth. Point any MCP-compatible client at that URL to use OurKanban without writing code.',
+        p: 'OurKanban also exposes a Model Context Protocol server at `/api/v1/mcp` (Streamable HTTP transport). It publishes the same operations as MCP tools (named after `operationId`) and authenticates with OAuth or an API key. In Claude, add a custom connector with that URL and press Connect: you sign in to OurKanban and choose what Claude may do. Clients without OAuth can send an API key:',
       },
       {
         lang: 'json',

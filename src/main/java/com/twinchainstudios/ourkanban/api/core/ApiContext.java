@@ -19,6 +19,7 @@ public final class ApiContext {
     public String username;
     public TokenType tokenType = TokenType.SESSION;
     public Long apiKeyId;
+    public Long grantId;                // the OAuth grant, for third-party apps
     public Set<String> scopes = Set.of();
     public Set<Long> keyProjectIds;     // null = unrestricted
     public Set<Long> keyWorkGroupIds;   // null = unrestricted
@@ -57,7 +58,15 @@ public final class ApiContext {
         return ctx;
     }
 
-    public boolean isKey() { return tokenType == TokenType.API_KEY; }
+    /** True for API keys and OAuth tokens, which are limited to their scopes. */
+    public boolean isScoped() { return tokenType != TokenType.SESSION; }
+
+    /** The rate-limit bucket this caller spends from. */
+    public String rateBucket() {
+        if (apiKeyId != null) return "key:" + apiKeyId;
+        if (grantId != null) return "app:" + grantId;
+        return "user:" + userId;
+    }
 
     public boolean hasScope(String scope) {
         return tokenType == TokenType.SESSION || Scopes.satisfies(scopes, scope);

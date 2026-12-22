@@ -4,6 +4,8 @@ import com.twinchainstudios.ourkanban.api.core.ApiKeyAuthFilter;
 import com.twinchainstudios.ourkanban.api.core.ApiPaths;
 import com.twinchainstudios.ourkanban.api.core.ApiRequestFilter;
 import com.twinchainstudios.ourkanban.api.core.IdempotencyFilter;
+import com.twinchainstudios.ourkanban.api.core.OAuthTokenFilter;
+import com.twinchainstudios.ourkanban.api.core.OAuthUrls;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -25,15 +27,19 @@ public class SecurityConfig {
     private final ApiKeyAuthFilter apiKeyAuthFilter;
     private final ApiRequestFilter apiRequestFilter;
     private final IdempotencyFilter idempotencyFilter;
+    private final OAuthTokenFilter oauthTokenFilter;
+    private final OAuthUrls oauthUrls;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, RateLimitFilter rateLimitFilter,
                           ApiKeyAuthFilter apiKeyAuthFilter, ApiRequestFilter apiRequestFilter,
-                          IdempotencyFilter idempotencyFilter) {
+                          IdempotencyFilter idempotencyFilter, OAuthTokenFilter oauthTokenFilter, OAuthUrls oauthUrls) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.rateLimitFilter = rateLimitFilter;
         this.apiKeyAuthFilter = apiKeyAuthFilter;
         this.apiRequestFilter = apiRequestFilter;
         this.idempotencyFilter = idempotencyFilter;
+        this.oauthTokenFilter = oauthTokenFilter;
+        this.oauthUrls = oauthUrls;
     }
 
     @Bean
@@ -55,6 +61,7 @@ public class SecurityConfig {
             .exceptionHandling(e -> e.authenticationEntryPoint((request, response, ex) -> {
                 // The public API answers with problem details; the web app's endpoints keep a bare 401.
                 if (ApiPaths.isApi(request)) {
+                    oauthUrls.challenge(request, response, false);
                     ApiPaths.problem(response, 401, "unauthenticated", "Missing, expired or revoked token");
                 } else {
                     new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED).commence(request, response, ex);
@@ -73,9 +80,13 @@ public class SecurityConfig {
                 // authenticate with their own token, or need none.
                 .requestMatchers("/v1", "/v1/", "/v1/openapi.json", "/v1/health", "/v1/changelog",
                         "/v1/webhooks/event-types", "/v1/projects/*/calendar.ics", "/v1/files/*/content").permitAll()
+                // OAuth: the client proves itself with a code, a refresh token or nothing at all.
+                // Approving a connection (/v1/oauth/authorize) does need a signed-in user.
+                .requestMatchers("/v1/oauth/token", "/v1/oauth/register", "/v1/oauth/revoke", "/.well-known/**").permitAll()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(apiKeyAuthFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(oauthTokenFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(apiRequestFilter, UsernamePasswordAuthenticationFilter.class)

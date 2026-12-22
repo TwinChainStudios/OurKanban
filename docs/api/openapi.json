@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OurKanban API",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Available: every endpoint below is served at /api/v1."
   },
   "servers": [
@@ -1120,7 +1120,7 @@
               "application/json": {
                 "example": {
                   "name": "OurKanban API",
-                  "version": "1.1.0",
+                  "version": "1.2.0",
                   "openapi": "/api/v1/openapi.json",
                   "mcp": "/api/v1/mcp",
                   "docs": "/docs/api"

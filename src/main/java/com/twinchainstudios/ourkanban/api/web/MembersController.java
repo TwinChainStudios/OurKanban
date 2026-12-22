@@ -75,7 +75,7 @@ public class MembersController {
         Project p = access.project(projectId, null);
         Map<String, Object> m = views.member(access.member(p));
         m.put("permissions", access.permissions(p, access.ctx().userId).stream().sorted().toList());
-        if (access.ctx().isKey()) m.put("tokenScopes", access.ctx().scopes.stream().sorted().toList());
+        if (access.ctx().isScoped()) m.put("tokenScopes", access.ctx().scopes.stream().sorted().toList());
         return m;
     }
 

@@ -5,7 +5,7 @@ import { resources } from './endpoints.ts'
 
 export const apiSpec: ApiSpec = {
   title: 'OurKanban API',
-  version: '1.1.0',
+  version: '1.2.0',
   status: 'Available: every endpoint below is served at /api/v1.',
   baseUrl: '/api/v1',
   guides,

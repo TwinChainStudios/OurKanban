@@ -99,7 +99,7 @@ public class ApiKeysController {
             }
             // A key can never be given more than the token creating it has.
             ApiContext c = access.ctx();
-            if (c.isKey()) {
+            if (c.isScoped()) {
                 for (String s : Scopes.expand(scopes)) {
                     if (!c.scopes.contains(s)) throw ApiException.invalid("scopes", "exceeds_token", "cannot grant `" + s + "`, which this token does not have");
                 }
@@ -234,7 +234,8 @@ public class ApiKeysController {
         OAuthGrant g = grants.findById(Ids.dec(Ids.GRANT, grantId))
                 .filter(x -> x.userId.equals(access.ctx().userId) && x.revokedAt == null)
                 .orElseThrow(() -> ApiException.notFound("Grant"));
-        g.revokedAt = Instant.now();
+        g.revokedAt = Instant.now(); // its access and refresh tokens stop working at once
+        activity.event("app.revoked").subject("OAUTH_APP", Ids.enc(Ids.GRANT, g.id), g.appName).save();
         return ResponseEntity.noContent().build();
     }
 }

@@ -18,7 +18,7 @@ import java.util.Map;
 @RequestMapping("/v1")
 public class MetaController {
 
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.2.0";
     private final ApiRequestFilter rateLimits;
 
     public MetaController(ApiRequestFilter rateLimits) {
@@ -30,7 +30,7 @@ public class MetaController {
     public Map<String, Object> info() {
         return J.obj("name", "OurKanban API", "version", VERSION,
                 "openapi", "/api/v1/openapi.json", "mcp", "/api/v1/mcp", "docs", "/docs/api",
-                "capabilities", List.of("api-keys", "idempotency", "dry-run", "optimistic-locking", "batch", "webhooks", "sse", "mcp", "jobs"));
+                "capabilities", List.of("api-keys", "oauth", "idempotency", "dry-run", "optimistic-locking", "batch", "webhooks", "sse", "mcp", "jobs"));
     }
 
     @GetMapping(value = "/openapi.json", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -52,6 +52,9 @@ public class MetaController {
     @RequireScope("public")
     public Map<String, Object> changelog() {
         return J.obj("data", List.of(
+                J.obj("version", "1.2.0", "date", "2026-12-23", "changes", List.of(
+                        "Third-party apps can connect with OAuth 2.1 (authorization code + PKCE), for example Claude through the MCP server."),
+                        "deprecations", List.of()),
                 J.obj("version", "1.1.0", "date", "2026-12-22", "changes", List.of(
                         "Projects can have several blackboards: /projects/{projectId}/blackboards. /blackboard is the main one.",
                         "A blackboard can be placed on another as a BLACKBOARD_REFERENCE element.",
@@ -65,16 +68,16 @@ public class MetaController {
     @RequireScope("any")
     public Map<String, Object> whoami() {
         ApiContext c = ApiContext.require();
-        String bucket = c.apiKeyId != null ? "key:" + c.apiKeyId : "user:" + c.userId;
         return J.obj(
                 "userId", Ids.enc(Ids.USER, c.userId),
                 "username", c.username,
                 "tokenType", c.tokenType.name(),
                 "apiKeyId", Ids.enc(Ids.KEY, c.apiKeyId),
-                "scopes", c.isKey() ? c.scopes.stream().sorted().toList() : List.of("*"),
+                "appId", Ids.enc(Ids.GRANT, c.grantId),
+                "scopes", c.isScoped() ? c.scopes.stream().sorted().toList() : List.of("*"),
                 "projectIds", c.keyProjectIds == null ? null : c.keyProjectIds.stream().sorted().map(id -> Ids.enc(Ids.PROJECT, id)).toList(),
                 "workGroupIds", c.keyWorkGroupIds == null ? null : c.keyWorkGroupIds.stream().sorted().map(id -> Ids.enc(Ids.WORKGROUP, id)).toList(),
-                "rateLimit", rateLimits.status(bucket));
+                "rateLimit", rateLimits.status(c.rateBucket()));
     }
 
     @GetMapping("/webhooks/event-types")
