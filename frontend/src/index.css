@@ -3,14 +3,18 @@
 @tailwind utilities;
 
 @layer base {
+  /* Colours are HSL triplets, one set per theme. Components use them through Tailwind (bg-card,
+     text-muted-foreground...), never fixed palette colours, so both themes stay readable. */
   :root {
+    color-scheme: light;
+
     --background: 0 0% 100%;
     --foreground: 240 10% 4%;
     --foreground-secondary: 240 6% 20%;
-    --muted-foreground: 240 4% 46%;
-    --muted-foreground-subtle: 240 4% 64%;
+    --muted-foreground: 240 5% 38%;
+    --muted-foreground-subtle: 240 4% 44%;
 
-    --card: 0 0% 100%;
+    --card: 240 5% 97%;
     --card-foreground: 240 10% 4%;
     --popover: 0 0% 100%;
     --popover-foreground: 240 10% 4%;
@@ -23,26 +27,44 @@
     --accent: 240 5% 94%;
     --accent-foreground: 240 10% 4%;
 
-    --destructive: 0 72% 51%;
+    --destructive: 0 72% 42%;
     --destructive-foreground: 0 0% 98%;
-    --success: 152 60% 36%;
+    --success: 152 70% 26%;
     --success-foreground: 0 0% 98%;
     --warning: 38 92% 50%;
     --warning-foreground: 20 14% 10%;
 
+    /* Text on a light tint of the same colour uses the -text variant. */
+    --warning-text: 26 90% 28%;
+    --priority-critical: 292 84% 55%;
+    --priority-critical-text: 295 75% 32%;
+    --priority-high: 0 84% 58%;
+    --priority-high-text: 0 74% 38%;
+    --priority-medium: 38 92% 50%;
+    --priority-medium-text: 26 90% 28%;
+    --priority-low: 160 75% 38%;
+    --priority-low-text: 162 90% 20%;
+    --event: 271 70% 48%;
+    --event-foreground: 0 0% 98%;
+    --event-text: 272 70% 36%;
+    --assignee: 239 84% 64%;
+    --assignee-text: 243 60% 45%;
+
     --border: 240 6% 88%;
     --border-hover: 240 6% 76%;
-    --input: 240 6% 88%;
+    --input: 240 6% 80%;
     --ring: 240 10% 4%;
     --radius: 0.5rem;
   }
 
   .dark {
+    color-scheme: dark;
+
     --background: 0 0% 3.9%;
     --foreground: 0 0% 98%;
     --foreground-secondary: 0 0% 83%;
     --muted-foreground: 0 0% 63.9%;
-    --muted-foreground-subtle: 0 0% 45%;
+    --muted-foreground-subtle: 0 0% 56%;
 
     --card: 240 4% 8%;
     --card-foreground: 0 0% 98%;
@@ -57,16 +79,32 @@
     --accent: 0 0% 14.9%;
     --accent-foreground: 0 0% 98%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
+    --destructive: 0 90% 70%;
+    --destructive-foreground: 0 0% 9%;
     --success: 152 69% 45%;
     --success-foreground: 0 0% 9%;
     --warning: 38 92% 60%;
     --warning-foreground: 20 14% 10%;
 
+    /* Text on a light tint of the same colour uses the -text variant. */
+    --warning-text: 43 96% 65%;
+    --priority-critical: 292 84% 61%;
+    --priority-critical-text: 291 90% 80%;
+    --priority-high: 0 84% 60%;
+    --priority-high-text: 0 90% 80%;
+    --priority-medium: 38 92% 50%;
+    --priority-medium-text: 43 96% 70%;
+    --priority-low: 160 75% 40%;
+    --priority-low-text: 156 70% 65%;
+    --event: 270 80% 72%;
+    --event-foreground: 270 60% 10%;
+    --event-text: 269 95% 85%;
+    --assignee: 239 84% 67%;
+    --assignee-text: 230 94% 82%;
+
     --border: 240 4% 16%;
     --border-hover: 240 4% 26%;
-    --input: 0 0% 14.9%;
+    --input: 240 4% 24%;
     --ring: 0 0% 83.1%;
   }
 
@@ -78,4 +116,34 @@
     @apply bg-background text-foreground;
     margin: 0;
   }
+
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-muted-foreground-subtle opacity-100;
+  }
+}
+
+/* Hides the native scrollbar where a custom one replaces it. */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* A thin line with a round handle. */
+.slider-minimal {
+  @apply h-4 cursor-pointer appearance-none rounded-full bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring;
+}
+.slider-minimal::-webkit-slider-runnable-track {
+  @apply h-1 rounded-full bg-foreground/15;
+}
+.slider-minimal::-moz-range-track {
+  @apply h-1 rounded-full bg-foreground/15;
+}
+.slider-minimal::-webkit-slider-thumb {
+  @apply -mt-1 h-3 w-3 appearance-none rounded-full bg-foreground/70 transition hover:scale-125 hover:bg-foreground;
+}
+.slider-minimal::-moz-range-thumb {
+  @apply h-3 w-3 rounded-full border-0 bg-foreground/70 transition hover:scale-125 hover:bg-foreground;
 }

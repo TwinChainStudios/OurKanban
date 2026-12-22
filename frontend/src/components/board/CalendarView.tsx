@@ -1,3 +1,4 @@
+import { priorityStyle } from '@lib/priorityStyles'
 import { useState } from 'react'
 import {
   ChevronLeft,
@@ -68,6 +69,7 @@ export function CalendarView({
   onUpdateEvent,
   onCreateEvent,
 }: Props) {
+  const [hoveredDate, setHoveredDate] = useState<string | null>(null)
   const [currentDate, setCurrentDate] = useState(() => new Date())
 
   const year = currentDate.getFullYear()
@@ -225,18 +227,6 @@ export function CalendarView({
     }
   }
 
-  function getTaskColorClass(priority?: string) {
-    switch (priority) {
-      case 'high':
-        return 'bg-red-950/80 border-red-700/80 text-white hover:bg-red-900'
-      case 'medium':
-        return 'bg-amber-950/80 border-amber-700/80 text-white hover:bg-amber-900'
-      case 'low':
-      default:
-        return 'bg-emerald-950/80 border-emerald-700/80 text-white hover:bg-emerald-900'
-    }
-  }
-
   return (
     <div className="flex h-full flex-1 overflow-hidden" data-testid="calendar-view">
       <div className="flex flex-1 flex-col h-full rounded-xl border border-border bg-card/40 p-4 md:p-6 min-w-0">
@@ -253,7 +243,7 @@ export function CalendarView({
               size="sm"
               variant="ghost"
               onClick={handleToday}
-              className="border border-border text-xs text-foreground-secondary hover:bg-zinc-800 hover:text-foreground"
+              className="border border-border text-xs text-foreground-secondary hover:bg-accent hover:text-foreground"
             >
               Today
             </Button>
@@ -261,7 +251,7 @@ export function CalendarView({
               size="sm"
               variant="ghost"
               onClick={handlePrevMonth}
-              className="h-8 w-8 p-0 text-muted-foreground hover:bg-zinc-800 hover:text-foreground"
+              className="h-8 w-8 p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Previous month"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -270,7 +260,7 @@ export function CalendarView({
               size="sm"
               variant="ghost"
               onClick={handleNextMonth}
-              className="h-8 w-8 p-0 text-muted-foreground hover:bg-zinc-800 hover:text-foreground"
+              className="h-8 w-8 p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Next month"
             >
               <ChevronRight className="h-4 w-4" />
@@ -284,7 +274,7 @@ export function CalendarView({
           ))}
         </div>
 
-        <div className="flex-1 grid grid-rows-none divide-y divide-zinc-800/60 border-b border-l border-r border-border/60 overflow-y-auto">
+        <div className="flex-1 grid grid-rows-none divide-y divide-border/60 border-b border-l border-r border-border/60 overflow-y-auto">
           {weeks.map((week, weekIndex) => {
             const weekStart = week[0].dateStr
             const weekEnd = week[6].dateStr
@@ -304,6 +294,13 @@ export function CalendarView({
               <div
                 key={weekIndex}
                 className="relative min-h-[160px] h-auto flex flex-col"
+                // Tasks span several days, so the hovered day comes from the pointer position.
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const dayIndex = Math.floor(((e.clientX - rect.left) / rect.width) * 7)
+                  setHoveredDate(week[Math.min(Math.max(dayIndex, 0), 6)].dateStr)
+                }}
+                onMouseLeave={() => setHoveredDate(null)}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault()
@@ -315,12 +312,12 @@ export function CalendarView({
                   handleDropOnDay(week[clampedIndex].dateStr, e)
                 }}
               >
-                <div className="absolute inset-0 grid grid-cols-7 divide-x divide-zinc-800/60 pointer-events-none">
+                <div className="absolute inset-0 grid grid-cols-7 divide-x divide-border/60 pointer-events-none">
                   {week.map((item) => (
                     <div
                       key={item.dateStr}
                       className={`h-full transition-colors ${
-                        item.isCurrentMonth ? 'bg-background/40' : 'bg-background/10 text-zinc-700'
+                        item.isCurrentMonth ? 'bg-background/40' : 'bg-muted/40'
                       }`}
                     />
                   ))}
@@ -342,7 +339,7 @@ export function CalendarView({
                           <span
                             className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${
                               isToday
-                                ? 'bg-zinc-50 font-bold text-zinc-950'
+                                ? 'bg-primary font-bold text-primary-foreground'
                                 : item.isCurrentMonth
                                   ? 'text-foreground-secondary'
                                   : 'text-muted-foreground-subtle'
@@ -354,7 +351,9 @@ export function CalendarView({
                             onClick={() => onCreateEvent?.(item.dateStr)}
                             title="Añadir evento"
                             aria-label="Añadir evento"
-                            className="flex h-6 w-6 items-center justify-center rounded-full border border-purple-500/50 bg-purple-950/60 text-purple-300 hover:bg-purple-900 hover:text-purple-100 transition shadow-sm"
+                            className={`flex h-6 w-6 items-center justify-center rounded-full border border-event/50 bg-event/15 text-event-text hover:bg-event/30 transition shadow-sm focus-visible:opacity-100 [@media(hover:none)]:opacity-100 ${
+                              hoveredDate === item.dateStr ? 'opacity-100' : 'opacity-0'
+                            }`}
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -375,20 +374,20 @@ export function CalendarView({
                               className="relative h-6 pointer-events-auto cursor-pointer active:cursor-grabbing w-full"
                             >
                               <div
-                                className={`group flex h-full items-center justify-between rounded-full border border-purple-500/60 bg-purple-950/80 px-2.5 text-xs text-purple-200 shadow-sm transition hover:bg-purple-900/90 overflow-hidden ${
-                                  eventItem.moverName && eventItem.moverName !== currentUser.username ? 'cursor-not-allowed opacity-60 ring-1 ring-amber-500/60' : ''
+                                className={`group flex h-full items-center justify-between rounded-full border border-event/60 bg-event/15 px-2.5 text-xs text-event-text shadow-sm transition hover:bg-event/25 overflow-hidden ${
+                                  eventItem.moverName && eventItem.moverName !== currentUser.username ? 'cursor-not-allowed opacity-80 ring-1 ring-warning/60' : ''
                                 } ${
-                                  isSelected ? 'ring-2 ring-purple-300 ring-offset-1 ring-offset-zinc-950 font-bold' : ''
+                                  isSelected ? 'ring-2 ring-event ring-offset-1 ring-offset-background font-bold' : ''
                                 }`}
                               >
                                 <div className="flex items-center gap-1.5 overflow-hidden">
-                                  <span className="h-2 w-2 rounded-full bg-purple-400 shrink-0" />
+                                  <span className="h-2 w-2 rounded-full bg-event shrink-0" />
                                   <span className="truncate font-medium" title={eventItem.title}>
                                     {eventItem.title}
                                   </span>
                                   {eventItem.moverName && eventItem.moverName !== currentUser.username && (
                                     <span
-                                      className="ml-1 shrink-0 text-[10px] text-amber-300"
+                                      className="ml-1 shrink-0 text-[10px] text-warning-text"
                                       title={`Moviendo por ${eventItem.moverName}`}
                                     >
                                       {eventItem.moverName} moviendo
@@ -438,7 +437,7 @@ export function CalendarView({
 
                     const isStart = taskStart >= weekStart
                     const isEnd = taskEnd <= weekEnd
-                    const colorClass = getTaskColorClass(task.priority)
+                    const colorClass = `${priorityStyle(task.priority).soft} hover:brightness-95 dark:hover:brightness-125`
                     const isSelected = task.id === selectedItemId && selectedItemType === 'task'
                     const canModify = project?.isLeader || task.author?.id === currentUser.id
 
@@ -456,13 +455,13 @@ export function CalendarView({
                         }}
                       >
                         <div
-                          className={`group flex h-full items-center justify-between border px-2 text-xs transition overflow-hidden text-white ${colorClass} ${
+                          className={`group flex h-full items-center justify-between border px-2 text-xs transition overflow-hidden ${colorClass} ${
                             isStart ? 'rounded-l-md' : 'rounded-l-none border-l-0'
                           } ${isEnd ? 'rounded-r-md' : 'rounded-r-none border-r-0'} ${
-                            isSelected ? 'ring-2 ring-zinc-100 ring-offset-1 ring-offset-zinc-950 font-bold' : ''
+                            isSelected ? 'ring-2 ring-foreground ring-offset-1 ring-offset-background font-bold' : ''
                           }`}
                         >
-                          <span className="truncate font-medium text-white" title={task.title}>
+                          <span className="truncate font-medium" title={task.title}>
                             {task.title}
                           </span>
 
@@ -476,7 +475,7 @@ export function CalendarView({
                                   onSelectItem(null, null)
                                 }
                               }}
-                              className="ml-1 hidden rounded p-0.5 opacity-80 hover:opacity-100 group-hover:block shrink-0 text-white"
+                              className="ml-1 hidden rounded p-0.5 opacity-80 hover:opacity-100 group-hover:block shrink-0"
                               aria-label={`Delete ${task.title}`}
                             >
                               <Trash2 className="h-3 w-3" />
@@ -498,13 +497,13 @@ export function CalendarView({
                   .map((eventItem) => (
                     <div
                       key={`live-event-${eventItem.id}`}
-                      className="pointer-events-none fixed z-[1000] w-64 -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-amber-500/80 bg-zinc-950/95 p-3 shadow-2xl shadow-amber-500/20 ring-2 ring-amber-500/40"
+                      className="pointer-events-none fixed z-[1000] w-64 -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-warning bg-popover/95 p-3 shadow-2xl shadow-warning/20 ring-2 ring-warning/40"
                       style={{
                         left: `${eventItem.positionX}px`,
                         top: `${eventItem.positionY}px`,
                       }}
                     >
-                      <span className="text-[11px] font-semibold text-amber-300">
+                      <span className="text-[11px] font-semibold text-warning-text">
                         {eventItem.moverName} está moviendo
                       </span>
                       <p className="truncate text-sm font-semibold text-foreground-secondary">{eventItem.title}</p>

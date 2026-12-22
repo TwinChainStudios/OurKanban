@@ -84,7 +84,7 @@ export const AccountSidebar: React.FC<Props> = ({ groups, refreshFunction }) => 
             </p>
           </div>
           <div className="mt-6 flex items-center gap-2 rounded-md border border-border bg-background/60 px-3 py-2">
-            <Circle className="h-2 w-2 fill-emerald-400 text-emerald-400" />
+            <Circle className="h-2 w-2 fill-success text-success" />
             <span className="text-xs text-muted-foreground">Active workspace</span>
           </div>
           <button

@@ -90,7 +90,7 @@ const [showPassword, setShowPassword] = useState(false)
         className="pointer-events-none absolute inset-0 opacity-[0.025]"
         style={{
           backgroundImage:
-            'linear-gradient(to right, rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.5) 1px, transparent 1px)',
+            'linear-gradient(to right, hsl(var(--foreground) / 0.5) 1px, transparent 1px), linear-gradient(to bottom, hsl(var(--foreground) / 0.5) 1px, transparent 1px)',
           backgroundSize: '80px 80px',
         }}
       />
@@ -123,7 +123,7 @@ const [showPassword, setShowPassword] = useState(false)
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="alex or alex@ourkanban.dev"
-                className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+                className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
                 data-testid="auth-identifier-input"
                 autoComplete="username"
               />
@@ -135,7 +135,7 @@ const [showPassword, setShowPassword] = useState(false)
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+                  className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
                   data-testid="auth-username-input"
                   autoComplete="username"
                 />
@@ -146,7 +146,7 @@ const [showPassword, setShowPassword] = useState(false)
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+                  className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
                   data-testid="auth-email-input"
                   autoComplete="email"
                 />
@@ -160,7 +160,7 @@ const [showPassword, setShowPassword] = useState(false)
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500 pr-10"
+                className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring pr-10"
                 data-testid="auth-password-input"
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               />
@@ -183,7 +183,7 @@ const [showPassword, setShowPassword] = useState(false)
                 type={showPassword ? 'text' : 'password'}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+                className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
                 data-testid="auth-confirm-password-input"
                 autoComplete="new-password"
               />
@@ -196,9 +196,9 @@ const [showPassword, setShowPassword] = useState(false)
         </form>
 
         <div className="my-8 flex items-center gap-4 text-[10px] uppercase tracking-[0.2em] text-muted-foreground-subtle">
-          <div className="h-px flex-1 bg-zinc-900" />
+          <div className="h-px flex-1 bg-border" />
           or
-          <div className="h-px flex-1 bg-zinc-900" />
+          <div className="h-px flex-1 bg-border" />
         </div>
 
         <div className="flex justify-center">
@@ -209,7 +209,7 @@ const [showPassword, setShowPassword] = useState(false)
           {mode === 'login' ? (
             <>
               New to OurKanban?{' '}
-              <button type="button" className="text-foreground-secondary underline underline-offset-4 hover:text-white" onClick={
+              <button type="button" className="text-foreground-secondary underline underline-offset-4 hover:text-foreground" onClick={
                 () => {
                   setMode('register')
                   setConfirmPassword('')
@@ -221,7 +221,7 @@ const [showPassword, setShowPassword] = useState(false)
           ) : (
             <>
               Already have an account?{' '}
-              <button type="button" className="text-foreground-secondary underline underline-offset-4 hover:text-white" onClick={() => {
+              <button type="button" className="text-foreground-secondary underline underline-offset-4 hover:text-foreground" onClick={() => {
                 setMode('login')
                 setConfirmPassword('')
               }} data-testid="auth-switch-login">

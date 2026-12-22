@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { Toaster } from 'sonner'
+import { ThemedToaster } from '@components/shared/ThemedToaster'
 import { AuthProvider } from '@context/AuthContext'
 
 import { ThemeProvider} from '@/context/ThemeContext'
@@ -26,7 +26,7 @@ export default function App() {
   return (
     <ThemeProvider>
     <AuthProvider>
-      <Toaster theme="dark" position="top-right" />
+      <ThemedToaster />
       <BrowserRouter>
       <AuthGate />
       <AppErrorBoundary>

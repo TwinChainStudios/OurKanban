@@ -99,7 +99,7 @@ export function ApiKeysSection() {
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
-          className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+          className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
           data-testid="settings-api-key-name"
         />
         <div className="flex flex-col gap-2 sm:flex-row">

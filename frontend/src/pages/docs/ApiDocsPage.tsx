@@ -8,11 +8,11 @@ import { specToMarkdown, specToOpenApi } from './api/export'
 import type { Endpoint, Field, GuideBlock, HttpMethod } from './api/types'
 
 const METHOD_STYLE: Record<HttpMethod, string> = {
-  GET: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-  POST: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-  PUT: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-  PATCH: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
-  DELETE: 'bg-red-500/15 text-red-600 dark:text-red-400',
+  GET: 'bg-sky-500/15 text-sky-800 dark:text-sky-300',
+  POST: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
+  PUT: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
+  PATCH: 'bg-violet-500/15 text-violet-800 dark:text-violet-300',
+  DELETE: 'bg-red-500/15 text-red-800 dark:text-red-300',
 }
 
 /** Renders `code` and **bold** inside spec strings. */

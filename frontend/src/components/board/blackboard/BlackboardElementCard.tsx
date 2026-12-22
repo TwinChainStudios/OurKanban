@@ -129,7 +129,7 @@ export function BlackboardElementCard({
           <img
             src={element.imageUrl}
             alt=""
-            className="absolute inset-0 h-full w-full bg-zinc-900 object-contain"
+            className="absolute inset-0 h-full w-full bg-muted object-contain"
             draggable={false}
           />
         )
@@ -161,7 +161,7 @@ export function BlackboardElementCard({
             type="button"
             onDoubleClick={() => window.open(element.pdfUrl!, '_blank', 'noopener,noreferrer')}
             title={element.pdfFileName ?? 'Open PDF'}
-            className="absolute inset-0 flex items-center justify-center bg-zinc-900"
+            className="absolute inset-0 flex items-center justify-center bg-muted"
           >
             {element.pdfThumbnailUrl ? (
               <img
@@ -213,7 +213,7 @@ export function BlackboardElementCard({
               onChange={(e) => setLinkDraft(e.target.value)}
               placeholder="https://..."
               autoFocus
-              className="border-border bg-zinc-900 text-xs text-foreground-secondary"
+              className="border-border bg-card text-xs text-foreground-secondary"
             />
             <div className="flex gap-1.5">
               <Button
@@ -284,7 +284,7 @@ export function BlackboardElementCard({
             value={textDraft}
             onChange={(e) => setTextDraft(e.target.value)}
             autoFocus
-            className="min-h-0 flex-1 w-full resize-none rounded-md border border-border bg-zinc-900 p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-zinc-500"
+            className="min-h-0 flex-1 w-full resize-none rounded-md border border-border bg-card p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring"
           />
           <div className="flex gap-1.5">
             <Button
@@ -329,9 +329,7 @@ export function BlackboardElementCard({
         </span>
       ) : (
         <span
-          className={`absolute left-1.5 top-1.5 z-10 rounded-full bg-background/80 px-1.5 py-0.5 text-[9px] text-muted-foreground-subtle backdrop-blur-sm ${
-            isBoard ? 'opacity-0 transition group-hover:opacity-100' : ''
-          }`}
+          className="absolute left-1.5 top-1.5 z-10 rounded-full bg-background/80 px-1.5 py-0.5 text-[9px] text-muted-foreground-subtle opacity-0 backdrop-blur-sm transition group-hover:opacity-100"
         >
           {element.creatorName || 'Unknown'}
         </span>

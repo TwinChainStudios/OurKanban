@@ -61,7 +61,7 @@ export function BlackboardElementForm({
               min={1}
               value={sizeFields.width}
               onChange={(e) => sizeFields.onWidthChange(Math.max(1, Number(e.target.value) || 1))}
-              className="border-border bg-zinc-900 text-foreground-secondary"
+              className="border-border bg-card text-foreground-secondary"
             />
           </div>
           <div>
@@ -71,7 +71,7 @@ export function BlackboardElementForm({
               min={1}
               value={sizeFields.height}
               onChange={(e) => sizeFields.onHeightChange(Math.max(1, Number(e.target.value) || 1))}
-              className="border-border bg-zinc-900 text-foreground-secondary"
+              className="border-border bg-card text-foreground-secondary"
             />
           </div>
         </div>
@@ -98,7 +98,7 @@ export function BlackboardElementForm({
         value={textContent}
         onChange={(e) => onTextContentChange(e.target.value)}
         placeholder={attachmentType === 'NONE' ? 'Text content' : 'Text (optional)'}
-        className="mb-2 min-h-[70px] w-full rounded-md border border-border bg-zinc-900 p-2 text-xs text-foreground-secondary placeholder:text-muted-foreground-subtle focus:outline-none focus:ring-1 focus:ring-zinc-500"
+        className="mb-2 min-h-[70px] w-full rounded-md border border-border bg-card p-2 text-xs text-foreground-secondary placeholder:text-muted-foreground-subtle focus:outline-none focus:ring-1 focus:ring-ring"
       />
 
       {attachmentType === 'IMAGE' && (
@@ -106,7 +106,7 @@ export function BlackboardElementForm({
           type="file"
           accept="image/*"
           onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
-          className="mb-2 border-border bg-zinc-900 text-xs text-foreground-secondary"
+          className="mb-2 border-border bg-card text-xs text-foreground-secondary"
         />
       )}
 
@@ -115,7 +115,7 @@ export function BlackboardElementForm({
           type="file"
           accept="application/pdf,.pdf"
           onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
-          className="mb-2 border-border bg-zinc-900 text-xs text-foreground-secondary"
+          className="mb-2 border-border bg-card text-xs text-foreground-secondary"
         />
       )}
 
@@ -124,7 +124,7 @@ export function BlackboardElementForm({
           value={linkUrl}
           onChange={(e) => onLinkUrlChange(e.target.value)}
           placeholder="https://..."
-          className="mb-2 border-border bg-zinc-900 text-xs text-foreground-secondary placeholder:text-muted-foreground-subtle"
+          className="mb-2 border-border bg-card text-xs text-foreground-secondary placeholder:text-muted-foreground-subtle"
         />
       )}
 

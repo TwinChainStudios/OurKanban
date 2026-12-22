@@ -201,7 +201,7 @@ export const AccountSettingsDialog: React.FC<Props> = ({ open, onOpenChange }) =
             <Input
               value={newUsername}
               onChange={(e) => setNewUsername(e.target.value)}
-              className="border-border bg-card/60 text-foreground-secondary focus-visible:ring-zinc-500"
+              className="border-border bg-card/60 text-foreground-secondary focus-visible:ring-ring"
               data-testid="settings-username-input"
             />
             <Button type="submit" disabled={usernameBusy || newUsername === user?.username} className="bg-primary text-primary-foreground hover:bg-primary/90">
@@ -221,7 +221,7 @@ export const AccountSettingsDialog: React.FC<Props> = ({ open, onOpenChange }) =
               placeholder="Current password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+              className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
               data-testid="settings-current-password-input"
             />
           )}
@@ -231,7 +231,7 @@ export const AccountSettingsDialog: React.FC<Props> = ({ open, onOpenChange }) =
             placeholder={me?.hasLocalPassword ? 'New password' : 'Choose a password'}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+            className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
             data-testid="settings-new-password-input"
           />
 

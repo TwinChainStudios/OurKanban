@@ -42,7 +42,7 @@ export const CreateGroupDialog: React.FC<Props> = ({ open, onOpenChange, onCreat
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Group name"
-          className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+          className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
           data-testid="create-group-input"
           autoFocus
         />

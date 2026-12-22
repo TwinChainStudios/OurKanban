@@ -196,7 +196,7 @@ export const ParticipantsDialog: React.FC<Props> = ({ open, onOpenChange, group,
                 onFocus={() => setShowSuggestions(true)}
                 onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
                 placeholder="Start typing a username..."
-                className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-zinc-500"
+                className="border-border bg-card/60 text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
                 data-testid="participant-add-input"
                 autoComplete="off"
               />
