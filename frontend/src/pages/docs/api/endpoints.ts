@@ -140,7 +140,7 @@ export const resources: Resource[] = [
       ep('transferWorkGroup', 'POST', '/workgroups/{workGroupId}/transfer', 'Make another member the leader', 'admin', { body: [f('userId', 'string', '', true)], returns: 'WorkGroup' }),
       ep('listWorkGroupMembers', 'GET', '/workgroups/{workGroupId}/members', 'List group members', 'workgroups:read', list({ returns: 'PublicUser[]' })),
       ep('removeWorkGroupMember', 'DELETE', '/workgroups/{workGroupId}/members/{userId}', 'Remove a member (leader)', 'workgroups:write', { status: 204, flags: ['dry-run'], params: [dryRun] }),
-      ep('leaveWorkGroup', 'POST', '/workgroups/{workGroupId}/leave', 'Leave a group (leaders must transfer first)', 'workgroups:write', { status: 204 }),
+      ep('leaveWorkGroup', 'POST', '/workgroups/{workGroupId}/leave', 'Leave a group (leaders must transfer first)', 'workgroups:write', { status: 204, description: 'When its only member leaves, the group is deleted. If it still has projects the answer is `409`: delete them first.' }),
       ep('listWorkGroupInvitations', 'GET', '/workgroups/{workGroupId}/invitations', 'Pending and past invitations of a group', 'workgroups:read', list({ params: [q('status', 'string', '')], returns: 'Invitation[]' })),
       ep('createInvitation', 'POST', '/workgroups/{workGroupId}/invitations', 'Invite users by user id, username or email', 'workgroups:write', {
         status: 201,

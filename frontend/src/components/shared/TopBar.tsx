@@ -1,16 +1,17 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '@components/shared/Logo'
 import { useAuth } from '@context/AuthContext'
 import { Button } from '@components/shared/ui/button'
 import { UserAvatar } from '@components/shared/UserAvatar'
 import { AccountSettingsDialog } from '@components/account/accountSettings/AccountSettingsDialog'
 import { ThemeToggle } from '@components/shared/ThemeToggle'
-import { LogOut } from 'lucide-react'
+import { Home, LogOut } from 'lucide-react'
 
 export const TopBar: React.FC = () => {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const atHome = useLocation().pathname === '/home'
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   function handleLogout() {
@@ -21,9 +22,22 @@ export const TopBar: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border bg-background/70 backdrop-blur-xl" data-testid="top-bar">
       <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between px-4 sm:px-6 md:px-10">
-        <Link to="/" data-testid="top-bar-logo-link" className="shrink-0">
-          <Logo size="sm" />
-        </Link>
+        <div className="flex items-center gap-2 sm:gap-4">
+          <Link to="/" data-testid="top-bar-logo-link" className="shrink-0">
+            <Logo size="sm" />
+          </Link>
+          {user && !atHome && (
+            <Link
+              to="/home"
+              data-testid="top-bar-home-link"
+              aria-label="Home"
+              className="flex h-9 items-center rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground sm:px-3"
+            >
+              <Home className="h-4 w-4 sm:mr-2" />
+              <span className="hidden sm:inline">Home</span>
+            </Link>
+          )}
+        </div>
         <div className="flex items-center gap-2 sm:gap-4">
           <ThemeToggle />
         {user && (

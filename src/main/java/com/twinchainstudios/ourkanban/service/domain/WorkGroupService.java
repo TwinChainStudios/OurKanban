@@ -8,6 +8,7 @@ import com.twinchainstudios.ourkanban.exception.*;
 import com.twinchainstudios.ourkanban.model.auth.User;
 import com.twinchainstudios.ourkanban.model.domain.WorkGroup;
 import com.twinchainstudios.ourkanban.repository.auth.UserRepository;
+import com.twinchainstudios.ourkanban.repository.auth.WorkGroupJoinRequestRepository;
 import com.twinchainstudios.ourkanban.repository.domain.WorkGroupRepository;
 
 import org.springframework.stereotype.Service;
@@ -21,11 +22,14 @@ public class WorkGroupService {
     private final WorkGroupRepository workGroupRepository;
     private final UserRepository userRepository;
     private final ProjectMemberService projectMemberService;
+    private final WorkGroupJoinRequestRepository joinRequestRepository;
 
-    public WorkGroupService(WorkGroupRepository workGroupRepository, UserRepository userRepository, ProjectMemberService projectMemberService) {
+    public WorkGroupService(WorkGroupRepository workGroupRepository, UserRepository userRepository, ProjectMemberService projectMemberService,
+            WorkGroupJoinRequestRepository joinRequestRepository) {
         this.workGroupRepository = workGroupRepository;
         this.userRepository = userRepository;
         this.projectMemberService = projectMemberService;
+        this.joinRequestRepository = joinRequestRepository;
     }
 
     @Transactional(readOnly = true)
@@ -50,6 +54,7 @@ public class WorkGroupService {
         return toResponse(workGroup, user);
     }
 
+    /** When the last member leaves, the group is deleted, which is refused while it has projects. */
     @Transactional
     public void leaveWorkGroup(Long workGroupId, String username) {
         User user = getUserOrThrow(username);
@@ -62,6 +67,12 @@ public class WorkGroupService {
         }
 
         if (workGroup.getUsers().isEmpty()) {
+            // Deleting the group would delete its projects with it.
+            if (!workGroup.getProjects().isEmpty()) {
+                throw new ConflictException(
+                        "You are the only member of this group and it still has projects. Delete them or invite someone before leaving.");
+            }
+            joinRequestRepository.deleteAll(joinRequestRepository.findByWorkGroup(workGroup));
             workGroupRepository.delete(workGroup);
             return;
         }
