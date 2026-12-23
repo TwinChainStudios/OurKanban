@@ -20,7 +20,9 @@ import { loadTaskSize, saveTaskSize } from '@lib/taskSize'
 import { BlackboardView } from '@components/board/blackboard/BlackboardView'
 import { CalendarView, type CalendarEvent } from '@components/board/CalendarView'
 import { TimelineView } from '@components/board/timeline/TimelineView'
-import { Layout, CalendarDays, ChartGantt, Columns, LayoutGrid, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
+import { SplitView } from '@components/board/SplitView'
+import { BOARD_VIEWS, isBoardView, splitPair, type BoardView, type SplitPair } from '@components/board/boardViews'
+import { Columns, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
 import { Input } from '@components/shared/ui/input'
 import type { ProjectMember } from '@/types/projectMember'
 import { useAuth } from '@context/AuthContext'
@@ -31,9 +33,8 @@ if (typeof window !== 'undefined' && !(window as any).global) {
   ;(window as any).global = window
 }
 
-// The board + calendar split view is hidden for now. Set to true to bring its tab back.
-const SHOW_SPLIT_VIEW: boolean = false
-const VIEWS = ['kanban', 'calendar', 'timeline', 'blackboard', ...(SHOW_SPLIT_VIEW ? ['split'] : [])]
+const TAB_CLASS =
+  'px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground'
 
 export default function BoardPage() {
   const { id } = useParams()
@@ -90,12 +91,25 @@ export default function BoardPage() {
   // Without it, a link to a blackboard (?board=3) opens that tab.
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedView = searchParams.get('view') ?? (searchParams.has('board') ? 'blackboard' : 'kanban')
-  const view = VIEWS.includes(requestedView) ? requestedView : 'kanban'
+  const view = requestedView === 'split' || isBoardView(requestedView) ? requestedView : 'kanban'
+  // The two sides of the split view are in the URL too (?view=split&left=kanban&right=timeline).
+  const split = splitPair(searchParams.get('left'), searchParams.get('right'))
 
   function openView(next: string) {
     setSearchParams(
       (prev) => {
         prev.set('view', next)
+        return prev
+      },
+      { replace: true }
+    )
+  }
+
+  function openSplit([left, right]: SplitPair) {
+    setSearchParams(
+      (prev) => {
+        prev.set('left', left)
+        prev.set('right', right)
         return prev
       },
       { replace: true }
@@ -545,6 +559,108 @@ export default function BoardPage() {
     (selectedItemType === 'task' && selectedTask && selectedTask.author?.id === currentUser.id) ||
     (selectedItemType === 'event' && selectedEvent && selectedEvent.author?.id === currentUser.id)
 
+  function selectItem(id: string | null, type: 'task' | 'event' | null) {
+    setSelectedItemId(id)
+    setSelectedItemType(id ? type : null)
+  }
+
+  /** The filters for the views on screen, with the size of the tasks if the board is one of them. */
+  function filterBar(shown: readonly BoardView[]) {
+    // On its own, the calendar only has the tasks with dates.
+    const onlyDated = shown.every((v) => v === 'calendar')
+    return (
+      <TaskFilterBar
+        filters={filters}
+        onChange={setFilters}
+        items={onlyDated ? tasks.filter((task) => task.startDate || task.endDate) : tasks}
+        members={groupMembers}
+        currentUserId={currentUserAsMember.id}
+      >
+        {shown.includes('kanban') && (
+          <TaskSizeSlider
+            size={taskSize}
+            onChange={(size) => {
+              setTaskSize(size)
+              saveTaskSize(size)
+            }}
+          />
+        )}
+      </TaskFilterBar>
+    )
+  }
+
+  function renderView(shown: BoardView, slot: HTMLElement | null) {
+    switch (shown) {
+      case 'kanban':
+        return (
+          <KanbanView
+            project={project!}
+            columns={columns}
+            tasks={tasks}
+            isTaskVisible={(task) => matchesTaskFilters(task, filters)}
+            taskSize={taskSize}
+            currentUser={currentUserAsMember}
+            groupMembers={groupMembers}
+            selectedTaskId={selectedItemType === 'task' ? selectedItemId : null}
+            onSelectTaskId={(id) => selectItem(id, 'task')}
+            onTasksChange={setTasks}
+            onColumnsChanged={loadData}
+            onReorderColumns={handleReorderColumns}
+            onCreateTask={handleCreateTask}
+            onMoveTask={handleMoveTask}
+          />
+        )
+      case 'calendar':
+        // Events have no assignee or priority, so the filters leave them alone.
+        return (
+          <CalendarView
+            project={project!}
+            tasks={tasks.filter((task) => matchesTaskFilters(task, filters))}
+            events={events}
+            currentUser={currentUserAsMember}
+            selectedItemId={selectedItemId}
+            selectedItemType={selectedItemType}
+            onSelectItem={selectItem}
+            onDeleteTask={handleDeleteTask}
+            onDeleteEvent={handleDeleteEvent}
+            onUpdateTask={handleUpdateCalendarTask}
+            onUpdateEvent={handleUpdateCalendarEvent}
+            onCreateEvent={(date) => {
+              setEventDraftDate(date)
+              setEventDraftTitle('')
+              selectItem(null, null)
+            }}
+          />
+        )
+      case 'timeline':
+        return (
+          <TimelineView
+            projectId={projectId}
+            tasks={tasks}
+            isTaskVisible={(task) => matchesTaskFilters(task, filters)}
+            events={events}
+            columns={columns}
+            members={groupMembers}
+            selectedItemId={selectedItemId}
+            selectedItemType={selectedItemType}
+            onSelectItem={selectItem}
+          />
+        )
+      case 'blackboard':
+        return (
+          <BlackboardView
+            project={project!}
+            currentUser={currentUserAsMember}
+            headerSlot={slot}
+            inPane={view === 'split'}
+          />
+        )
+    }
+  }
+
+  // Two views leave little room, so the info panel covers part of them unless the screen is very wide.
+  const panelClass = view === 'split' ? 'max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-50 max-xl:shadow-xl' : ''
+
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground relative">
       <TopBar />
@@ -562,175 +678,36 @@ export default function BoardPage() {
             <div className="flex flex-wrap items-center gap-3">
               <div ref={setHeaderSlot} className="contents" />
               <TabsList className="bg-card/60 border border-border" data-testid="board-tabs">
-                <TabsTrigger value="kanban" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  <Layout className="mr-2 hidden h-4 w-4 sm:block" /> Board
-                </TabsTrigger>
-                <TabsTrigger value="calendar" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  <CalendarDays className="mr-2 hidden h-4 w-4 sm:block" /> Calendar
-                </TabsTrigger>
-                <TabsTrigger value="timeline" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  <ChartGantt className="mr-2 hidden h-4 w-4 sm:block" /> Timeline
-                </TabsTrigger>
-                {SHOW_SPLIT_VIEW && (
-                  <TabsTrigger value="split" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                    <Columns className="mr-2 hidden h-4 w-4 sm:block" /> Split View
+                {BOARD_VIEWS.map(({ id, label, icon: Icon }) => (
+                  <TabsTrigger key={id} value={id} className={TAB_CLASS}>
+                    <Icon className="mr-2 hidden h-4 w-4 sm:block" /> {label}
                   </TabsTrigger>
-                )}
-                <TabsTrigger value="blackboard" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  <LayoutGrid className="mr-2 hidden h-4 w-4 sm:block" /> Blackboard
+                ))}
+                {/* Phones have no room for two views side by side. */}
+                <TabsTrigger value="split" className={`${TAB_CLASS} hidden md:inline-flex`}>
+                  <Columns className="mr-2 h-4 w-4" /> Split View
                 </TabsTrigger>
               </TabsList>
             </div>
           </div>
 
-          <div className="flex flex-1 gap-6 overflow-clip min-h-0">
+          <div className="relative flex flex-1 gap-6 overflow-clip min-h-0">
             <div className="flex-1 flex flex-col min-w-0 overflow-clip">
-              <TabsContent value="kanban" className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
-                <TaskFilterBar
-                  filters={filters}
-                  onChange={setFilters}
-                  items={tasks}
-                  members={groupMembers}
-                  currentUserId={currentUserAsMember.id}
-                >
-                  <TaskSizeSlider
-                    size={taskSize}
-                    onChange={(size) => {
-                      setTaskSize(size)
-                      saveTaskSize(size)
-                    }}
-                  />
-                </TaskFilterBar>
-                <KanbanView
-                  project={project}
-                  columns={columns}
-                  tasks={tasks}
-                  isTaskVisible={(task) => matchesTaskFilters(task, filters)}
-                  taskSize={taskSize}
-                  currentUser={currentUserAsMember}
-                  groupMembers={groupMembers}
-                  selectedTaskId={selectedItemType === 'task' ? selectedItemId : null}
-                  onSelectTaskId={(id) => {
-                    setSelectedItemId(id)
-                    setSelectedItemType(id ? 'task' : null)
-                  }}
-                  onTasksChange={setTasks}
-                  onColumnsChanged={loadData}
-                  onReorderColumns={handleReorderColumns}
-                  onCreateTask={handleCreateTask}
-                  onMoveTask={handleMoveTask}
-                />
-              </TabsContent>
-
-              <TabsContent value="calendar" className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
-                {/* Events have no assignee or priority, so the filters leave them alone. */}
-                <TaskFilterBar
-                  filters={filters}
-                  onChange={setFilters}
-                  items={tasks.filter((task) => task.startDate || task.endDate)}
-                  members={groupMembers}
-                  currentUserId={currentUserAsMember.id}
-                />
-                <CalendarView
-                  project={project}
-                  tasks={tasks.filter((task) => matchesTaskFilters(task, filters))}
-                  events={events}
-                  currentUser={currentUserAsMember}
-                  selectedItemId={selectedItemId}
-                  selectedItemType={selectedItemType}
-                  onSelectItem={(id, type) => {
-                    setSelectedItemId(id)
-                    setSelectedItemType(type)
-                  }}
-                  onDeleteTask={handleDeleteTask}
-                  onDeleteEvent={handleDeleteEvent}
-                  onUpdateTask={handleUpdateCalendarTask}
-                  onUpdateEvent={handleUpdateCalendarEvent}
-                  onCreateEvent={(date) => {
-                    setEventDraftDate(date)
-                    setEventDraftTitle('')
-                    setSelectedItemId(null)
-                    setSelectedItemType(null)
-                  }}
-                />
-              </TabsContent>
-
-              <TabsContent value="timeline" className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
-                <TaskFilterBar
-                  filters={filters}
-                  onChange={setFilters}
-                  items={tasks}
-                  members={groupMembers}
-                  currentUserId={currentUserAsMember.id}
-                />
-                <TimelineView
-                  projectId={projectId}
-                  tasks={tasks}
-                  isTaskVisible={(task) => matchesTaskFilters(task, filters)}
-                  events={events}
-                  columns={columns}
-                  members={groupMembers}
-                  selectedItemId={selectedItemId}
-                  selectedItemType={selectedItemType}
-                  onSelectItem={(id, type) => {
-                    setSelectedItemId(id)
-                    setSelectedItemType(type)
-                  }}
-                />
-              </TabsContent>
-
-              <TabsContent value="split" className="m-0 flex-1 flex gap-6 overflow-clip min-h-0 data-[state=inactive]:hidden">
-                <div className="flex-1 flex flex-col min-w-0 border-r border-border/80 pr-4">
-                  <KanbanView
-                    project={project}
-                    columns={columns}
-                    tasks={tasks}
-                    currentUser={currentUserAsMember}
-                    groupMembers={groupMembers}
-                    selectedTaskId={selectedItemType === 'task' ? selectedItemId : null}
-                    onSelectTaskId={(id) => {
-                      setSelectedItemId(id)
-                      setSelectedItemType(id ? 'task' : null)
-                    }}
-                    onTasksChange={setTasks}
-                    onColumnsChanged={loadData}
-                    onReorderColumns={handleReorderColumns}
-                    onCreateTask={handleCreateTask}
-                    onMoveTask={handleMoveTask}
-                  />
-                </div>
-                <div className="flex-1 flex flex-col min-w-0 pl-2">
-                  <CalendarView
-                    project={project}
-                    tasks={tasks}
-                    events={events}
-                    currentUser={currentUserAsMember}
-                    selectedItemId={selectedItemId}
-                    selectedItemType={selectedItemType}
-                    onSelectItem={(id, type) => {
-                      setSelectedItemId(id)
-                      setSelectedItemType(type)
-                    }}
-                    onDeleteTask={handleDeleteTask}
-                    onDeleteEvent={handleDeleteEvent}
-                    onUpdateTask={handleUpdateCalendarTask}
-                    onUpdateEvent={handleUpdateCalendarEvent}
-                    onCreateEvent={(date) => {
-                      setEventDraftDate(date)
-                      setEventDraftTitle('')
-                      setSelectedItemId(null)
-                      setSelectedItemType(null)
-                    }}
-                  />
-                </div>
-              </TabsContent>
-              <TabsContent value="blackboard" className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
-                <BlackboardView project={project} currentUser={currentUserAsMember} headerSlot={headerSlot} />
+              {BOARD_VIEWS.map(({ id }) => (
+                <TabsContent key={id} value={id} className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
+                  {id !== 'blackboard' && filterBar([id])}
+                  {renderView(id, headerSlot)}
+                </TabsContent>
+              ))}
+              <TabsContent value="split" className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
+                {/* One set of filters for both sides, since they share them. */}
+                {filterBar(split)}
+                <SplitView pair={split} onPairChange={openSplit} renderView={renderView} />
               </TabsContent>
             </div>
             
             {eventDraftDate && !selectedTask && !selectedEvent && (
-              <div data-task-sidebar="true" className="w-80 shrink-0 h-full rounded-xl border border-event/50 bg-background p-5 flex flex-col justify-between overflow-y-auto z-10">
+              <div data-task-sidebar="true" className={`w-80 shrink-0 h-full rounded-xl border border-event/50 bg-background p-5 flex flex-col justify-between overflow-y-auto z-10 ${panelClass}`}>
                 <div>
                   <div className="flex items-center justify-between border-b border-border pb-3">
                     <span className="text-xs font-semibold uppercase tracking-wider text-event-text">New Event</span>
@@ -762,7 +739,7 @@ export default function BoardPage() {
             )}
 
             {(selectedTask || selectedEvent) && (
-              <div data-task-sidebar="true" className="w-80 shrink-0 h-full rounded-xl border border-border bg-background p-5 flex flex-col justify-between overflow-y-auto z-10">
+              <div data-task-sidebar="true" className={`w-80 shrink-0 h-full rounded-xl border border-border bg-background p-5 flex flex-col justify-between overflow-y-auto z-10 ${panelClass}`}>
                 <div>
                   <div className="flex items-center justify-between border-b border-border pb-3">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">

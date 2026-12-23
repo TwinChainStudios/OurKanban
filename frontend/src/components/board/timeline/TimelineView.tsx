@@ -123,7 +123,7 @@ export function TimelineView({
   }, [zoom, range.start])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="timeline-view">
+    <div className="flex min-h-0 flex-1 flex-col [container-type:inline-size]" data-testid="timeline-view">
       <TimelineControls
         grouping={grouping}
         onGroupingChange={(next) => {
@@ -148,7 +148,7 @@ export function TimelineView({
 
       <div
         ref={scrollerRef}
-        className="relative max-h-[calc(100vh-15rem)] min-h-[20rem] overflow-auto rounded-xl border border-border bg-background [--names:9rem] sm:[--names:17rem]"
+        className="relative max-h-[calc(100vh-15rem)] min-h-[20rem] overflow-auto rounded-xl border border-border bg-background [--names:9rem] [@container(min-width:40rem)]:[--names:17rem]"
       >
         <div className="relative min-h-full" style={{ width: `calc(var(--names) + ${width}px)` }}>
           {/* Lines behind the bars */}
