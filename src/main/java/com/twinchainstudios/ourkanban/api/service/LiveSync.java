@@ -1,10 +1,12 @@
 package com.twinchainstudios.ourkanban.api.service;
 
+import com.twinchainstudios.ourkanban.dto.domain.personal.PersonalLayout;
 import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardElementDto;
 import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardInfoDto;
 import com.twinchainstudios.ourkanban.dto.domain.projects.ColumnInfo;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.BlackboardUpdate;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Evets.EventDto;
+import com.twinchainstudios.ourkanban.dto.domain.websockets.PersonalUpdate;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Tasks.TaskDto;
 import com.twinchainstudios.ourkanban.model.domain.BlackboardElement;
 import com.twinchainstudios.ourkanban.model.domain.DashboardColumn;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -58,6 +61,24 @@ public class LiveSync {
                 e.getAuthor() != null ? e.getAuthor().getId() : null,
                 e.getAuthor() != null ? e.getAuthor().getUser().getUsername() : null, action, null, null, null);
         send("/topic/projects/" + e.getProject().getId() + "/events", dto);
+    }
+
+    // ---------- personal spaces ----------
+
+    /** The projects these users see changed, so their open personal spaces have to read them again. */
+    public void personalProjectsChanged(Collection<Long> userIds) {
+        for (Long userId : userIds) personal(userId, new PersonalUpdate("PROJECTS", null));
+    }
+
+    /** {@code layout} is null after a reset. */
+    public void personalLayoutChanged(Long userId, PersonalLayout layout) {
+        personal(userId, new PersonalUpdate("LAYOUT", layout));
+    }
+
+    private void personal(Long userId, PersonalUpdate update) {
+        // A topic that only they can read, not a /user queue: with messages kept in order, Spring
+        // delivers those to a single one of the user's open tabs.
+        send("/topic/users/" + userId + "/personal-space", update);
     }
 
     // ---------- blackboards ----------

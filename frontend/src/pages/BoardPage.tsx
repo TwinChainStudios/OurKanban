@@ -1,6 +1,5 @@
-import { priorityStyle } from '@lib/priorityStyles'
 import { useEffect, useState, useRef, useCallback } from 'react'
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
+import { useParams, useNavigate } from 'react-router-dom'
 import { getProjectDetails } from '@api/homeManagement/projectAPI'
 import { getColumns, reorderColumns } from '@api/board/columnAPI'
 import { getEvents } from '@api/board/eventAPI'
@@ -11,8 +10,8 @@ import type { Member, ProjectDetails } from '@app-types/workgroup'
 import type { BoardColumn } from '@app-types/board'
 import { TopBar } from '@components/shared/TopBar'
 import { Button } from '@components/shared/ui/button'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@components/shared/ui/tabs'
-import { KanbanView, type Task, type Priority } from '@components/board/KanbanView'
+import { Tabs, TabsContent } from '@components/shared/ui/tabs'
+import { KanbanView, type Task } from '@components/board/KanbanView'
 import { TaskFilterBar } from '@components/board/filters/TaskFilterBar'
 import { NO_FILTERS, matchesTaskFilters, type TaskFilters } from '@lib/taskFilters'
 import { TaskSizeSlider } from '@components/board/TaskSizeSlider'
@@ -21,9 +20,15 @@ import { BlackboardView } from '@components/board/blackboard/BlackboardView'
 import { CalendarView, type CalendarEvent } from '@components/board/CalendarView'
 import { TimelineView } from '@components/board/timeline/TimelineView'
 import { SplitView } from '@components/board/SplitView'
-import { BOARD_VIEWS, isBoardView, splitPair, type BoardView, type SplitPair } from '@components/board/boardViews'
-import { Columns, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
-import { Input } from '@components/shared/ui/input'
+import { ItemPanel, type ItemChanges } from '@components/board/ItemPanel'
+import { NewEventPanel } from '@components/board/NewEventPanel'
+import { applyEventMessage, applyTaskMessage, eventFromDto, taskFromDto } from '@lib/boardItems'
+import { getTimelineDetails } from '@api/board/timelineAPI'
+import { BoardTabs } from '@components/board/BoardTabs'
+import { useBoardViews } from '@components/board/useBoardViews'
+import { useItemSelection } from '@components/board/useItemSelection'
+import { BOARD_VIEWS, type BoardView } from '@components/board/boardViews'
+import { AlertTriangle } from 'lucide-react'
 import type { ProjectMember } from '@/types/projectMember'
 import { useAuth } from '@context/AuthContext'
 import stompService from '@/components/webSockets/StompService'
@@ -32,9 +37,6 @@ import { toast } from 'sonner'
 if (typeof window !== 'undefined' && !(window as any).global) {
   ;(window as any).global = window
 }
-
-const TAB_CLASS =
-  'px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground'
 
 export default function BoardPage() {
   const { id } = useParams()
@@ -50,8 +52,7 @@ export default function BoardPage() {
   // Kept here, not in a view, so that every view can share the same filters.
   const [filters, setFilters] = useState<TaskFilters>(NO_FILTERS)
   const [events, setEvents] = useState<CalendarEvent[]>([])
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
-  const [selectedItemType, setSelectedItemType] = useState<'task' | 'event' | null>(null)
+  const { selectedItemId, selectedItemType, selectItem } = useItemSelection()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
   const [currentUser, setCurrentUser] = useState<ProjectMember | null>(null)
@@ -59,15 +60,7 @@ export default function BoardPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const errorBoxRef = useRef<HTMLDivElement>(null)
 
-  const [isEditing, setIsEditing] = useState(false)
-  const [editTitle, setEditTitle] = useState('')
-  const [editDesc, setEditDesc] = useState('')
-  const [editStart, setEditStart] = useState('')
-  const [editEnd, setEditEnd] = useState('')
-  const [editPriority, setEditPriority] = useState<string>('medium')
-  const [editAssigneeId, setEditAssigneeId] = useState<number | undefined>(undefined)
   const [eventDraftDate, setEventDraftDate] = useState<string | null>(null)
-  const [eventDraftTitle, setEventDraftTitle] = useState('')
 
   const {
     sendEventMessage,
@@ -87,34 +80,7 @@ export default function BoardPage() {
 
   const selectedTask = selectedItemType === 'task' ? tasks.find((t) => t.id === selectedItemId) || null : null
   const selectedEvent = selectedItemType === 'event' ? events.find((e) => e.id === selectedItemId) || null : null
-  // The open tab is in the URL (?view=calendar), so it survives a reload.
-  // Without it, a link to a blackboard (?board=3) opens that tab.
-  const [searchParams, setSearchParams] = useSearchParams()
-  const requestedView = searchParams.get('view') ?? (searchParams.has('board') ? 'blackboard' : 'kanban')
-  const view = requestedView === 'split' || isBoardView(requestedView) ? requestedView : 'kanban'
-  // The two sides of the split view are in the URL too (?view=split&left=kanban&right=timeline).
-  const split = splitPair(searchParams.get('left'), searchParams.get('right'))
-
-  function openView(next: string) {
-    setSearchParams(
-      (prev) => {
-        prev.set('view', next)
-        return prev
-      },
-      { replace: true }
-    )
-  }
-
-  function openSplit([left, right]: SplitPair) {
-    setSearchParams(
-      (prev) => {
-        prev.set('left', left)
-        prev.set('right', right)
-        return prev
-      },
-      { replace: true }
-    )
-  }
+  const { view, split, openView, openSplit } = useBoardViews(BOARD_VIEWS)
 
   // Where the open tab can put its own controls, next to the tabs.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
@@ -144,85 +110,13 @@ export default function BoardPage() {
 
   const handleWebSocketEventMessage = useCallback((rawDto: EventDto) => {
     if (!rawDto || rawDto.id == null) return
-    setEvents((previous) => {
-      if (rawDto.action === 'DELETE' || rawDto.action === 'DELETED') {
-        return previous.filter((event) => event.id !== String(rawDto.id))
-      }
-      const mapped: CalendarEvent = {
-        id: String(rawDto.id),
-        title: String(rawDto.text || ''),
-        startDate: rawDto.date ? String(rawDto.date).slice(0, 10) : '',
-        endDate: rawDto.date ? String(rawDto.date).slice(0, 10) : '',
-        author: {
-          id: Number(rawDto.authorId || 0),
-          username: String(rawDto.authorName || 'User'),
-          profilePicture: null,
-        },
-        type: 'event',
-        moverName: rawDto.moverName,
-        positionX: rawDto.positionX,
-        positionY: rawDto.positionY,
-      }
-      const index = previous.findIndex((event) => event.id === mapped.id)
-      if (index < 0) return [...previous, mapped]
-      const next = [...previous]
-      next[index] = mapped
-      return next
-    })
+    setEvents((previous) => applyEventMessage(previous, rawDto))
     setEventDraftDate(null)
   }, [])
 
   const handleWebSocketTaskMessage = useCallback((rawDto: TaskDto) => {
     if (!rawDto || rawDto.id == null) return
-
-    setTasks((prev) => {
-      if (rawDto.columnId != null && Number(rawDto.columnId) < 0) {
-        return prev.filter((t) => String(t.id) !== String(rawDto.id))
-      }
-
-      const existingIndex = prev.findIndex((t) => String(t.id) === String(rawDto.id))
-      const existingTask = existingIndex !== -1 ? prev[existingIndex] : undefined
-
-      const hasValidMove = Boolean(
-        rawDto.moverName && (rawDto.positionX !== 0 || rawDto.positionY !== 0)
-      )
-
-      const mappedTask: Task = {
-        id: String(rawDto.id),
-        columnId: rawDto.columnId != null ? Number(rawDto.columnId) : (existingTask?.columnId ?? -1),
-        title: rawDto.title !== undefined ? String(rawDto.title) : (existingTask?.title ?? ''),
-        description: rawDto.description !== undefined ? String(rawDto.description) : (existingTask?.description ?? ''),
-        startDate: rawDto.startDate ? String(rawDto.startDate) : (existingTask?.startDate ?? ''),
-        endDate: rawDto.endDate ? String(rawDto.endDate) : (existingTask?.endDate ?? ''),
-        priority: rawDto.priority ? (String(rawDto.priority).toLowerCase() as Priority) : (existingTask?.priority ?? 'medium'),
-        author: rawDto.authorId
-          ? {
-              id: Number(rawDto.authorId),
-              username: String(rawDto.authorName || 'User'),
-              profilePicture: null,
-            }
-          : (existingTask?.author ?? { id: 0, username: 'User', profilePicture: null }),
-        assignee: rawDto.assigneeId
-          ? {
-              id: Number(rawDto.assigneeId),
-              username: String(rawDto.assigneeName || ''),
-              profilePicture: null,
-            }
-          : undefined,
-        type: 'task',
-        positionX: hasValidMove ? rawDto.positionX : 0,
-        positionY: hasValidMove ? rawDto.positionY : 0,
-        moverName: hasValidMove ? rawDto.moverName : undefined,
-      }
-
-      if (existingIndex !== -1) {
-        const updated = [...prev]
-        updated[existingIndex] = mappedTask
-        return updated
-      }
-
-      return [...prev, mappedTask]
-    })
+    setTasks((prev) => applyTaskMessage(prev, rawDto))
   }, [])
 
   // Columns added, moved, renamed or deleted by anyone. Their tasks have their own messages.
@@ -245,6 +139,8 @@ export default function BoardPage() {
     }
   }
 
+  const loadDetails = useCallback(() => getTimelineDetails(projectId), [projectId])
+
   async function loadData() {
     setLoading(true)
     setError(null)
@@ -265,62 +161,13 @@ export default function BoardPage() {
       const colsList: BoardColumn[] = Array.isArray(colsData) ? colsData : []
       setColumns(colsList)
 
-      const extractedTasks: Task[] = []
-      colsList.forEach((col: BoardColumn) => {
-        if (Array.isArray(col.tasks)) {
-          col.tasks.forEach((t: TaskDto) => {
-            if (!t || t.id == null) return
-
-            extractedTasks.push({
-              id: String(t.id),
-              columnId: t.columnId != null ? Number(t.columnId) : Number(col.id),
-              title: String(t.title || ''),
-              description: String(t.description || ''),
-              startDate: t.startDate ? String(t.startDate) : '',
-              endDate: t.endDate ? String(t.endDate) : '',
-              priority: (t.priority ? String(t.priority).toLowerCase() : 'medium') as Priority,
-              author: {
-                id: Number(t.authorId || 0),
-                username: String(t.authorName || 'User'),
-                profilePicture: null,
-              },
-              assignee: t.assigneeId
-                ? {
-                    id: Number(t.assigneeId),
-                    username: String(t.assigneeName || ''),
-                    profilePicture: null,
-                  }
-                : undefined,
-              type: 'task',
-              positionX: t.positionX,
-              positionY: t.positionY,
-              moverName: t.moverName,
-            })
-          })
-        }
-      })
-
-      setTasks(extractedTasks)
-
-      setEvents(
-        (Array.isArray(eventsData) ? eventsData : []).map(
-          (event: EventDto): CalendarEvent => ({
-            id: String(event.id),
-            title: String(event.text || ''),
-            startDate: event.date ? String(event.date).slice(0, 10) : '',
-            endDate: event.date ? String(event.date).slice(0, 10) : '',
-            author: {
-              id: Number(event.authorId || 0),
-              username: String(event.authorName || 'User'),
-              profilePicture: null,
-            },
-            type: 'event',
-            moverName: event.moverName,
-            positionX: event.positionX,
-            positionY: event.positionY,
-          }),
+      setTasks(
+        colsList.flatMap((col) =>
+          (col.tasks ?? []).filter((t) => t?.id != null).map((t) => taskFromDto({ ...t, columnId: t.columnId ?? col.id })),
         ),
       )
+
+      setEvents((Array.isArray(eventsData) ? eventsData : []).map(eventFromDto))
 
       //const userGroupsList = Array.isArray(userGroups) ? userGroups : []
       //const currentGroup = userGroupsList.find((g) => g && g.id === projData.workGroupId)
@@ -367,54 +214,12 @@ export default function BoardPage() {
     }
   }, [subscribeEventMessages, handleWebSocketEventMessage])
 
-  useEffect(() => {
-    if (selectedTask) {
-      setEditTitle(selectedTask.title)
-      setEditDesc(selectedTask.description)
-      setEditStart(selectedTask.startDate)
-      setEditEnd(selectedTask.endDate)
-      setEditPriority(selectedTask.priority || 'medium')
-      setEditAssigneeId(selectedTask.assignee?.id)
-      setIsEditing(false)
-    } else if (selectedEvent) {
-      setEditTitle(selectedEvent.title)
-      setEditDesc('')
-      setEditStart(selectedEvent.startDate)
-      setEditEnd(selectedEvent.endDate)
-      setEditPriority('low')
-      setEditAssigneeId(undefined)
-      setIsEditing(false)
-    }
-  }, [selectedItemId, selectedItemType, selectedTask, selectedEvent])
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (!selectedItemId) return
-      const target = event.target as HTMLElement
-
-      if (
-        target.closest('[data-task-item="true"]') ||
-        target.closest('[data-task-sidebar="true"]') ||
-        target.closest('[data-radix-portal]') ||
-        target.closest('.fixed')
-      ) {
-        return
-      }
-
-      setSelectedItemId(null)
-      setSelectedItemType(null)
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [selectedItemId])
-
-  function handleCreateEvent() {
-    if (!eventDraftDate || !eventDraftTitle.trim()) return
+  function handleCreateEvent(title: string) {
+    if (!eventDraftDate) return
     sendEventMessage({
       action: 'CREATE',
       projectId,
-      text: eventDraftTitle.trim(),
+      text: title,
       date: `${eventDraftDate}T00:00:00`,
       type: 'Meeting',
     })
@@ -460,8 +265,7 @@ export default function BoardPage() {
       taskId: Number(taskId),
     })
     if (selectedItemId === taskId && selectedItemType === 'task') {
-      setSelectedItemId(null)
-      setSelectedItemType(null)
+      selectItem(null, null)
     }
   }
 
@@ -472,8 +276,7 @@ export default function BoardPage() {
       eventId: Number(eventId),
     })
     if (selectedItemId === eventId && selectedItemType === 'event') {
-      setSelectedItemId(null)
-      setSelectedItemType(null)
+      selectItem(null, null)
     }
   }
 
@@ -499,33 +302,28 @@ export default function BoardPage() {
     })
   }
 
-  function handleSaveEdit() {
-    if (selectedItemType === 'event' && selectedEvent) {
+  function handleSaveEdit(changes: ItemChanges) {
+    if (selectedEvent) {
       sendEventMessage({
         action: 'UPDATE',
         projectId,
         eventId: Number(selectedEvent.id),
-        text: editTitle.trim(),
-        date: `${editStart}T00:00:00`,
+        text: changes.title,
+        date: `${changes.startDate}T00:00:00`,
       })
-      setIsEditing(false)
-      return
-    }
-
-    if (selectedItemType === 'task' && selectedTask) {
+    } else if (selectedTask) {
       sendTaskMessage({
         action: 'UPDATE',
         projectId,
         taskId: Number(selectedTask.id),
         columnId: selectedTask.columnId,
-        title: editTitle.trim(),
-        description: editDesc.trim(),
-        priority: editPriority.toUpperCase(),
-        assigneeId: editAssigneeId,
-        dateStart: editStart || undefined,
-        dateEnd: editEnd || undefined,
+        title: changes.title,
+        description: changes.description,
+        priority: changes.priority.toUpperCase(),
+        assigneeId: changes.assigneeId,
+        dateStart: changes.startDate || undefined,
+        dateEnd: changes.endDate || undefined,
       })
-      setIsEditing(false)
     }
   }
 
@@ -556,13 +354,8 @@ export default function BoardPage() {
 
   const canModifySelected =
     project.isLeader ||
-    (selectedItemType === 'task' && selectedTask && selectedTask.author?.id === currentUser.id) ||
-    (selectedItemType === 'event' && selectedEvent && selectedEvent.author?.id === currentUser.id)
-
-  function selectItem(id: string | null, type: 'task' | 'event' | null) {
-    setSelectedItemId(id)
-    setSelectedItemType(id ? type : null)
-  }
+    selectedTask?.author.id === currentUser.id ||
+    selectedEvent?.author.id === currentUser.id
 
   /** The filters for the views on screen, with the size of the tasks if the board is one of them. */
   function filterBar(shown: readonly BoardView[]) {
@@ -614,7 +407,7 @@ export default function BoardPage() {
         // Events have no assignee or priority, so the filters leave them alone.
         return (
           <CalendarView
-            project={project!}
+            canModifyAll={project!.isLeader}
             tasks={tasks.filter((task) => matchesTaskFilters(task, filters))}
             events={events}
             currentUser={currentUserAsMember}
@@ -627,7 +420,6 @@ export default function BoardPage() {
             onUpdateEvent={handleUpdateCalendarEvent}
             onCreateEvent={(date) => {
               setEventDraftDate(date)
-              setEventDraftTitle('')
               selectItem(null, null)
             }}
           />
@@ -635,11 +427,11 @@ export default function BoardPage() {
       case 'timeline':
         return (
           <TimelineView
-            projectId={projectId}
+            loadDetails={loadDetails}
             tasks={tasks}
             isTaskVisible={(task) => matchesTaskFilters(task, filters)}
             events={events}
-            columns={columns}
+            steps={columns}
             members={groupMembers}
             selectedItemId={selectedItemId}
             selectedItemType={selectedItemType}
@@ -677,17 +469,7 @@ export default function BoardPage() {
 
             <div className="flex flex-wrap items-center gap-3">
               <div ref={setHeaderSlot} className="contents" />
-              <TabsList className="bg-card/60 border border-border" data-testid="board-tabs">
-                {BOARD_VIEWS.map(({ id, label, icon: Icon }) => (
-                  <TabsTrigger key={id} value={id} className={TAB_CLASS}>
-                    <Icon className="mr-2 hidden h-4 w-4 sm:block" /> {label}
-                  </TabsTrigger>
-                ))}
-                {/* Phones have no room for two views side by side. */}
-                <TabsTrigger value="split" className={`${TAB_CLASS} hidden md:inline-flex`}>
-                  <Columns className="mr-2 h-4 w-4" /> Split View
-                </TabsTrigger>
-              </TabsList>
+              <BoardTabs views={BOARD_VIEWS} />
             </div>
           </div>
 
@@ -702,234 +484,34 @@ export default function BoardPage() {
               <TabsContent value="split" className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
                 {/* One set of filters for both sides, since they share them. */}
                 {filterBar(split)}
-                <SplitView pair={split} onPairChange={openSplit} renderView={renderView} />
+                <SplitView views={BOARD_VIEWS} pair={split} onPairChange={openSplit} renderView={renderView} />
               </TabsContent>
             </div>
             
-            {eventDraftDate && !selectedTask && !selectedEvent && (
-              <div data-task-sidebar="true" className={`w-80 shrink-0 h-full rounded-xl border border-event/50 bg-background p-5 flex flex-col justify-between overflow-y-auto z-10 ${panelClass}`}>
-                <div>
-                  <div className="flex items-center justify-between border-b border-border pb-3">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-event-text">New Event</span>
-                    <button onClick={() => setEventDraftDate(null)} className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground">
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="mt-4 space-y-4">
-                    <div>
-                      <label className="text-xs font-medium text-muted-foreground">Title</label>
-                      <Input
-                        value={eventDraftTitle}
-                        onChange={(e) => setEventDraftTitle(e.target.value)}
-                        autoFocus
-                        placeholder="Event title"
-                        className="mt-1 border-border bg-card text-foreground-secondary"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs font-medium text-muted-foreground">Date</label>
-                      <Input type="date" value={eventDraftDate} onChange={(e) => setEventDraftDate(e.target.value)} className="mt-1 border-border bg-card text-foreground-secondary" />
-                    </div>
-                  </div>
-                </div>
-                <Button onClick={handleCreateEvent} disabled={!eventDraftTitle.trim()} className="w-full bg-event text-event-foreground hover:bg-event/90">
-                  Create event
-                </Button>
-              </div>
+            {eventDraftDate !== null && !selectedTask && !selectedEvent && (
+              <NewEventPanel
+                date={eventDraftDate}
+                onDateChange={setEventDraftDate}
+                onCreate={handleCreateEvent}
+                onClose={() => setEventDraftDate(null)}
+                className={panelClass}
+              />
             )}
 
             {(selectedTask || selectedEvent) && (
-              <div data-task-sidebar="true" className={`w-80 shrink-0 h-full rounded-xl border border-border bg-background p-5 flex flex-col justify-between overflow-y-auto z-10 ${panelClass}`}>
-                <div>
-                  <div className="flex items-center justify-between border-b border-border pb-3">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      {selectedEvent ? 'Event Info' : 'Task Info'}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {canModifySelected && !isEditing && (
-                        <button onClick={() => setIsEditing(true)} className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground" title="Edit Item">
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      <button onClick={() => { setSelectedItemId(null); setSelectedItemType(null); }} className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground">
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {isEditing ? (
-                    <div className="mt-4 space-y-4 text-xs">
-                      <div>
-                        <label className="font-medium text-muted-foreground">Title</label>
-                        <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="mt-1 border-border bg-card text-foreground-secondary" />
-                      </div>
-                      {selectedTask && (
-                        <div>
-                          <label className="font-medium text-muted-foreground">Description</label>
-                          <textarea value={editDesc} onChange={(e) => setEditDesc(e.target.value)} className="mt-1 min-h-[90px] w-full rounded-md border border-border bg-card p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring" />
-                        </div>
-                      )}
-
-                      {selectedTask && (
-                        <div>
-                          <label className="font-medium text-muted-foreground block mb-1">Priority</label>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setEditPriority('low')}
-                              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
-                                editPriority === 'low'
-                                  ? `border ${priorityStyle('low').soft}`
-                                  : 'bg-card border-border text-muted-foreground hover:bg-accent'
-                              }`}
-                            >
-                              <span className="h-2 w-2 rounded-full bg-priority-low" /> Low
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditPriority('medium')}
-                              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
-                                editPriority === 'medium'
-                                  ? `border ${priorityStyle('medium').soft}`
-                                  : 'bg-card border-border text-muted-foreground hover:bg-accent'
-                              }`}
-                            >
-                              <span className="h-2 w-2 rounded-full bg-priority-medium" /> Medium
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditPriority('high')}
-                              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
-                                editPriority === 'high'
-                                  ? `border ${priorityStyle('high').soft}`
-                                  : 'bg-card border-border text-muted-foreground hover:bg-accent'
-                              }`}
-                            >
-                              <span className="h-2 w-2 rounded-full bg-priority-high" /> High
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {selectedTask && (
-                        <div>
-                          <label className="font-medium text-muted-foreground block mb-1">Assignee</label>
-                          <select
-                            value={editAssigneeId || ''}
-                            onChange={(e) => setEditAssigneeId(e.target.value ? Number(e.target.value) : undefined)}
-                            className="w-full rounded-md border border-border bg-card p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring"
-                          >
-                            <option value="">Unassigned</option>
-                            {groupMembers.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.username} {m.id === currentUser.id ? '(You)' : ''}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="font-medium text-muted-foreground">Start Date</label>
-                          <Input
-                            type="date"
-                            value={editStart}
-                            onChange={(e) => {
-                              setEditStart(e.target.value)
-                              if (selectedEvent) setEditEnd(e.target.value)
-                            }}
-                            className="mt-1 border-border bg-card text-foreground-secondary"
-                          />
-                        </div>
-                        {selectedTask && (
-                          <div>
-                            <label className="font-medium text-muted-foreground">End Date</label>
-                            <Input type="date" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} className="mt-1 border-border bg-card text-foreground-secondary" />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="mt-4 flex gap-2">
-                        <Button size="sm" onClick={handleSaveEdit} className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90">Save</Button>
-                        <Button size="sm" variant="ghost" onClick={() => setIsEditing(false)} className="text-muted-foreground hover:bg-accent hover:text-accent-foreground">Cancel</Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="mt-4 space-y-4">
-                      {selectedTask && (
-                        <div>
-                          <div className="flex items-center gap-2 mb-1">
-                            <span
-                              className={`h-2.5 w-2.5 rounded-full ${priorityStyle(selectedTask.priority).dot}`}                            />
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                              {selectedTask.priority || 'medium'} priority
-                            </span>
-                          </div>
-                          <h3 className="text-lg font-semibold text-foreground-secondary">{selectedTask.title}</h3>
-                          <p className="mt-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
-                            {selectedTask.description || <span className="italic text-muted-foreground-subtle">No description provided.</span>}
-                          </p>
-                        </div>
-                      )}
-
-                      {selectedEvent && (
-                        <div>
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className="h-2.5 w-2.5 rounded-full bg-event" />
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-event-text">
-                              Event
-                            </span>
-                          </div>
-                          <h3 className="text-lg font-semibold text-foreground-secondary">{selectedEvent.title}</h3>
-                        </div>
-                      )}
-
-                      <div className="space-y-2 rounded-xl border border-border bg-card/60 p-3 text-xs">
-                        <div>
-                          <span className="font-medium text-muted-foreground block">Author:</span>
-                          <span className="text-foreground-secondary">
-                            {selectedTask?.author?.username || selectedEvent?.author?.username || 'Unknown'}
-                          </span>
-                        </div>
-                        {selectedTask && (
-                          <div>
-                            <span className="font-medium text-muted-foreground block">Assignee:</span>
-                            <span className="text-foreground-secondary font-medium">{selectedTask.assignee?.username || 'Unassigned'}</span>
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between pt-2 border-t border-border/60">
-                          <div>
-                            <span className="font-medium text-muted-foreground block">Start:</span>
-                            <span className="text-foreground-secondary">{selectedTask?.startDate || selectedEvent?.startDate || '-'}</span>
-                          </div>
-                          {selectedTask && (
-                            <div>
-                              <span className="font-medium text-muted-foreground block">End:</span>
-                              <span className="text-foreground-secondary">{selectedTask.endDate || '-'}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {!isEditing && canModifySelected && (
-                  <div className="pt-4 border-t border-border mt-4">
-                    {selectedTask && (
-                      <Button variant="ghost" size="sm" onClick={() => handleDeleteTask(selectedTask.id)} className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive">
-                        <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete Task
-                      </Button>
-                    )}
-                    {selectedEvent && (
-                      <Button variant="ghost" size="sm" onClick={() => handleDeleteEvent(selectedEvent.id)} className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive">
-                        <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete Event
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
+              <ItemPanel
+                task={selectedTask}
+                event={selectedEvent}
+                members={groupMembers}
+                currentUserId={currentUser.id}
+                canModify={canModifySelected}
+                onSave={handleSaveEdit}
+                onDelete={() =>
+                  selectedTask ? handleDeleteTask(selectedTask.id) : selectedEvent && handleDeleteEvent(selectedEvent.id)
+                }
+                onClose={() => selectItem(null, null)}
+                className={panelClass}
+              />
             )}
           </div>
         </Tabs>

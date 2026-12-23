@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
-import { Flag, User as UserIcon, X } from 'lucide-react'
+import { Flag, Folder, User as UserIcon, X } from 'lucide-react'
 import type { Member } from '@app-types/workgroup'
+import type { ProjectTags } from '@lib/projectTags'
 import { UserAvatar } from '@components/shared/UserAvatar'
 import { usernameToColor } from '@lib/avatarColor'
 import {
@@ -23,12 +24,14 @@ interface Props {
   items: FilterableTask[]
   members: Member[]
   currentUserId: number
+  /** Adds a filter by project. */
+  projects?: ProjectTags
   /** Other controls of the view, shown after the filters. */
   children?: ReactNode
 }
 
 /** Person and priority filters. Usable above any view whose items have an assignee and a priority. */
-export function TaskFilterBar({ filters, onChange, items, members, currentUserId, children }: Props) {
+export function TaskFilterBar({ filters, onChange, items, members, currentUserId, projects, children }: Props) {
   const active = hasActiveFilters(filters)
   const shown = active ? items.filter((item) => matchesTaskFilters(item, filters)).length : items.length
 
@@ -86,6 +89,21 @@ export function TaskFilterBar({ filters, onChange, items, members, currentUserId
         onChange={(selected) => onChange({ ...filters, priorities: selected })}
         testId="filter-priority"
       />
+      {projects && (
+        <FilterMenu
+          label="Project"
+          icon={<Folder className="h-3.5 w-3.5 shrink-0" />}
+          options={[...projects].map(([id, project]) => ({
+            id,
+            label: project.name,
+            icon: <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: project.color }} />,
+            count: items.filter((item) => item.projectId === id).length,
+          }))}
+          selected={filters.projects}
+          onChange={(selected) => onChange({ ...filters, projects: selected })}
+          testId="filter-project"
+        />
+      )}
       {active && (
         <>
           <button

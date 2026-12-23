@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { TopBar } from '@components/shared/TopBar'
 import { WorkingGroupSection } from '@components/homeManagement/workgroups/WorkingGroupSection'
 import { AccountSidebar } from '@components/account/accountSettings/AccountSidebar'
@@ -8,8 +8,9 @@ import { CreateGroupDialog } from '@components/homeManagement/workgroups/CreateG
 import { useAuth } from '@context/AuthContext'
 import { getMyWorkGroups } from '@api/homeManagement/workGroupAPI'
 import type { WorkGroup } from '@app-types/workgroup'
-import { Button } from '@components/shared/ui/button'
-import { Plus } from 'lucide-react'
+import { Button, buttonVariants } from '@components/shared/ui/button'
+import { cn } from '@lib/utils'
+import { CircleUser, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { VerifyEmailBanner } from '@components/account/auth/EmailVerifyBanner'
 
@@ -104,10 +105,21 @@ const msg = err instanceof Error ? err.message : 'Failed to load groups'
                 {groups.length} working group{groups.length === 1 ? '' : 's'} · {projectCount} projects
               </p>
             </div>
-            <Button onClick={() => setCreateGroupOpen(true)} className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-full" data-testid="new-group-btn">
-              <Plus className="mr-2 h-4 w-4" />
-              New group
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                to="/personal"
+                title="Your tasks from every project"
+                className={cn(buttonVariants({ variant: 'ghost' }), 'rounded-full border-border text-foreground-secondary hover:bg-accent hover:text-accent-foreground')}
+                data-testid="home-personal-link"
+              >
+                <CircleUser className="mr-2 h-4 w-4" />
+                Personal space
+              </Link>
+              <Button onClick={() => setCreateGroupOpen(true)} className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-full" data-testid="new-group-btn">
+                <Plus className="mr-2 h-4 w-4" />
+                New group
+              </Button>
+            </div>
           </div>
 
           {loading ? (

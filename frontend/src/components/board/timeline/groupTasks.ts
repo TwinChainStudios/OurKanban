@@ -1,6 +1,6 @@
-import type { BoardColumn } from '@app-types/board'
 import type { Member } from '@app-types/workgroup'
 import type { TimelineDetails } from '@api/board/timelineAPI'
+import type { ProjectTags } from '@lib/projectTags'
 import { PRIORITIES } from '@lib/taskFilters'
 import { taskSpan, type Grouping } from '@lib/timeline'
 import type { Task } from '../KanbanView'
@@ -17,14 +17,23 @@ export interface TaskGroup {
   tasks: Task[]
 }
 
+/** A column, or several that count as the same step. */
+export interface ProgressStep {
+  id: number
+  name: string
+  /** Only its own id when it is left out. */
+  columnIds?: number[]
+}
+
 interface Context {
   members: Member[]
-  columns: BoardColumn[]
+  steps: ProgressStep[]
+  projects?: ProjectTags
   details: TimelineDetails | null
 }
 
 /** Splits the tasks into the groups that have any. A task with several labels is in several groups. */
-export function groupTasks(tasks: Task[], grouping: Grouping, { members, columns, details }: Context): TaskGroup[] {
+export function groupTasks(tasks: Task[], grouping: Grouping, { members, steps, projects, details }: Context): TaskGroup[] {
   const sorted = [...tasks].sort(byDate)
   const groups: TaskGroup[] = []
   const add = (group: Omit<TaskGroup, 'tasks'>, belongs: (task: Task) => boolean) =>
@@ -39,12 +48,18 @@ export function groupTasks(tasks: Task[], grouping: Grouping, { members, columns
   } else if (grouping === 'objective') {
     const labelsOf = (task: Task) => details?.tasks.get(task.id)?.labelIds ?? []
     for (const label of details?.labels ?? []) {
-      add({ id: label.id, name: label.name, color: label.color }, (task) => labelsOf(task).includes(label.id))
+      const project = label.projectId === undefined ? undefined : projects?.get(label.projectId)
+      add({ id: label.id, name: project ? `${label.name} (${project.name})` : label.name, color: label.color }, (task) => labelsOf(task).includes(label.id))
     }
     add({ id: 'none', name: 'No objective' }, (task) => labelsOf(task).length === 0)
   } else if (grouping === 'progress') {
-    for (const column of columns) {
-      add({ id: String(column.id), name: column.name }, (task) => task.columnId === column.id)
+    for (const step of steps) {
+      const columnIds = step.columnIds ?? [step.id]
+      add({ id: String(step.id), name: step.name }, (task) => columnIds.includes(task.columnId))
+    }
+  } else if (grouping === 'project') {
+    for (const [id, project] of projects ?? []) {
+      add({ id: String(id), ...project }, (task) => task.projectId === id)
     }
   } else {
     for (const priority of PRIORITIES) {
