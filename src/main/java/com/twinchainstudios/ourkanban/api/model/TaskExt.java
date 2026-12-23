@@ -19,6 +19,8 @@ public class TaskExt {
     @Lob @Column(columnDefinition = "TEXT") public String customFields;
     public Instant completedAt;
     public boolean archived;
+    /** When this row was added, which can be long after the object was created. */
     public Instant createdAt = Instant.now();
+    /** Last change to these extra fields. Read it through Views.updatedAt. */
     public Instant updatedAt = Instant.now();
 }

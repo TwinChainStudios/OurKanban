@@ -101,8 +101,9 @@ public class TasksController {
             if (dueBefore != null && (t.getEndDate() == null || !t.getEndDate().isBefore(dueBefore))) return false;
             if (dueAfter != null && (t.getEndDate() == null || !t.getEndDate().isAfter(dueAfter))) return false;
             if (overdue && (isDone || t.getEndDate() == null || !t.getEndDate().isBefore(today))) return false;
-            if (updatedSince != null && (e.updatedAt == null || e.updatedAt.isBefore(updatedSince))) return false;
-            if (updatedBefore != null && (e.updatedAt == null || !e.updatedAt.isBefore(updatedBefore))) return false;
+            Instant updated = Views.updatedAt(t, e);
+            if (updatedSince != null && (updated == null || updated.isBefore(updatedSince))) return false;
+            if (updatedBefore != null && (updated == null || !updated.isBefore(updatedBefore))) return false;
             if (archived != null && archived != e.archived) return false;
             if (q != null) {
                 boolean hit = t.getTitle().toLowerCase().contains(q)
@@ -144,8 +145,8 @@ public class TasksController {
         sorts.put("position", boardOrder(exts));
         sorts.put("number", Comparator.comparing(t -> exts.get(t.getId()).number));
         sorts.put("title", Comparator.comparing(t -> t.getTitle().toLowerCase()));
-        sorts.put("createdAt", Comparator.comparing(t -> Optional.ofNullable(exts.get(t.getId()).createdAt).orElse(Instant.EPOCH)));
-        sorts.put("updatedAt", Comparator.comparing(t -> Optional.ofNullable(exts.get(t.getId()).updatedAt).orElse(Instant.EPOCH)));
+        sorts.put("createdAt", Comparator.comparing(t -> Optional.ofNullable(t.getCreatedAt()).orElse(Instant.EPOCH)));
+        sorts.put("updatedAt", Comparator.comparing(t -> Optional.ofNullable(Views.updatedAt(t, exts.get(t.getId()))).orElse(Instant.EPOCH)));
         sorts.put("endDate", Comparator.comparing(Task::getEndDate, Comparator.nullsLast(Comparator.naturalOrder())));
         sorts.put("startDate", Comparator.comparing(Task::getStartDate, Comparator.nullsLast(Comparator.naturalOrder())));
         sorts.put("priority", Comparator.comparing(t -> PRIORITY_RANK.getOrDefault(t.getPriority() == null ? "MEDIUM" : t.getPriority().name(), 1)));

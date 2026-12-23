@@ -103,6 +103,22 @@ public class Views {
         }
     }
 
+    // ---------- dates ----------
+
+    /**
+     * The last change to an object, in its own row or in its extension row. An extension row is
+     * often added when the object is first read; until it is edited its date means nothing.
+     */
+    public static Instant updatedAt(Timestamped o, Instant extAdded, Instant extUpdated) {
+        Instant own = o.getUpdatedAt() != null ? o.getUpdatedAt() : o.getCreatedAt();
+        boolean edited = extAdded != null && extUpdated != null && extUpdated.isAfter(extAdded.plusSeconds(1));
+        return edited && (own == null || extUpdated.isAfter(own)) ? extUpdated : own;
+    }
+
+    public static Instant updatedAt(Task t, TaskExt e) {
+        return updatedAt(t, e.createdAt, e.updatedAt);
+    }
+
     // ---------- extension rows ----------
 
     public WorkGroupExt ext(WorkGroup g) {
@@ -209,8 +225,8 @@ public class Views {
                 "memberCount", g.getUsers().size(),
                 "projectCount", g.getProjects().size(),
                 "myRole", g.isLeader(me) ? "LEADER" : "MEMBER",
-                "createdAt", e.createdAt,
-                "updatedAt", e.updatedAt);
+                "createdAt", g.getCreatedAt(),
+                "updatedAt", updatedAt(g, e.createdAt, e.updatedAt));
     }
 
     public static String invitationStatus(WorkGroupJoin j, InvitationExt e) {
@@ -258,8 +274,8 @@ public class Views {
                 "settings", settings(p),
                 "counts", J.obj("tasks", all.size(), "openTasks", open, "members", p.getMembers().size(), "events", p.getEvents().size()),
                 "version", e.revision,
-                "createdAt", e.createdAt,
-                "updatedAt", e.updatedAt);
+                "createdAt", p.getCreatedAt(),
+                "updatedAt", updatedAt(p, e.createdAt, e.updatedAt));
     }
 
     @SuppressWarnings("unchecked")
@@ -301,7 +317,7 @@ public class Views {
                 "roleIds", m.getRoles().stream().map(r -> Ids.enc(Ids.ROLE, r.getId())).sorted().toList(),
                 "isLeader", m.getProject().getWorkGroup().isLeader(m.getUser().getId()),
                 "permissions", access.memberPermissions(m).stream().sorted().toList(),
-                "joinedAt", e.joinedAt);
+                "joinedAt", m.getCreatedAt());
     }
 
     public Map<String, Object> role(Role r) {
@@ -386,8 +402,8 @@ public class Views {
                     "completedAt", e.completedAt,
                     "archived", e.archived,
                     "version", t.getVersion() == null ? 0 : t.getVersion(),
-                    "createdAt", e.createdAt,
-                    "updatedAt", e.updatedAt);
+                    "createdAt", t.getCreatedAt(),
+                    "updatedAt", updatedAt(t, e));
             if (expand.contains("assignee") || expand.contains("assignees")) {
                 m.put("assignees", t.getAssignee() == null ? List.of() : List.of(memberSummary(t.getAssignee())));
             }
@@ -460,8 +476,8 @@ public class Views {
                 "authorId", ev.getAuthor() == null ? null : Ids.enc(Ids.MEMBER, ev.getAuthor().getId()),
                 "linkedTaskIds", linked,
                 "version", e.revision,
-                "createdAt", e.createdAt,
-                "updatedAt", e.updatedAt);
+                "createdAt", ev.getCreatedAt(),
+                "updatedAt", updatedAt(ev, e.createdAt, e.updatedAt));
     }
 
     public Map<String, Object> rsvps(Event ev) {

@@ -249,8 +249,8 @@ The authenticated user (`/me`). Other users are exposed as `PublicUser` (id, use
 | `authProviders` | string[] | `LOCAL`, `GOOGLE`. |
 | `locale` | string | BCP 47 language tag. |
 | `timeZone` | string | IANA time zone, used for due-date reminders. |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ### ApiKey
 
@@ -269,8 +269,8 @@ A personal API key. The `secret` is only returned once, on creation or rotation.
 | `expiresAt` | datetime | Optional expiry. |
 | `lastUsedAt` | datetime | ISO 8601 UTC timestamp. |
 | `lastUsedIp` | string | null |  |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ### WorkGroup
 
@@ -285,8 +285,8 @@ A team. Groups own projects and have a single leader.
 | `memberCount` | integer |  |
 | `projectCount` | integer |  |
 | `myRole` | string | `LEADER` or `MEMBER`. |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ### Invitation
 
@@ -318,8 +318,8 @@ A kanban project inside a working group, with columns, tasks, calendar and black
 | `settings` | object | `{ defaultColumnId, wipLimitsEnabled, allowGuestComments, ... }` |
 | `counts` | object | `{ tasks, openTasks, members, events }` |
 | `version` | integer | Optimistic-locking version, also sent as ETag. |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ```json
 {
@@ -353,7 +353,7 @@ A user's membership in a project.
 | `avatarUrl` | string | null | Per-project avatar override. |
 | `roleIds` | string[] |  |
 | `permissions` | string[] | Effective permission codes (union of roles). |
-| `joinedAt` | datetime | ISO 8601 UTC timestamp. |
+| `joinedAt` | datetime | When they joined the project. `null` if not known. |
 
 ### Role
 
@@ -410,8 +410,8 @@ A card on the board.
 | `completedAt` | datetime | ISO 8601 UTC timestamp. |
 | `archived` | boolean |  |
 | `version` | integer | Optimistic-locking version, also sent as ETag. |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ```json
 {
@@ -469,8 +469,8 @@ A comment on a task. Supports Markdown and `@mentions`.
 | `parentId` | string | null | For threaded replies. |
 | `reactions` | object | `{ "👍": ["mem_1"] }` |
 | `editedAt` | datetime | ISO 8601 UTC timestamp. |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ### ChecklistItem
 
@@ -504,8 +504,8 @@ A calendar event (meeting, milestone, deadline...).
 | `authorId` | string |  |
 | `linkedTaskIds` | string[] |  |
 | `version` | integer | Optimistic-locking version, also sent as ETag. |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ### Blackboard
 
@@ -543,8 +543,8 @@ A sticky note, image, PDF, link or reference placed on a blackboard grid. A refe
 | `reference` | object | null | `{ type: "TASK" | "EVENT" | "BLACKBOARD", id }` |
 | `creatorId` | string |  |
 | `version` | integer | Optimistic-locking version, also sent as ETag. |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ### File
 
@@ -636,8 +636,8 @@ An HTTPS endpoint that receives events.
 | `secret` | string | Signing secret, only returned on create/rotate. |
 | `active` | boolean |  |
 | `lastDelivery` | object | null | `{ status, at }` |
-| `createdAt` | datetime | When the object was created. |
-| `updatedAt` | datetime | Last modification. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
 
 ### Job
 

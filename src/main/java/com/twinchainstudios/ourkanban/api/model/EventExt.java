@@ -20,6 +20,8 @@ public class EventExt {
     @Column(length = 500) public String recurrence;
     @Column(length = 2000) public String exdates;
     public long revision;
+    /** When this row was added, which can be long after the object was created. */
     public Instant createdAt = Instant.now();
+    /** Last change to these extra fields. Read it through Views.updatedAt. */
     public Instant updatedAt = Instant.now();
 }

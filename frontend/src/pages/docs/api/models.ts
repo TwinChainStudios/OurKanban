@@ -1,7 +1,7 @@
 import { f, type Model } from './types.ts'
 
 const ts = (name: string, d = 'ISO 8601 UTC timestamp.') => f(name, 'datetime', d)
-const audit = [ts('createdAt', 'When the object was created.'), ts('updatedAt', 'Last modification.')]
+const audit = [ts('createdAt', 'When the object was created. `null` on old objects whose date was never recorded.'), ts('updatedAt', 'Last modification. `null` if not known.')]
 const version = f('version', 'integer', 'Optimistic-locking version, also sent as ETag.')
 
 export const models: Model[] = [
@@ -105,7 +105,7 @@ export const models: Model[] = [
       f('avatarUrl', 'string | null', 'Per-project avatar override.'),
       f('roleIds', 'string[]', ''),
       f('permissions', 'string[]', 'Effective permission codes (union of roles).'),
-      ts('joinedAt'),
+      ts('joinedAt', 'When they joined the project. `null` if not known.'),
     ],
   },
   {

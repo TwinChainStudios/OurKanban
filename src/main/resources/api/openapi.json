@@ -77,12 +77,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         }
       },
@@ -151,12 +151,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         }
       },
@@ -195,12 +195,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         }
       },
@@ -288,12 +288,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         },
         "example": {
@@ -351,7 +351,7 @@
           "joinedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "ISO 8601 UTC timestamp."
+            "description": "When they joined the project. `null` if not known."
           }
         }
       },
@@ -529,12 +529,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         },
         "example": {
@@ -628,12 +628,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         }
       },
@@ -734,12 +734,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         }
       },
@@ -851,12 +851,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         }
       },
@@ -1056,12 +1056,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the object was created."
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Last modification."
+            "description": "Last modification. `null` if not known."
           }
         }
       },
