@@ -19,7 +19,8 @@ import { TaskSizeSlider } from '@components/board/TaskSizeSlider'
 import { loadTaskSize, saveTaskSize } from '@lib/taskSize'
 import { BlackboardView } from '@components/board/blackboard/BlackboardView'
 import { CalendarView, type CalendarEvent } from '@components/board/CalendarView'
-import { Layout, CalendarDays, Columns, LayoutGrid, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
+import { TimelineView } from '@components/board/timeline/TimelineView'
+import { Layout, CalendarDays, ChartGantt, Columns, LayoutGrid, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
 import { Input } from '@components/shared/ui/input'
 import type { ProjectMember } from '@/types/projectMember'
 import { useAuth } from '@context/AuthContext'
@@ -32,7 +33,7 @@ if (typeof window !== 'undefined' && !(window as any).global) {
 
 // The board + calendar split view is hidden for now. Set to true to bring its tab back.
 const SHOW_SPLIT_VIEW: boolean = false
-const VIEWS = ['kanban', 'calendar', 'blackboard', ...(SHOW_SPLIT_VIEW ? ['split'] : [])]
+const VIEWS = ['kanban', 'calendar', 'timeline', 'blackboard', ...(SHOW_SPLIT_VIEW ? ['split'] : [])]
 
 export default function BoardPage() {
   const { id } = useParams()
@@ -561,19 +562,22 @@ export default function BoardPage() {
             <div className="flex flex-wrap items-center gap-3">
               <div ref={setHeaderSlot} className="contents" />
               <TabsList className="bg-card/60 border border-border" data-testid="board-tabs">
-                <TabsTrigger value="kanban" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  <Layout className="mr-2 h-4 w-4" /> Board
+                <TabsTrigger value="kanban" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                  <Layout className="mr-2 hidden h-4 w-4 sm:block" /> Board
                 </TabsTrigger>
-                <TabsTrigger value="calendar" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  <CalendarDays className="mr-2 h-4 w-4" /> Calendar
+                <TabsTrigger value="calendar" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                  <CalendarDays className="mr-2 hidden h-4 w-4 sm:block" /> Calendar
+                </TabsTrigger>
+                <TabsTrigger value="timeline" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                  <ChartGantt className="mr-2 hidden h-4 w-4 sm:block" /> Timeline
                 </TabsTrigger>
                 {SHOW_SPLIT_VIEW && (
-                  <TabsTrigger value="split" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                    <Columns className="mr-2 h-4 w-4" /> Split View
+                  <TabsTrigger value="split" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                    <Columns className="mr-2 hidden h-4 w-4 sm:block" /> Split View
                   </TabsTrigger>
                 )}
-                <TabsTrigger value="blackboard" className="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  <LayoutGrid className="mr-2 h-4 w-4" /> Blackboard
+                <TabsTrigger value="blackboard" className="px-2 text-muted-foreground sm:px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                  <LayoutGrid className="mr-2 hidden h-4 w-4 sm:block" /> Blackboard
                 </TabsTrigger>
               </TabsList>
             </div>
@@ -647,6 +651,30 @@ export default function BoardPage() {
                     setEventDraftTitle('')
                     setSelectedItemId(null)
                     setSelectedItemType(null)
+                  }}
+                />
+              </TabsContent>
+
+              <TabsContent value="timeline" className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
+                <TaskFilterBar
+                  filters={filters}
+                  onChange={setFilters}
+                  items={tasks}
+                  members={groupMembers}
+                  currentUserId={currentUserAsMember.id}
+                />
+                <TimelineView
+                  projectId={projectId}
+                  tasks={tasks}
+                  isTaskVisible={(task) => matchesTaskFilters(task, filters)}
+                  events={events}
+                  columns={columns}
+                  members={groupMembers}
+                  selectedItemId={selectedItemId}
+                  selectedItemType={selectedItemType}
+                  onSelectItem={(id, type) => {
+                    setSelectedItemId(id)
+                    setSelectedItemType(type)
                   }}
                 />
               </TabsContent>
