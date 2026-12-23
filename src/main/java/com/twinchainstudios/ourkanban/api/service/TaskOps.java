@@ -92,7 +92,7 @@ public class TaskOps {
                 if (c.isPresent()) return c.get();
             }
         }
-        List<DashboardColumn> cols = columns.findByProjectIdOrderByPosition(p.getId());
+        List<DashboardColumn> cols = columns.findByProjectIdOrderByPositionAscIdAsc(p.getId());
         if (cols.isEmpty()) throw ApiException.conflict("The project has no columns; create one first");
         return cols.get(0);
     }

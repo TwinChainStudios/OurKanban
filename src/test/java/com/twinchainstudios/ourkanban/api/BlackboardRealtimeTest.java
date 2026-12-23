@@ -12,6 +12,7 @@ import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
 import java.lang.reflect.Type;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -19,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Blackboard changes over a real WebSocket connection. */
+/** Blackboard and column changes over a real WebSocket connection. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class BlackboardRealtimeTest extends ApiTestSupport {
 
@@ -48,6 +49,28 @@ class BlackboardRealtimeTest extends ApiTestSupport {
         JsonNode n = queue.poll(5, TimeUnit.SECONDS);
         assertThat(n).as("a live message").isNotNull();
         return n;
+    }
+
+    @Test
+    void columnChangesReachOpenBoards() throws Exception {
+        User eva = user("eva");
+        String key = key(eva, "write", "admin"), web = jwt(eva);
+        String prj = project(key, "Columns");
+        String site = "/projects/" + prj.substring(4) + "/columns";
+        JsonNode before = call(web, "GET", site, null).body();
+        long a = before.at("/0/id").asLong(), b = before.at("/1/id").asLong(), c = before.at("/2/id").asLong();
+        BlockingQueue<JsonNode> updates = listen(connect(web), "/topic" + site);
+
+        assertThat(call(web, "POST", site + "/order", Map.of("ids", List.of(c, a, b))).status()).isEqualTo(204);
+        assertThat(next(updates).findValuesAsText("id")).containsExactly("" + c, "" + a, "" + b);
+        assertThat(call(web, "GET", site, null).body().at("/0/id").asLong()).isEqualTo(c);
+
+        call(key, "PUT", "/v1/projects/" + prj + "/columns/order", Map.of("columnIds", List.of("col_" + a, "col_" + b, "col_" + c)));
+        assertThat(next(updates).at("/0/id").asLong()).isEqualTo(a);
+        call(web, "POST", site, Map.of("name", "Extra"));
+        assertThat(next(updates).at("/3/name").asText()).isEqualTo("Extra");
+        call(web, "DELETE", site + "/" + b, null);
+        assertThat(next(updates)).hasSize(3);
     }
 
     @Test

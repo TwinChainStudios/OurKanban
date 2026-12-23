@@ -114,7 +114,7 @@ public class ProjectOps {
     /** Columns, labels, roles, custom fields and settings of a project, reusable as a template. */
     public Map<String, Object> structure(Project p) {
         Set<Long> done = views.doneColumnIds(p);
-        List<Object> cols = columns.findByProjectIdOrderByPosition(p.getId()).stream().map(c -> {
+        List<Object> cols = columns.findByProjectIdOrderByPositionAscIdAsc(p.getId()).stream().map(c -> {
             ColumnExt e = views.ext(c);
             return (Object) J.obj("name", c.getName(), "color", e.color, "wipLimit", e.wipLimit, "isDone", done.contains(c.getId()));
         }).toList();
@@ -148,7 +148,7 @@ public class ProjectOps {
         Map<Long, Long> columnMap = new HashMap<>();
         Object cols = s.get("columns");
         if (cols instanceof List<?> list && !list.isEmpty()) {
-            for (DashboardColumn c : columns.findByProjectIdOrderByPosition(p.getId())) {
+            for (DashboardColumn c : columns.findByProjectIdOrderByPositionAscIdAsc(p.getId())) {
                 if (c.getTasks().isEmpty()) {
                     p.getColumns().remove(c);
                     views.dropExt(com.twinchainstudios.ourkanban.api.model.ColumnExt.class, c.getId());
@@ -156,7 +156,7 @@ public class ProjectOps {
                 }
             }
             columns.flush();
-            int pos = columns.findByProjectIdOrderByPosition(p.getId()).size();
+            int pos = columns.findByProjectIdOrderByPositionAscIdAsc(p.getId()).size();
             Set<String> used = new HashSet<>();
             for (Object o : list) {
                 Map<String, Object> m = o instanceof Map<?, ?> mm ? (Map<String, Object>) mm : J.obj("name", String.valueOf(o));
@@ -219,7 +219,7 @@ public class ProjectOps {
         Map<String, Object> project = views.project(p);
         project.put("structure", structure(p));
         out.put("project", project);
-        out.put("columns", columns.findByProjectIdOrderByPosition(p.getId()).stream().map(c -> views.column(c, views.doneColumnIds(p))).toList());
+        out.put("columns", columns.findByProjectIdOrderByPositionAscIdAsc(p.getId()).stream().map(c -> views.column(c, views.doneColumnIds(p))).toList());
         out.put("labels", labels.findByProjectIdOrderByName(p.getId()).stream().map(views::label).toList());
         out.put("members", p.getMembers().stream().map(views::member).toList());
         if (include.isEmpty() || include.contains("tasks")) {
@@ -445,7 +445,7 @@ public class ProjectOps {
         Object cols = structure.remove("columns");
         Object lbls = structure.remove("labels");
         applyStructure(p, J.obj("columns", cols));
-        List<DashboardColumn> created = columns.findByProjectIdOrderByPosition(p.getId());
+        List<DashboardColumn> created = columns.findByProjectIdOrderByPositionAscIdAsc(p.getId());
         if (cols instanceof List<?> list) {
             for (int i = 0; i < list.size() && i < created.size(); i++) {
                 Object id = ((Map<String, Object>) list.get(i)).get("id");

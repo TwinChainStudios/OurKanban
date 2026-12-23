@@ -20,13 +20,13 @@ import java.util.regex.Pattern;
  *
  * CONNECT   must carry a valid "Authorization: Bearer <jwt>" native header.
  * SUBSCRIBE is only allowed to the caller's own /user queues or to
- *           /topic/projects/{id}/(tasks|events|blackboards|blackboards/live) for projects the caller belongs to.
+ *           /topic/projects/{id}/(tasks|columns|events|blackboards|blackboards/live) for projects the caller belongs to.
  * SEND      is only allowed to /app destinations by an authenticated session.
  */
 @Component
 public class JwtChannelInterceptor implements ChannelInterceptor {
 
-    private static final Pattern PROJECT_TOPIC = Pattern.compile("^/topic/projects/(\\d+)/(tasks|events|blackboards|blackboards/live)$");
+    private static final Pattern PROJECT_TOPIC = Pattern.compile("^/topic/projects/(\\d+)/(tasks|columns|events|blackboards|blackboards/live)$");
 
     private final TokenAuthenticator tokenAuthenticator;
     private final ProjectService projectService;

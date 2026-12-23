@@ -68,7 +68,7 @@ public class ProjectsController {
         Map<String, Object> m = views.project(p);
         if (expand.contains("columns")) {
             Set<Long> done = views.doneColumnIds(p);
-            m.put("columns", columns.findByProjectIdOrderByPosition(p.getId()).stream().map(c -> views.column(c, done)).toList());
+            m.put("columns", columns.findByProjectIdOrderByPositionAscIdAsc(p.getId()).stream().map(c -> views.column(c, done)).toList());
         }
         if (expand.contains("members")) m.put("members", p.getMembers().stream().map(views::member).toList());
         if (expand.contains("labels")) m.put("labels", labels.findByProjectIdOrderByName(p.getId()).stream().map(views::label).toList());
@@ -291,7 +291,7 @@ public class ProjectsController {
         Map<String, String> labelNames = labels.findByProjectIdOrderByName(p.getId()).stream()
                 .collect(Collectors.toMap(l -> Ids.enc(Ids.LABEL, l.id), l -> l.name));
         List<Object> cols = new ArrayList<>();
-        for (DashboardColumn c : columns.findByProjectIdOrderByPosition(p.getId())) {
+        for (DashboardColumn c : columns.findByProjectIdOrderByPositionAscIdAsc(p.getId())) {
             boolean isDone = done.contains(c.getId());
             List<Task> ts = c.getTasks();
             List<Map<String, Object>> mapped = views.tasks(ts, Set.of());

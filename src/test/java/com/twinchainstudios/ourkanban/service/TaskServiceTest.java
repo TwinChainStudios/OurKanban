@@ -94,7 +94,7 @@ class TaskServiceTest extends IntegrationTest {
     @Test
     void memberCanMoveUpdateAndDeleteTask() {
         Long taskId = createTask(alice, "Old title").id;
-        Long lastColumn = columnRepository.findByProjectIdOrderByPosition(project).get(2).getId();
+        Long lastColumn = columnRepository.findByProjectIdOrderByPositionAscIdAsc(project).get(2).getId();
 
         TaskMessage move = msg("MOVE", project);
         move.taskId = taskId;

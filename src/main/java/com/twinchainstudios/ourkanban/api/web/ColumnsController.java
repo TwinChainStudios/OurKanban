@@ -42,7 +42,7 @@ public class ColumnsController {
     }
 
     private List<DashboardColumn> ordered(Project p) {
-        return columns.findByProjectIdOrderByPosition(p.getId());
+        return columns.findByProjectIdOrderByPositionAscIdAsc(p.getId());
     }
 
     private void log(String event, Project p, DashboardColumn c, Diff d, Map<String, Object> data) {
@@ -107,6 +107,7 @@ public class ColumnsController {
         e.wipLimit = wip;
         if (b.has("isDone")) e.done = b.bool("isDone");
         log("column.created", p, c, null, null);
+        live.columnsChanged(p.getId(), ordered(p));
         return ResponseEntity.status(201).body(view(p, c));
     }
 
@@ -165,6 +166,7 @@ public class ColumnsController {
             e.revision++;
             columns.save(c);
             log("column.updated", p, c, d, null);
+            live.columnsChanged(p.getId(), ordered(p));
         }
         return view(p, c);
     }
@@ -208,6 +210,7 @@ public class ColumnsController {
         columns.flush();
         List<DashboardColumn> rest = new ArrayList<>(ordered(p));
         renumber(rest);
+        if (!dryRun) live.columnsChanged(p.getId(), rest);
         // A deleted default column falls back to the first column.
         Map<String, Object> settings = views.settings(p);
         if (columnId.equals(settings.get("defaultColumnId"))) {
@@ -239,6 +242,7 @@ public class ColumnsController {
             d.put("columnIds", before, after);
             activity.event("column.reordered").project(p.getWorkGroup().getId(), p.getId())
                     .subject("PROJECT", Ids.enc(Ids.PROJECT, p.getId()), p.getName()).changes(d).save();
+            live.columnsChanged(p.getId(), list);
         }
         return ListQuery.all(viewAll(p));
     }

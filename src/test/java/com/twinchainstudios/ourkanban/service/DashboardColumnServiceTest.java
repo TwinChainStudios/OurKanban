@@ -1,5 +1,7 @@
 package com.twinchainstudios.ourkanban.service;
 
+import java.util.List;
+import com.twinchainstudios.ourkanban.dto.domain.projects.CreateColumnRequest;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Tasks.TaskMessage;
 import com.twinchainstudios.ourkanban.exception.ConflictException;
 import com.twinchainstudios.ourkanban.exception.ForbiddenOperationException;
@@ -36,6 +38,34 @@ class DashboardColumnServiceTest extends IntegrationTest {
         assertThat(columnService.getColumns(project, "alice"))
                 .extracting(c -> c.name())
                 .containsExactly("TO-DO", "IN PROGRESS", "DONE");
+    }
+
+    private List<String> names() {
+        flushAndClear();
+        return columnService.getColumns(project, "alice").stream().map(c -> c.name()).toList();
+    }
+
+    @Test
+    void columnsKeepTheOrderTheyArePutIn() {
+        List<Long> ids = columnService.getColumns(project, "alice").stream().map(c -> c.id()).toList();
+        columnService.reorderColumns(project, List.of(ids.get(2), ids.get(0), ids.get(1)), "alice");
+        assertThat(names()).containsExactly("DONE", "TO-DO", "IN PROGRESS");
+
+        // Someone else's new column is not lost when an older list is saved.
+        columnService.addColumn(project, new CreateColumnRequest("NEW"), "alice");
+        columnService.reorderColumns(project, List.of(ids.get(0), 999999L, ids.get(2), ids.get(1)), "alice");
+        assertThat(names()).containsExactly("TO-DO", "DONE", "IN PROGRESS", "NEW");
+
+        // A column added after deleting one still goes last.
+        columnService.deleteColumn(project, ids.get(0), "alice");
+        columnService.addColumn(project, new CreateColumnRequest("LAST"), "alice");
+        assertThat(names()).containsExactly("DONE", "IN PROGRESS", "NEW", "LAST");
+    }
+
+    @Test
+    void nonMemberCannotReorderColumns() {
+        assertThatThrownBy(() -> columnService.reorderColumns(project, List.of(firstColumnId(project)), "mallory"))
+                .isInstanceOf(ForbiddenOperationException.class);
     }
 
     @Test

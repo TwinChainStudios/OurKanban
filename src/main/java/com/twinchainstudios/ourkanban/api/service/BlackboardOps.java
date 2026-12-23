@@ -3,6 +3,7 @@ package com.twinchainstudios.ourkanban.api.service;
 import com.twinchainstudios.ourkanban.api.core.ApiException;
 import com.twinchainstudios.ourkanban.api.core.Ids;
 import com.twinchainstudios.ourkanban.api.core.J;
+import com.twinchainstudios.ourkanban.api.core.Order;
 import com.twinchainstudios.ourkanban.api.model.TrashItem;
 import com.twinchainstudios.ourkanban.api.repo.TrashRepo;
 import com.twinchainstudios.ourkanban.exception.ConflictException;
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.function.Function;
 
 /**
  * The boards of a project: which one is main, creating, renaming, deleting and restoring
@@ -104,11 +104,11 @@ public class BlackboardOps {
     }
 
     /**
-     * Puts the project's boards in the given order. Boards it does not name (someone may have
-     * just added one) keep their order after the rest, and unknown ids are ignored.
+     * Puts the project's boards in the given order; see {@link Order#by} for boards it does
+     * not name.
      */
     public void reorder(Project p, List<Long> ids) {
-        List<Blackboard> sorted = inOrder(p.getBlackboards(), Blackboard::getId, ids);
+        List<Blackboard> sorted = Order.by(p.getBlackboards(), Blackboard::getId, ids);
         for (int i = 0; i < sorted.size(); i++) sorted.get(i).setListPosition(i);
         p.getBlackboards().sort(Comparator.comparing(Blackboard::getListPosition));
         boards.flush();
@@ -133,7 +133,7 @@ public class BlackboardOps {
 
     /** Same rules as {@link #reorder} for the elements in a board's shelf. */
     public void reorderShelf(Blackboard b, List<Long> ids) {
-        List<BlackboardElement> sorted = inOrder(shelf(b), BlackboardElement::getId, ids);
+        List<BlackboardElement> sorted = Order.by(shelf(b), BlackboardElement::getId, ids);
         List<BlackboardElement> moved = new ArrayList<>();
         for (int i = 0; i < sorted.size(); i++) {
             if (sorted.get(i).getShelfPosition() == i) continue;
@@ -142,13 +142,6 @@ public class BlackboardOps {
         }
         elements.flush();
         moved.forEach(live::elementSaved);
-    }
-
-    private static <T> List<T> inOrder(List<T> items, Function<T, Long> id, List<Long> ids) {
-        Map<Long, Integer> place = new HashMap<>();
-        for (Long i : ids) place.putIfAbsent(i, place.size());
-        // The sort is stable, so items that are not named stay in their current order.
-        return items.stream().sorted(Comparator.comparing(t -> place.getOrDefault(id.apply(t), Integer.MAX_VALUE))).toList();
     }
 
     public void makeMain(Project p, Blackboard target) {

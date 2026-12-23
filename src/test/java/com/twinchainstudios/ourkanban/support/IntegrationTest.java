@@ -63,7 +63,7 @@ public abstract class IntegrationTest {
     }
 
     protected Long firstColumnId(Long projectId) {
-        return columnRepository.findByProjectIdOrderByPosition(projectId).get(0).getId();
+        return columnRepository.findByProjectIdOrderByPositionAscIdAsc(projectId).get(0).getId();
     }
 
     protected UserPrincipal principal(User user) {
