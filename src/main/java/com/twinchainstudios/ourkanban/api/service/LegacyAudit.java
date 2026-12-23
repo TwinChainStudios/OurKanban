@@ -173,6 +173,8 @@ public class LegacyAudit implements HandlerInterceptor {
             }
             case "DashboardColumnController.addColumn" ->
                     new Entry("column.created", "COLUMN", Ids.enc(Ids.COLUMN, bodyId), str(body.get("name")), groupId, projectId, null, null);
+            case "DashboardColumnController.reorderColumns" ->
+                    new Entry("column.reordered", "PROJECT", Ids.enc(Ids.PROJECT, projectId), projectName, groupId, projectId, null, null);
             case "DashboardColumnController.deleteColumn" ->
                     new Entry("column.deleted", "COLUMN", Ids.enc(Ids.COLUMN, num(v.get("columnIndex"))), before == null ? null : str(before.get("columnName")), groupId, projectId, null, null);
             case "ProjectMemberController.updateDisplayName" ->

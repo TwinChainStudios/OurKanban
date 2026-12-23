@@ -194,7 +194,7 @@ Register an HTTPS endpoint to receive events as they happen (`POST /webhooks`). 
 Two ways to receive live changes without polling. The SSE stream emits the same event objects as webhooks; the WebSocket channel is what the web app uses.
 
 - **Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.
-- **WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/events`, `/blackboards` or `/blackboards/live`.
+- **WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` (the ordered list, after any change to it), `/events`, `/blackboards` or `/blackboards/live`.
 - `/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.
 - Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.
 

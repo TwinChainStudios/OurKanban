@@ -1,11 +1,14 @@
 import type { EventDto, EventMessage, TaskDto, TaskMessage } from "@/components/webSockets/useStomp";
 import type { BlackboardLiveMessage, BlackboardUpdate } from "@/types/blackboard";
+import type { BoardColumn } from "@/types/board";
 import { getMe } from "@/api/account/authAPI";
 import { TOKEN_STORAGE_KEY } from "@/constants";
 import { Client } from "@stomp/stompjs";
 import SockJS from "sockjs-client";
 
 export type TaskListener = (message: TaskDto) => void;
+/** The complete list in order, without tasks. */
+export type ColumnsListener = (columns: BoardColumn[]) => void;
 export type EventListener = (message: EventDto) => void;
 export type BlackboardUpdateListener = (message: BlackboardUpdate) => void;
 export type BlackboardLiveListener = (message: BlackboardLiveMessage) => void;
@@ -17,6 +20,7 @@ class StompService {
     private activeProjectId: number | null = null;
     private connectionListeners = new Set<(connected: boolean) => void>();
     private taskListeners = new Set<TaskListener>();
+    private columnsListeners = new Set<ColumnsListener>();
     private eventListeners = new Set<EventListener>();
     private blackboardUpdateListeners = new Set<BlackboardUpdateListener>();
     private blackboardLiveListeners = new Set<BlackboardLiveListener>();
@@ -57,6 +61,11 @@ class StompService {
                     this.client?.subscribe(`/topic/projects/${subscriptionProjectId}/tasks`, (msg) => {
                         const dto = JSON.parse(msg.body);
                         this.taskListeners.forEach((listener) => listener(dto));
+                    });
+
+                    this.client?.subscribe(`/topic/projects/${subscriptionProjectId}/columns`, (msg) => {
+                        const columns = JSON.parse(msg.body);
+                        this.columnsListeners.forEach((listener) => listener(columns));
                     });
 
                     this.client?.subscribe(`/topic/projects/${subscriptionProjectId}/events`, (msg) => {
@@ -161,6 +170,13 @@ class StompService {
 
         return () => {
             this.taskListeners.delete(listener);
+        };
+    }
+
+    subscribeColumns(listener: ColumnsListener) {
+        this.columnsListeners.add(listener);
+        return () => {
+            this.columnsListeners.delete(listener);
         };
     }
 

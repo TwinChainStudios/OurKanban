@@ -2,6 +2,7 @@ package com.twinchainstudios.ourkanban.controller.domain;
 
 import com.twinchainstudios.ourkanban.dto.domain.projects.ColumnResponse;
 import com.twinchainstudios.ourkanban.dto.domain.projects.CreateColumnRequest;
+import com.twinchainstudios.ourkanban.dto.domain.projects.ReorderRequest;
 import com.twinchainstudios.ourkanban.service.domain.DashboardColumnService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -33,6 +34,15 @@ public class DashboardColumnController {
             @Valid @RequestBody CreateColumnRequest request,
             Authentication authentication) {
         return ResponseEntity.ok(dashboardColumnService.addColumn(projectId, request, authentication.getName()));
+    }
+
+    @PostMapping("/order")
+    public ResponseEntity<Void> reorderColumns(
+            @PathVariable Long projectId,
+            @Valid @RequestBody ReorderRequest request,
+            Authentication authentication) {
+        dashboardColumnService.reorderColumns(projectId, request.ids(), authentication.getName());
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("{columnIndex}") 

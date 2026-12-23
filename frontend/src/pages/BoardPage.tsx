@@ -1,8 +1,8 @@
 import { priorityStyle } from '@lib/priorityStyles'
 import { useEffect, useState, useRef, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { getProjectDetails } from '@api/homeManagement/projectAPI'
-import { getColumns } from '@api/board/columnAPI'
+import { getColumns, reorderColumns } from '@api/board/columnAPI'
 import { getEvents } from '@api/board/eventAPI'
 import { getMe } from '@/api/account/authAPI'
 import { useStomp, type EventDto, type TaskDto } from '../components/webSockets/useStomp'
@@ -32,6 +32,7 @@ if (typeof window !== 'undefined' && !(window as any).global) {
 
 // The board + calendar split view is hidden for now. Set to true to bring its tab back.
 const SHOW_SPLIT_VIEW: boolean = false
+const VIEWS = ['kanban', 'calendar', 'blackboard', ...(SHOW_SPLIT_VIEW ? ['split'] : [])]
 
 export default function BoardPage() {
   const { id } = useParams()
@@ -84,6 +85,22 @@ export default function BoardPage() {
 
   const selectedTask = selectedItemType === 'task' ? tasks.find((t) => t.id === selectedItemId) || null : null
   const selectedEvent = selectedItemType === 'event' ? events.find((e) => e.id === selectedItemId) || null : null
+  // The open tab is in the URL (?view=calendar), so it survives a reload.
+  // Without it, a link to a blackboard (?board=3) opens that tab.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedView = searchParams.get('view') ?? (searchParams.has('board') ? 'blackboard' : 'kanban')
+  const view = VIEWS.includes(requestedView) ? requestedView : 'kanban'
+
+  function openView(next: string) {
+    setSearchParams(
+      (prev) => {
+        prev.set('view', next)
+        return prev
+      },
+      { replace: true }
+    )
+  }
+
   // Where the open tab can put its own controls, next to the tabs.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
   const mainBoardRef = useRef<HTMLDivElement>(null)
@@ -192,6 +209,26 @@ export default function BoardPage() {
       return [...prev, mappedTask]
     })
   }, [])
+
+  // Columns added, moved, renamed or deleted by anyone. Their tasks have their own messages.
+  useEffect(
+    () =>
+      stompService.subscribeColumns((list) =>
+        setColumns((prev) => list.map((col) => ({ ...prev.find((c) => c.id === col.id), ...col })))
+      ),
+    []
+  )
+
+  async function handleReorderColumns(ids: number[]) {
+    const place = (col: BoardColumn) => (ids.includes(col.id) ? ids.indexOf(col.id) : ids.length)
+    setColumns((prev) => [...prev].sort((a, b) => place(a) - place(b)).map((col, position) => ({ ...col, position })))
+    try {
+      await reorderColumns(projectId, ids)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save the column order')
+      void loadData()
+    }
+  }
 
   async function loadData() {
     setLoading(true)
@@ -512,7 +549,7 @@ export default function BoardPage() {
       <TopBar />
 
       <div ref={mainBoardRef} className="flex flex-1 flex-col mx-auto w-full max-w-[1800px] px-6 py-6 md:px-10 overflow-clip">
-        <Tabs defaultValue="kanban" className="flex flex-1 flex-col overflow-clip">
+        <Tabs value={view} onValueChange={openView} className="flex flex-1 flex-col overflow-clip">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between shrink-0 mb-6">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Project</p>
@@ -575,6 +612,7 @@ export default function BoardPage() {
                   }}
                   onTasksChange={setTasks}
                   onColumnsChanged={loadData}
+                  onReorderColumns={handleReorderColumns}
                   onCreateTask={handleCreateTask}
                   onMoveTask={handleMoveTask}
                 />
@@ -628,6 +666,7 @@ export default function BoardPage() {
                     }}
                     onTasksChange={setTasks}
                     onColumnsChanged={loadData}
+                    onReorderColumns={handleReorderColumns}
                     onCreateTask={handleCreateTask}
                     onMoveTask={handleMoveTask}
                   />

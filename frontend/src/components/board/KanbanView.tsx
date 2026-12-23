@@ -62,6 +62,7 @@ interface Props {
   onSelectTaskId: (taskId: string | null) => void
   onTasksChange: (tasks: Task[]) => void
   onColumnsChanged: () => void
+  onReorderColumns: (columnIds: number[]) => void
   onCreateTask?: (columnId: number, taskData: Omit<Task, 'id' | 'columnId' | 'author'>) => void
   onMoveTask?: (taskId: string, newColumnId: number, positionX: number, positionY: number) => boolean | void
 }
@@ -98,6 +99,7 @@ export function KanbanView({
   onSelectTaskId,
   onTasksChange,
   onColumnsChanged,
+  onReorderColumns,
   onCreateTask,
   onMoveTask,
 }: Props) {
@@ -114,9 +116,11 @@ export function KanbanView({
   const boardRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
 
+  // Changes by others wait until the drag ends, because it needs a list that stays still.
+  const [dragging, setDragging] = useState(false)
   useEffect(() => {
-    setBoardColumns(columns.length > 0 ? columns : defaultColumns)
-  }, [columns])
+    if (!dragging) setBoardColumns(columns.length > 0 ? columns : defaultColumns)
+  }, [columns, dragging])
 
   const handlePointerMove = useCallback((e: PointerEvent) => {
     if (!activeDraggingTaskIdRef.current || !onMoveTask || !boardRef.current) return
@@ -143,6 +147,7 @@ export function KanbanView({
   }, [handlePointerMove])
 
   function onDragStart(start: DragStart) {
+    setDragging(true)
     if (start.type === 'TASK') {
       const task = tasks.find((t) => t.id === start.draggableId)
       activeDraggingTaskIdRef.current = start.draggableId
@@ -160,6 +165,7 @@ export function KanbanView({
   }
 
   function onDragEnd(result: DropResult) {
+    setDragging(false)
     const draggingId = activeDraggingTaskIdRef.current
     activeDraggingTaskIdRef.current = null
     activeDraggingColumnIdRef.current = null
@@ -188,8 +194,9 @@ export function KanbanView({
       newCols.splice(destination.index, 0, reorderedCol)
 
       setBoardColumns(
-        newCols.map((col, idx) => ({ ...col, position: (idx + 1) * 10 }))
+        newCols.map((col, idx) => ({ ...col, position: idx }))
       )
+      if (columns.length > 0) onReorderColumns(newCols.map((col) => col.id))
       return
     }
 

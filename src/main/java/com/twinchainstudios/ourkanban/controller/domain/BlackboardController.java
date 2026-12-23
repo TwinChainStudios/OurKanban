@@ -1,6 +1,7 @@
 package com.twinchainstudios.ourkanban.controller.domain;
 
 import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.*;
+import com.twinchainstudios.ourkanban.dto.domain.projects.ReorderRequest;
 import com.twinchainstudios.ourkanban.model.domain.GridEdge;
 import com.twinchainstudios.ourkanban.service.domain.BlackboardService;
 import jakarta.validation.Valid;
