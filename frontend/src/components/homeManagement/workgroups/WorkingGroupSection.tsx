@@ -5,7 +5,6 @@ import { Plus, Users, LogOut, ChevronDown } from 'lucide-react'
 import { ProjectCard } from '@components/homeManagement/projects/ProjectCard'
 import { ParticipantsDialog } from '@components/homeManagement/workgroups/ParticipantsDialog'
 import { leaveWorkGroup } from '@api/homeManagement/workGroupAPI'
-import { toast } from 'sonner'
 import { cn } from '@lib/utils'
 import { ConfirmActionDialog } from '@components/homeManagement/ConfirmActionDialog'
 import { useAuth } from '@/context/AuthContext'
@@ -22,16 +21,15 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
   const [participantsOpen, setParticipantsOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(initiallyCollapsed)
   const [leaveOpen, setLeaveOpen] = useState(false)
-    const { user } = useAuth()
+  const { user } = useAuth()
+  // The last member's group is deleted when they leave, so its projects have to go first.
+  const onlyMember = group.members.length === 1
+  const blocked = onlyMember && group.projects.length > 0
 
   async function handleLeave() {
-    try {
-      await leaveWorkGroup(group.id)
-      toast.success('Left group')
-      onChanged()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to leave group')
-    }
+    // The dialog reports the result, so a failure must reach it.
+    await leaveWorkGroup(group.id)
+    onChanged()
   }
   function handleCreateProject() {
 
@@ -114,15 +112,26 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
         open={leaveOpen}
         onOpenChange={setLeaveOpen}
         title="Leave working group"
-        description={
+        blocked={blocked}
+        description={blocked ? (
+          <>
+            You are the only member of{' '}
+            <span className="text-foreground-secondary">{group.name}</span>{' '}
+            and it still has {group.projects.length} project{group.projects.length === 1 ? '' : 's'}. Delete{' '}
+            {group.projects.length === 1 ? 'it' : 'them'} or invite someone before leaving.
+          </>
+        ) : (
           <>
             Leave{' '}
             <span className="text-foreground-secondary">
               {group.name}
             </span>
-            ? You will lose access to all projects in this group.
+            ?{' '}
+            {onlyMember
+              ? 'You are its only member, so the group will be deleted.'
+              : 'You will lose access to all projects in this group.'}
           </>
-        }
+        )}
         confirmText="Leave"
         successMessage="Successfully left working group"
         errorMessage="Failed to leave working group"

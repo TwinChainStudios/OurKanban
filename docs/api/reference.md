@@ -1135,6 +1135,8 @@ Returns: `204`
 **Leave a group (leaders must transfer first)**  
 operationId: `leaveWorkGroup` · scope: `workgroups:write`
 
+When its only member leaves, the group is deleted. If it still has projects the answer is `409`: delete them first.
+
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `workGroupId` | path | string | yes | ID |

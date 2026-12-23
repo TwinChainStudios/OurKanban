@@ -8,7 +8,6 @@ import { recordGroupOpened, recordProjectOpened } from '@lib/recentActivity'
 import { useAuth } from '@/context/AuthContext'
 import { ConfirmActionDialog } from '../ConfirmActionDialog'
 import { deleteProject } from '@/api/homeManagement/projectAPI'
-import { toast } from 'sonner'
 interface Props {
   project: ProjectSummary
   canManage: boolean
@@ -29,13 +28,9 @@ export const ProjectCard: React.FC<Props> = ({ project, canManage, onChanged }) 
     }
   }
   async function handleDelete() {
-     try {
-      await deleteProject(project.id)
-      toast.success('Project deleted')
-      onChanged()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete project')
-    }
+    // The dialog reports the result, so a failure must reach it.
+    await deleteProject(project.id)
+    onChanged()
   }
 
   return (

@@ -26,6 +26,9 @@ interface Props {
   errorMessage?: string
 
   testId?: string
+
+  /** The action can't be done now: the description says why and there is nothing to confirm. */
+  blocked?: boolean
 }
 
 export const ConfirmActionDialog: React.FC<Props> = ({
@@ -39,6 +42,7 @@ export const ConfirmActionDialog: React.FC<Props> = ({
   successMessage,
   errorMessage = 'Something went wrong',
   testId,
+  blocked = false,
 }) => {
   const [busy, setBusy] = useState(false)
 
@@ -85,16 +89,18 @@ export const ConfirmActionDialog: React.FC<Props> = ({
             disabled={busy}
             className="text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
           >
-            {cancelText}
+            {blocked ? 'Close' : cancelText}
           </Button>
 
-          <Button
-            onClick={handleConfirm}
-            disabled={busy}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            {confirmText}
-          </Button>
+          {!blocked && (
+            <Button
+              onClick={handleConfirm}
+              disabled={busy}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {confirmText}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
