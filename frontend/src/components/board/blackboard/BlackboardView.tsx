@@ -51,12 +51,14 @@ interface Props {
   currentUser: Member
   /** Place next to the page's tabs for the controls shown while not editing. */
   headerSlot: HTMLElement | null
+  /** Shares the screen with another view, so the side panels stay at the edges of this one. */
+  inPane?: boolean
 }
 
 /** How many nested boards the path at the top remembers. */
 const MAX_TRAIL = 20
 
-export function BlackboardView({ project, currentUser, headerSlot }: Props) {
+export function BlackboardView({ project, currentUser, headerSlot, inPane = false }: Props) {
   // The open board is in the URL (?board=5), so it survives a reload and can be shared.
   // Without one, or if it was deleted, the main board is open.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -729,7 +731,7 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
 
   return (
     // On wide screens the view takes exactly the height left on the page, so board and shelf are both in sight.
-    <div className="relative flex-1 md:min-h-[30rem]" data-testid="blackboard-view">
+    <div className={`relative flex-1 ${inPane ? 'overflow-clip' : 'md:min-h-[30rem]'}`} data-testid="blackboard-view">
       <div className="flex flex-col gap-4 md:absolute md:inset-0 md:flex-row">
         {editing && sidebar}
 
@@ -894,10 +896,10 @@ export function BlackboardView({ project, currentUser, headerSlot }: Props) {
 
       {!editing && (
         <>
-          <EdgePanel side="left" label="Blackboards" icon={LayoutGrid}>
+          <EdgePanel side="left" inPane={inPane} label="Blackboards" icon={LayoutGrid}>
             {sidebar}
           </EdgePanel>
-          <EdgePanel side="right" label="Shelf" icon={Layers} count={shelvedElements.length}>
+          <EdgePanel side="right" inPane={inPane} label="Shelf" icon={Layers} count={shelvedElements.length}>
             {shelf}
           </EdgePanel>
           {headerSlot &&
