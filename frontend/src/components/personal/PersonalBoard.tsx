@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { DragDropContext, Draggable, Droppable, type DragStart, type DropResult } from '@hello-pangea/dnd'
 import { ArrowRight, Ban } from 'lucide-react'
 import { BoardScrollbar } from '@components/board/BoardScrollbar'
+import { AddLane } from '@components/personal/AddLane'
+import { LaneName } from '@components/personal/LaneName'
 import type { Task } from '@components/board/KanbanView'
 import { TaskCard } from '@components/board/TaskCard'
 import { dropColumn, laneTitle, type Lane } from '@lib/personalLanes'
@@ -20,6 +22,8 @@ interface Props {
   onHoldTask: (task: Task) => void
   /** Also called when the task is let go where it was, with the column it already had. */
   onMoveTask: (task: Task, columnId: number) => void
+  onRenameLane: (index: number, name: string) => void
+  onAddLane: () => void
 }
 
 /** The tasks of every project on one board. A task only fits in lanes that have a column of its project. */
@@ -34,6 +38,8 @@ export function PersonalBoard({
   onSelectTask,
   onHoldTask,
   onMoveTask,
+  onRenameLane,
+  onAddLane,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   // Changes by others wait until the drag ends, because it needs lists that stay still.
@@ -92,8 +98,12 @@ export function PersonalBoard({
               >
                 <header className="shrink-0 border-b border-border px-4 py-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="truncate font-heading text-sm font-medium uppercase tracking-[0.15em] text-foreground-secondary">
-                      {laneTitle(lane, index)}
+                    <h2 className="-ml-2 flex min-w-0 flex-1">
+                      <LaneName
+                        title={laneTitle(lane, index)}
+                        onRename={(name) => onRenameLane(index, name)}
+                        className="uppercase tracking-[0.15em] focus:normal-case"
+                      />
                     </h2>
                     <span className="text-xs tabular-nums text-muted-foreground">{visible.length}</span>
                   </div>
@@ -157,6 +167,7 @@ export function PersonalBoard({
               </section>
             )
           })}
+          <AddLane count={shown.lanes.length} onAdd={onAddLane} />
         </div>
       </DragDropContext>
     </div>

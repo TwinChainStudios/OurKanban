@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd'
 import { EyeOff, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { BoardScrollbar } from '@components/board/BoardScrollbar'
+import { AddLane } from '@components/personal/AddLane'
+import { LaneName } from '@components/personal/LaneName'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,10 +11,12 @@ import {
   DropdownMenuTrigger,
 } from '@components/shared/ui/dropdown-menu'
 import {
+  addLane,
   laneTitle,
   moveLane,
   placeColumn,
   removeLane,
+  renameLane,
   type LaneColumn,
   type LanePlace,
   type PersonalBoard,
@@ -21,6 +25,8 @@ import type { ProjectTags } from '@lib/projectTags'
 
 interface Props {
   board: PersonalBoard
+  /** With as many as this, none can be removed. */
+  minLanes: number
   projects: ProjectTags
   onChange: (board: PersonalBoard) => void
 }
@@ -28,7 +34,7 @@ interface Props {
 const HIDDEN = 'hidden'
 
 /** Chooses which columns of which projects go in each lane of the personal board. */
-export function LaneOrganizer({ board, projects, onChange }: Props) {
+export function LaneOrganizer({ board, minLanes, projects, onChange }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const { lanes, hidden } = board
 
@@ -41,10 +47,6 @@ export function LaneOrganizer({ board, projects, onChange }: Props) {
     if (destination.droppableId === source.droppableId && destination.index === source.index) return
     const to: LanePlace = destination.droppableId === HIDDEN ? HIDDEN : Number(destination.droppableId)
     onChange(placeColumn(board, Number(draggableId), to, destination.index))
-  }
-
-  function rename(index: number, name: string) {
-    onChange({ ...board, lanes: lanes.map((lane, i) => (i === index ? { ...lane, name: name.trim() || null } : lane)) })
   }
 
   return (
@@ -82,23 +84,21 @@ export function LaneOrganizer({ board, projects, onChange }: Props) {
                         >
                           <GripVertical className="h-4 w-4" />
                         </span>
-                        <LaneName
-                          key={`${index} ${lane.name}`}
-                          name={lane.name}
-                          placeholder={`Column ${index + 1}`}
-                          onRename={(name) => rename(index, name)}
-                        />
-                        {lanes.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => onChange(removeLane(board, index))}
-                            aria-label={`Remove ${laneTitle(lane, index)}`}
-                            title="Remove. Its project columns go to Not on the board."
-                            className="rounded-full p-2 text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
+                        <LaneName title={laneTitle(lane, index)} onRename={(name) => onChange(renameLane(board, index, name))} />
+                        <button
+                          type="button"
+                          onClick={() => onChange(removeLane(board, index))}
+                          disabled={lanes.length <= minLanes}
+                          aria-label={`Remove ${laneTitle(lane, index)}`}
+                          title={
+                            lanes.length > minLanes
+                              ? 'Remove. Its project columns go to Not on the board.'
+                              : `One of your projects has ${minLanes} columns, so there can't be fewer here.`
+                          }
+                          className="rounded-full p-2 text-muted-foreground transition enabled:hover:bg-accent enabled:hover:text-accent-foreground disabled:opacity-30"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </header>
                       <ColumnList id={String(index)} columns={lane.columns} projects={projects} />
                       <AddColumn
@@ -113,16 +113,7 @@ export function LaneOrganizer({ board, projects, onChange }: Props) {
               ))}
               {provided.placeholder}
 
-              <button
-                type="button"
-                onClick={() => onChange({ ...board, lanes: [...lanes, { name: null, columns: [] }] })}
-                disabled={lanes.length >= 50}
-                className="flex h-12 w-44 shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition hover:border-border-hover hover:text-foreground-secondary"
-                data-testid="add-lane"
-              >
-                <Plus className="h-4 w-4" />
-                Add column
-              </button>
+              <AddLane count={lanes.length} onAdd={() => onChange(addLane(board))} />
 
               <section
                 className="flex w-72 shrink-0 flex-col rounded-xl border border-dashed border-border"
@@ -140,22 +131,6 @@ export function LaneOrganizer({ board, projects, onChange }: Props) {
         </Droppable>
       </DragDropContext>
     </div>
-  )
-}
-
-function LaneName({ name, placeholder, onRename }: { name: string | null; placeholder: string; onRename: (name: string) => void }) {
-  const [draft, setDraft] = useState(name ?? '')
-  return (
-    <input
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft.trim() !== (name ?? '') && onRename(draft)}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      maxLength={60}
-      placeholder={placeholder}
-      aria-label={`Name of ${placeholder}`}
-      className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 font-heading text-sm font-medium text-foreground-secondary outline-none placeholder:text-muted-foreground hover:border-border focus:border-border focus:bg-background focus-visible:ring-2 focus-visible:ring-ring"
-    />
   )
 }
 

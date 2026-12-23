@@ -14,6 +14,9 @@ export interface Lane {
   columns: LaneColumn[]
 }
 
+/** What a new project's own columns are called. The lanes after them are "Column 4", "Column 5"... */
+const DEFAULT_NAMES = ['TO-DO', 'IN PROGRESS', 'DONE']
+
 /** Every column of every project is in one lane or in `hidden`. */
 export interface PersonalBoard {
   lanes: Lane[]
@@ -23,7 +26,8 @@ export interface PersonalBoard {
 /**
  * Places the columns as the user arranged them. The ones they haven't placed go by their order in
  * the project: first columns in the first lane, and so on. That is all of them until the user
- * arranges the board, and later only the columns created since.
+ * arranges the board, and later only the columns created since. There are never fewer lanes than
+ * columns in the project with the most, so that each of its columns can have its own.
  */
 export function buildBoard(projects: PersonalProject[], layout: PersonalLayout | null): PersonalBoard {
   const unplaced = new Map<number, LaneColumn>()
@@ -37,20 +41,21 @@ export function buildBoard(projects: PersonalProject[], layout: PersonalLayout |
       return column ? [column] : []
     })
 
-  const laneCount = layout?.lanes.length ?? Math.max(0, ...projects.map((project) => project.columns.length))
-  const lanes: Lane[] = Array.from({ length: laneCount }, (_, i) => ({
-    name: layout?.lanes[i].name ?? null,
-    columns: take(layout?.lanes[i].columnIds ?? []),
-  }))
+  const lanes: Lane[] = (layout?.lanes ?? []).map(({ name, columnIds }) => ({ name, columns: take(columnIds) }))
+  while (lanes.length < minLanes(projects)) lanes.push(emptyLane(lanes))
   const hidden = take(layout?.hidden ?? [])
 
   for (const project of projects) {
     project.columns.forEach((column, i) => {
       const [added] = take([column.id])
-      if (added) lanes[Math.min(i, laneCount - 1)].columns.push(added)
+      if (added) lanes[i].columns.push(added)
     })
   }
   return { lanes, hidden }
+}
+
+export function minLanes(projects: PersonalProject[]): number {
+  return Math.max(0, ...projects.map((project) => project.columns.length))
 }
 
 export function toLayout({ lanes, hidden }: PersonalBoard): PersonalLayout {
@@ -60,8 +65,41 @@ export function toLayout({ lanes, hidden }: PersonalBoard): PersonalLayout {
   }
 }
 
+function defaultName(index: number): string {
+  return DEFAULT_NAMES[index] ?? `Column ${index + 1}`
+}
+
 export function laneTitle(lane: Lane, index: number): string {
-  return lane.name ?? `Column ${index + 1}`
+  return lane.name ?? defaultName(index)
+}
+
+/** An empty name brings back the default one. */
+export function renameLane(board: PersonalBoard, index: number, name: string): PersonalBoard {
+  const chosen = name.trim()
+  return {
+    ...board,
+    lanes: board.lanes.map((lane, i) =>
+      i === index ? { ...lane, name: chosen && chosen !== defaultName(index) ? chosen : null } : lane,
+    ),
+  }
+}
+
+/** One to go after the others, without repeating a name. */
+function emptyLane(lanes: Lane[]): Lane {
+  const taken = new Set(lanes.map(laneTitle))
+  if (!taken.has(defaultName(lanes.length))) return { name: null, columns: [] }
+  let number = lanes.length + 1
+  while (taken.has(`Column ${number}`)) number++
+  return { name: `Column ${number}`, columns: [] }
+}
+
+export function addLane(board: PersonalBoard): PersonalBoard {
+  return { ...board, lanes: [...board.lanes, emptyLane(board.lanes)] }
+}
+
+/** Default names depend on the position, so they are kept before lanes change places. */
+function keepNames(lanes: Lane[]): Lane[] {
+  return lanes.map((lane, i) => ({ ...lane, name: laneTitle(lane, i) }))
 }
 
 /** Where a task ends up when it is dropped on a lane: a column of its own project, if the lane has one. */
@@ -90,13 +128,13 @@ export function placeColumn(board: PersonalBoard, columnId: number, to: LanePlac
 /** The columns of the lane are left out of the board, not deleted. */
 export function removeLane(board: PersonalBoard, index: number): PersonalBoard {
   return {
-    lanes: board.lanes.filter((_, i) => i !== index),
+    lanes: keepNames(board.lanes).filter((_, i) => i !== index),
     hidden: [...board.hidden, ...board.lanes[index].columns],
   }
 }
 
 export function moveLane(board: PersonalBoard, from: number, to: number): PersonalBoard {
-  const lanes = [...board.lanes]
+  const lanes = keepNames(board.lanes)
   lanes.splice(to, 0, ...lanes.splice(from, 1))
   return { ...board, lanes }
 }

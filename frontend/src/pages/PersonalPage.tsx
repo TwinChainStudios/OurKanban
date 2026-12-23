@@ -26,7 +26,7 @@ import { Tabs, TabsContent } from '@components/shared/ui/tabs'
 import stompService from '@components/webSockets/StompService'
 import type { EventMessage, TaskMessage } from '@components/webSockets/useStomp'
 import { useAuth } from '@context/AuthContext'
-import { buildBoard, laneTitle, toLayout } from '@lib/personalLanes'
+import { addLane, buildBoard, laneTitle, minLanes, renameLane, toLayout, type PersonalBoard as Board } from '@lib/personalLanes'
 import { projectTags } from '@lib/projectTags'
 import { NO_FILTERS, matchesTaskFilters, type TaskFilters } from '@lib/taskFilters'
 import { loadTaskSize, saveTaskSize } from '@lib/taskSize'
@@ -104,6 +104,8 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
   const selectedProject = projects.find((project) => project.id === (selectedTask ?? selectedEvent)?.projectId)
 
   const scope = filters.people.length === 0 ? 'all' : filters.people.join() === String(userId) ? 'mine' : null
+
+  const saveBoard = (next: Board) => saveLayout(toLayout(next))
 
   function deleteTask(taskId: string) {
     const task = tasks.find((t) => t.id === taskId)
@@ -250,7 +252,7 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
     switch (shown) {
       case 'kanban':
         return organizing ? (
-          <LaneOrganizer board={board} projects={tags} onChange={(next) => saveLayout(toLayout(next))} />
+          <LaneOrganizer board={board} minLanes={minLanes(projects)} projects={tags} onChange={saveBoard} />
         ) : (
           <PersonalBoard
             lanes={board.lanes}
@@ -263,6 +265,8 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
             onSelectTask={(id) => selectItem(id, 'task')}
             onHoldTask={holdTask}
             onMoveTask={moveTask}
+            onRenameLane={(index, name) => saveBoard(renameLane(board, index, name))}
+            onAddLane={() => saveBoard(addLane(board))}
           />
         )
       case 'calendar':
