@@ -3,53 +3,17 @@ package com.twinchainstudios.ourkanban.api;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.twinchainstudios.ourkanban.model.auth.User;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
-import org.springframework.messaging.simp.stomp.*;
-import org.springframework.web.socket.WebSocketHttpHeaders;
-import org.springframework.web.socket.client.standard.StandardWebSocketClient;
-import org.springframework.web.socket.messaging.WebSocketStompClient;
+import org.springframework.messaging.simp.stomp.StompSession;
 
-import java.lang.reflect.Type;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Blackboard and column changes over a real WebSocket connection. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class BlackboardRealtimeTest extends ApiTestSupport {
-
-    @LocalServerPort int port;
-
-    private StompSession connect(String jwt) throws Exception {
-        WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
-        client.setMessageConverter(new MappingJackson2MessageConverter());
-        StompHeaders headers = new StompHeaders();
-        headers.add("Authorization", jwt);
-        return client.connectAsync("ws://localhost:" + port + "/ws/websocket", new WebSocketHttpHeaders(), headers,
-                new StompSessionHandlerAdapter() {}).get(10, TimeUnit.SECONDS);
-    }
-
-    private BlockingQueue<JsonNode> listen(StompSession session, String topic) throws Exception {
-        BlockingQueue<JsonNode> queue = new LinkedBlockingQueue<>();
-        session.subscribe(topic, new StompFrameHandler() {
-            @Override public Type getPayloadType(StompHeaders headers) { return JsonNode.class; }
-            @Override public void handleFrame(StompHeaders headers, Object payload) { queue.add((JsonNode) payload); }
-        });
-        Thread.sleep(300); // the simple broker sends no receipts
-        return queue;
-    }
-
-    private static JsonNode next(BlockingQueue<JsonNode> queue) throws Exception {
-        JsonNode n = queue.poll(5, TimeUnit.SECONDS);
-        assertThat(n).as("a live message").isNotNull();
-        return n;
-    }
+class BlackboardRealtimeTest extends RealtimeTestSupport {
 
     @Test
     void columnChangesReachOpenBoards() throws Exception {

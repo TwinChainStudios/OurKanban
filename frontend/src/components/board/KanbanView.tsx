@@ -22,18 +22,20 @@ import {
   EllipsisVertical,
   Grip,
   GripVertical,
-  User as UserIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useMediaQuery } from '@hooks/useMediaQuery'
 import { taskAppearance } from '@lib/taskSize'
+import { getInitials } from '@lib/initials'
 import { LAYOUT_LABELS, layoutTracks, loadLayouts, nextLayout, saveLayout, type ColumnLayout } from '@lib/columnLayout'
 import { BoardScrollbar } from './BoardScrollbar'
+import { TaskCard } from './TaskCard'
 
 export type Priority = 'low' | 'medium' | 'high'
 
 export interface Task {
   id: string
+  projectId?: number
   columnId: number
   title: string
   description: string
@@ -75,17 +77,6 @@ const defaultColumns: BoardColumn[] = [
 
 // The dots show how many tasks sit side by side.
 const LAYOUT_ICONS = { single: EllipsisVertical, double: GripVertical, square: Grip }
-
-function getInitials(name?: string) {
-  if (!name) return ''
-  return name
-    .trim()
-    .split(/\s+/)
-    .map((n) => n[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
-}
 
 export function KanbanView({
   project,
@@ -548,11 +539,7 @@ function BoardColumnView({
           >
             {tasks.length > 0 ? (
               tasks.map((task, index) => {
-                const isSelected = task.id === selectedTaskId
-                const isAssignedToMe = task.assignee?.id === currentUser.id
                 const isBeingMovedByOther = Boolean(task.moverName && task.moverName !== currentUser.username)
-
-                const priorityBorder = priorityStyle(task.priority).edge
 
                 return (
                   <Draggable
@@ -562,7 +549,7 @@ function BoardColumnView({
                     isDragDisabled={isBeingMovedByOther}
                   >
                     {(taskProvided: DraggableProvided, taskSnapshot: DraggableStateSnapshot) => (
-                      <div
+                      <TaskCard
                         ref={taskProvided.innerRef}
                         {...taskProvided.draggableProps}
                         {...taskProvided.dragHandleProps}
@@ -573,58 +560,14 @@ function BoardColumnView({
                             ? { ...taskProvided.draggableProps.style, transform: 'none' }
                             : taskProvided.draggableProps.style
                         }
-                        data-task-item="true"
-                        onClick={() => !isBeingMovedByOther && onSelectTask(task)}
-                        className={`group relative rounded-2xl border bg-background transition ${priorityBorder} ${
-                          isBeingMovedByOther
-                            ? 'opacity-70 cursor-not-allowed border-warning/50 ring-2 ring-warning/30'
-                            : `cursor-pointer hover:border-y-border-hover hover:border-r-border-hover ${taskRingClass(isSelected, isAssignedToMe)}`
-                        } ${taskSnapshot.isDragging ? 'shadow-lg shadow-black/60' : ''}`}
-                      >
-                        {isBeingMovedByOther && task.moverName && (
-                          <span
-                            title={`Moviendo por ${task.moverName}`}
-                            className="absolute -top-2.5 -right-2.5 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-warning text-[10px] font-bold text-warning-foreground shadow-md ring-2 ring-background border border-warning"
-                          >
-                            {getInitials(task.moverName)}
-                          </span>
-                        )}
-
-                        <div className="p-4" style={{ zoom: appearance.zoom }}>
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <p className="break-words font-semibold text-foreground-secondary">{task.title}</p>
-                              {appearance.showDescription && (
-                                <p className="mt-1 text-xs leading-5 text-muted-foreground line-clamp-2">
-                                  {task.description || (
-                                    <span className="italic text-muted-foreground-subtle">No description</span>
-                                  )}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          {task.assignee && (
-                            <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-assignee-text bg-assignee/10 px-2 py-0.5 rounded-full w-max max-w-full border border-assignee/40">
-                              <UserIcon className="h-3 w-3 shrink-0 text-assignee-text" />
-                              <span className="truncate">{task.assignee.username}</span>
-                            </div>
-                          )}
-
-                          {appearance.showDates && (
-                            <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground border-t border-border pt-2">
-                              <span>
-                                <span className="font-medium text-muted-foreground">Start:</span>{' '}
-                                {task.startDate || '-'}
-                              </span>
-                              <span>
-                                <span className="font-medium text-muted-foreground">End:</span>{' '}
-                                {task.endDate || '-'}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                        task={task}
+                        appearance={appearance}
+                        selected={task.id === selectedTaskId}
+                        mine={task.assignee?.id === currentUser.id}
+                        movedBy={isBeingMovedByOther ? task.moverName : undefined}
+                        dragging={taskSnapshot.isDragging}
+                        onSelect={() => onSelectTask(task)}
+                      />
                     )}
                   </Draggable>
                 )
@@ -790,15 +733,4 @@ function BoardColumnView({
       </Droppable>
     </div>
   )
-}
-
-// One ring per state so the classes never fight: Tailwind can't stack two ring-* utilities,
-// which made a selected task that is assigned to you lose its indigo outline.
-function taskRingClass(isSelected: boolean, isAssignedToMe: boolean): string {
-  if (isSelected && isAssignedToMe) {
-    return 'border-input ring-2 ring-assignee ring-offset-2 ring-offset-background shadow-lg shadow-assignee/30'
-  }
-  if (isSelected) return 'border-input ring-2 ring-ring/40 shadow-lg shadow-black/80'
-  if (isAssignedToMe) return 'border-border ring-2 ring-assignee/80 shadow-md shadow-assignee/20'
-  return 'border-border'
 }

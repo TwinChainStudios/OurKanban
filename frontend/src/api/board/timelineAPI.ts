@@ -10,6 +10,8 @@ export interface ProjectLabel {
   id: string
   name: string
   color: string | null
+  /** Set when the labels come from several projects. */
+  projectId?: number
 }
 
 export interface TimelineDetails {

@@ -123,6 +123,10 @@ public class EventService {
         return event;
     }
 
+    public EventDto toDto(Event event) {
+        return toDto(event, null, null, null, null);
+    }
+
     private EventDto toDto(Event event, String action, Integer positionX, Integer positionY, String moverName) {
         return new EventDto(
                 event.getId(),
@@ -142,7 +146,7 @@ public class EventService {
     public List<CalendarResponse> getProjectEvents(Long projectId, String username) {
         projectService.getProjectAndVerifyMembership(projectId, username);
         EventDto[] events = eventRepository.findByProjectId(projectId).stream()
-                .map(event -> toDto(event, null, null, null, null))
+                .map(this::toDto)
                 .toArray(EventDto[]::new);
         return List.of(new CalendarResponse(projectId.intValue(), events.length, events));
     }

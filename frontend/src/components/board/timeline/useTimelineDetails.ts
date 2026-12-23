@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { getTimelineDetails, type TimelineDetails } from '@api/board/timelineAPI'
+import type { TimelineDetails } from '@api/board/timelineAPI'
 
 const REFRESH_DELAY_MS = 800
 
 /**
- * Labels and checklists of the project's tasks. They are not in the board's live messages, but
+ * Labels and checklists of the tasks. They are not in the board's live messages, but
  * changing them sends one for the task, so any change in `tasks` loads them again.
  */
-export function useTimelineDetails(projectId: number, tasks: unknown[]) {
+export function useTimelineDetails(load: () => Promise<TimelineDetails>, tasks: unknown[]) {
   const [details, setDetails] = useState<TimelineDetails | null>(null)
   const [failed, setFailed] = useState(false)
   const loaded = details !== null
@@ -17,7 +17,7 @@ export function useTimelineDetails(projectId: number, tasks: unknown[]) {
     // Waits for a pause: a task being dragged on the board changes many times a second.
     const timer = setTimeout(
       () =>
-        getTimelineDetails(projectId).then(
+        load().then(
           (next) => {
             if (cancelled) return
             setDetails(next)
@@ -33,7 +33,7 @@ export function useTimelineDetails(projectId: number, tasks: unknown[]) {
     }
     // `loaded` only picks the delay; it must not cause another load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, tasks])
+  }, [load, tasks])
 
   return { details, failed }
 }

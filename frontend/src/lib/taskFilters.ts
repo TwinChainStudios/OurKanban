@@ -8,6 +8,7 @@
 
 /** What an item needs to have to be filtered. */
 export interface FilterableTask {
+  projectId?: number
   priority?: string
   assignee?: { id: number } | null
 }
@@ -20,9 +21,11 @@ export type PersonFilter = number | typeof UNASSIGNED
 export interface TaskFilters {
   people: PersonFilter[]
   priorities: string[]
+  /** Only used by views that mix several projects. */
+  projects: number[]
 }
 
-export const NO_FILTERS: TaskFilters = { people: [], priorities: [] }
+export const NO_FILTERS: TaskFilters = { people: [], priorities: [], projects: [] }
 
 export const PRIORITIES = [
   { id: 'critical', label: 'Critical', dotClass: 'bg-priority-critical' },
@@ -36,11 +39,12 @@ export function personOf(task: FilterableTask): PersonFilter {
 }
 
 export function hasActiveFilters(filters: TaskFilters): boolean {
-  return filters.people.length > 0 || filters.priorities.length > 0
+  return filters.people.length > 0 || filters.priorities.length > 0 || filters.projects.length > 0
 }
 
 export function matchesTaskFilters(task: FilterableTask, filters: TaskFilters): boolean {
   if (filters.people.length > 0 && !filters.people.includes(personOf(task))) return false
   if (filters.priorities.length > 0 && !filters.priorities.includes(task.priority ?? '')) return false
+  if (filters.projects.length > 0 && !filters.projects.includes(task.projectId ?? 0)) return false
   return true
 }

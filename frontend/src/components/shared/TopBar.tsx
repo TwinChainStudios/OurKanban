@@ -6,12 +6,12 @@ import { Button } from '@components/shared/ui/button'
 import { UserAvatar } from '@components/shared/UserAvatar'
 import { AccountSettingsDialog } from '@components/account/accountSettings/AccountSettingsDialog'
 import { ThemeToggle } from '@components/shared/ThemeToggle'
-import { Home, LogOut } from 'lucide-react'
+import { CircleUser, Home, LogOut } from 'lucide-react'
 
 export const TopBar: React.FC = () => {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const atHome = useLocation().pathname === '/home'
+  const { pathname } = useLocation()
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   function handleLogout() {
@@ -26,7 +26,7 @@ export const TopBar: React.FC = () => {
           <Link to="/" data-testid="top-bar-logo-link" className="shrink-0">
             <Logo size="sm" />
           </Link>
-          {user && !atHome && (
+          {user && pathname !== '/home' && (
             <Link
               to="/home"
               data-testid="top-bar-home-link"
@@ -35,6 +35,17 @@ export const TopBar: React.FC = () => {
             >
               <Home className="h-4 w-4 sm:mr-2" />
               <span className="hidden sm:inline">Home</span>
+            </Link>
+          )}
+          {user && pathname !== '/personal' && (
+            <Link
+              to="/personal"
+              data-testid="top-bar-personal-link"
+              aria-label="Personal space"
+              className="flex h-9 items-center rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground sm:px-3"
+            >
+              <CircleUser className="h-4 w-4 sm:mr-2" />
+              <span className="hidden sm:inline">Personal space</span>
             </Link>
           )}
         </div>

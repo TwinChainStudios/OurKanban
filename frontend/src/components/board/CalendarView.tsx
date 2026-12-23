@@ -9,10 +9,12 @@ import {
 } from 'lucide-react'
 import { Button } from '@components/shared/ui/button'
 import type { Task } from './KanbanView'
-import type { Member, ProjectSummary } from '../../types/workgroup'
+import type { ProjectTags } from '@lib/projectTags'
+import type { Member } from '../../types/workgroup'
 
 export interface CalendarEvent {
   id: string
+  projectId?: number
   title: string
   startDate: string
   endDate: string
@@ -28,7 +30,10 @@ export interface CalendarEvent {
 }
 
 interface Props {
-  project?: ProjectSummary
+  /** Whether the user can change everything shown, or only what they created. */
+  canModifyAll: boolean
+  /** The projects of the items, on calendars that mix several. */
+  projects?: ProjectTags
   tasks?: Task[]
   events?: CalendarEvent[]
   currentUser: Member
@@ -56,7 +61,8 @@ interface CalendarDay {
 }
 
 export function CalendarView({
-  project,
+  canModifyAll,
+  projects,
   tasks = [],
   events = [],
   currentUser,
@@ -139,6 +145,12 @@ export function CalendarView({
 
   const todayStr = formatDateString(new Date())
 
+  const projectOf = (item: Task | CalendarEvent) => projects?.get(item.projectId ?? 0)
+  const titleOf = (item: Task | CalendarEvent) => {
+    const project = projectOf(item)
+    return project ? `${item.title} (${project.name})` : item.title
+  }
+
   function parseLocalDate(dateStr: string): Date {
     const [y, m, d] = dateStr.split('-').map(Number)
     return new Date(y, m - 1, d)
@@ -189,7 +201,7 @@ export function CalendarView({
       const eventItem = events.find((ev) => ev.id === id)
       if (!eventItem || !onUpdateEvent) return
 
-      const canModify = project?.isLeader || eventItem.author?.id === currentUser.id
+      const canModify = canModifyAll || eventItem.author?.id === currentUser.id
       if (!canModify) return
 
       onUpdateEvent({
@@ -206,7 +218,7 @@ export function CalendarView({
       const task = tasks.find((t) => t.id === id)
       if (!task || !onUpdateTask) return
 
-      const canModify = project?.isLeader || task.author?.id === currentUser.id
+      const canModify = canModifyAll || task.author?.id === currentUser.id
       if (!canModify) return
 
       const currentStartStr = task.startDate || task.endDate || targetDateStr
@@ -361,7 +373,7 @@ export function CalendarView({
 
                         {dayEvents.map((eventItem, evIdx) => {
                           const isSelected = eventItem.id === selectedItemId && selectedItemType === 'event'
-                          const canModify = project?.isLeader || eventItem.author?.id === currentUser.id
+                          const canModify = canModifyAll || eventItem.author?.id === currentUser.id
 
                           return (
                             <div
@@ -381,8 +393,11 @@ export function CalendarView({
                                 }`}
                               >
                                 <div className="flex items-center gap-1.5 overflow-hidden">
-                                  <span className="h-2 w-2 rounded-full bg-event shrink-0" />
-                                  <span className="truncate font-medium" title={eventItem.title}>
+                                  <span
+                                    className="h-2 w-2 rounded-full bg-event shrink-0"
+                                    style={{ background: projectOf(eventItem)?.color }}
+                                  />
+                                  <span className="truncate font-medium" title={titleOf(eventItem)}>
                                     {eventItem.title}
                                   </span>
                                   {eventItem.moverName && eventItem.moverName !== currentUser.username && (
@@ -439,7 +454,7 @@ export function CalendarView({
                     const isEnd = taskEnd <= weekEnd
                     const colorClass = `${priorityStyle(task.priority).soft} hover:brightness-95 dark:hover:brightness-125`
                     const isSelected = task.id === selectedItemId && selectedItemType === 'task'
-                    const canModify = project?.isLeader || task.author?.id === currentUser.id
+                    const canModify = canModifyAll || task.author?.id === currentUser.id
 
                     return (
                       <div
@@ -461,8 +476,13 @@ export function CalendarView({
                             isSelected ? 'ring-2 ring-foreground ring-offset-1 ring-offset-background font-bold' : ''
                           }`}
                         >
-                          <span className="truncate font-medium" title={task.title}>
-                            {task.title}
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            {projectOf(task) && (
+                              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: projectOf(task)?.color }} />
+                            )}
+                            <span className="truncate font-medium" title={titleOf(task)}>
+                              {task.title}
+                            </span>
                           </span>
 
                           {canModify && onDeleteTask && (

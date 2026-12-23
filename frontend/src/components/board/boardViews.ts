@@ -8,19 +8,27 @@ export const BOARD_VIEWS = [
   { id: 'blackboard', label: 'Blackboard', icon: LayoutGrid },
 ] as const
 
-export type BoardView = (typeof BOARD_VIEWS)[number]['id']
+export type BoardViewInfo = (typeof BOARD_VIEWS)[number]
+export type BoardView = BoardViewInfo['id']
+
+/** The views of the personal space. Blackboards belong to a single project. */
+export const PERSONAL_VIEWS = BOARD_VIEWS.filter((view) => view.id !== 'blackboard')
 
 /** The two views of the split view, left and right. Never the same one twice. */
 export type SplitPair = [BoardView, BoardView]
 
-export function isBoardView(value: string | null): value is BoardView {
-  return BOARD_VIEWS.some((view) => view.id === value)
+export function isBoardView(value: string | null, views: readonly BoardViewInfo[] = BOARD_VIEWS): value is BoardView {
+  return views.some((view) => view.id === value)
 }
 
 /** The pair asked for, with board and calendar filling in for whatever is missing, unknown or repeated. */
-export function splitPair(left: string | null, right: string | null): SplitPair {
-  const first = isBoardView(left) ? left : right === 'kanban' ? 'calendar' : 'kanban'
-  const second = isBoardView(right) && right !== first ? right : first === 'calendar' ? 'kanban' : 'calendar'
+export function splitPair(
+  left: string | null,
+  right: string | null,
+  views: readonly BoardViewInfo[] = BOARD_VIEWS,
+): SplitPair {
+  const first = isBoardView(left, views) ? left : right === 'kanban' ? 'calendar' : 'kanban'
+  const second = isBoardView(right, views) && right !== first ? right : first === 'calendar' ? 'kanban' : 'calendar'
   return [first, second]
 }
 

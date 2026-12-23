@@ -42,11 +42,13 @@ public class WorkGroupsController {
     private final ActivityService activity;
     private final JobService jobs;
     private final Notifier notifier;
+    private final LiveSync live;
 
     public WorkGroupsController(Access access, Views views, WorkGroupRepository groups, WorkGroupService groupService,
                                 WorkGroupJoinService joinService, WorkGroupJoinRequestRepository joins,
                                 InvitationExtRepo invitationExt, UserRepository users, ActivityService activity,
-                                JobService jobs, Notifier notifier) {
+                                JobService jobs, Notifier notifier, LiveSync live) {
+        this.live = live;
         this.access = access;
         this.views = views;
         this.groups = groups;
@@ -130,10 +132,12 @@ public class WorkGroupsController {
         Map<String, Object> impact = J.obj("projects", g.getProjects().size(), "tasks", tasks, "members", g.getUsers().size());
         if (dryRun) return DryRun.finish(true, 200, J.obj("wouldDelete", impact));
         activity.event("workgroup.deleted").workGroup(id).subject("WORKGROUP", Ids.enc(Ids.WORKGROUP, id), name).data(impact).save();
+        List<Long> members = g.getUsers().stream().map(User::getId).toList();
         var job = jobs.start("DELETE_WORKGROUP", (progress, j) -> {
             groups.findById(id).ifPresent(group -> {
                 joins.findByWorkGroup(group).forEach(joins::delete);
                 groups.delete(group);
+                live.personalProjectsChanged(members);
             });
             return J.obj("workGroupId", Ids.enc(Ids.WORKGROUP, id), "deleted", impact);
         });
