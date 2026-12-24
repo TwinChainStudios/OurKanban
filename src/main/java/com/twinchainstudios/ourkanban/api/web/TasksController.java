@@ -61,6 +61,8 @@ public class TasksController {
         Map<Long, TaskExt> exts = views.exts(p.getTasks());
         Set<Long> done = views.doneColumnIds(p);
         Long columnId = param.apply("columnId") == null ? null : Ids.dec(Ids.COLUMN, param.apply("columnId"));
+        String drawer = param.apply("drawerId");
+        Long drawerId = drawer == null || drawer.equals("none") ? null : Ids.dec(Ids.DRAWER, drawer);
         String assignee = param.apply("assigneeId");
         Long assigneeId = null;
         if (assignee != null && assignee.equals("me")) {
@@ -93,6 +95,8 @@ public class TasksController {
             TaskExt e = exts.get(t.getId());
             boolean isDone = t.getColumn() != null && done.contains(t.getColumn().getId());
             if (columnId != null && (t.getColumn() == null || !t.getColumn().getId().equals(columnId))) return false;
+            if ("none".equals(drawer) && t.getDrawer() != null) return false;
+            if (drawerId != null && (t.getDrawer() == null || !t.getDrawer().getId().equals(drawerId))) return false;
             if ("none".equals(assignee) && t.getAssignee() != null) return false;
             if (fAssignee != null && (t.getAssignee() == null || !t.getAssignee().getId().equals(fAssignee))) return false;
             if (!priorities.isEmpty() && (t.getPriority() == null || !priorities.contains(t.getPriority().name()))) return false;
@@ -241,6 +245,7 @@ public class TasksController {
         if (sameProject) {
             copy.put("assigneeIds", v.get("assigneeIds"));
             copy.put("labelIds", v.get("labelIds"));
+            copy.put("drawerId", v.get("drawerId"));
             copy.put("afterTaskId", Ids.enc(Ids.TASK, src.getId()));
             Object cf = v.get("customFields");
             if (cf instanceof Map<?, ?> m && !m.isEmpty()) copy.put("customFields", cf);

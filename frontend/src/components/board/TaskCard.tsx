@@ -1,5 +1,5 @@
 import { forwardRef, type HTMLAttributes } from 'react'
-import { User as UserIcon } from 'lucide-react'
+import { Archive, User as UserIcon } from 'lucide-react'
 import { getInitials } from '@lib/initials'
 import { priorityStyle } from '@lib/priorityStyles'
 import type { ProjectTag } from '@lib/projectTags'
@@ -18,11 +18,13 @@ interface Props extends Omit<HTMLAttributes<HTMLDivElement>, 'onSelect'> {
   onSelect: () => void
   /** The task's project, on boards that mix several. */
   project?: ProjectTag
+  /** Name of the task's drawer, where it isn't obvious. */
+  drawer?: string
 }
 
 /** A task on a board. The rest of the props, such as the ones of the drag library, go on its outer element. */
 export const TaskCard = forwardRef<HTMLDivElement, Props>(function TaskCard(
-  { task, appearance, selected, mine, movedBy, dragging, onSelect, project, ...outer },
+  { task, appearance, selected, mine, movedBy, dragging, onSelect, project, drawer, ...outer },
   ref,
 ) {
   return (
@@ -62,6 +64,13 @@ export const TaskCard = forwardRef<HTMLDivElement, Props>(function TaskCard(
         {appearance.showDescription && (
           <p className="mt-1 text-xs leading-5 text-muted-foreground line-clamp-2" data-part="task-description">
             {task.description || <span className="italic text-muted-foreground-subtle">No description</span>}
+          </p>
+        )}
+
+        {drawer && (
+          <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground" data-testid="task-drawer-name">
+            <Archive className="h-3 w-3 shrink-0" />
+            <span className="truncate">{drawer}</span>
           </p>
         )}
 

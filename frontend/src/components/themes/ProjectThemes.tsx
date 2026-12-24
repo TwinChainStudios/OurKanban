@@ -11,13 +11,14 @@ interface Props {
   tasks: Parameters<typeof useBoardEvents>[1]
   events: Parameters<typeof useBoardEvents>[2]
   columns: Parameters<typeof useBoardEvents>[3]
+  doneColumnIds: Set<number> | null
 }
 
 /** Shows the project's theme, and the button to change it. */
-export function ProjectThemes({ projectId, view, tasks, events, columns }: Props) {
+export function ProjectThemes({ projectId, view, tasks, events, columns, doneColumnIds }: Props) {
   const [open, setOpen] = useState(false)
   const { active, reload, applied } = useProjectTheme(projectId, view)
-  useBoardEvents(applied, tasks, events, columns)
+  useBoardEvents(applied, tasks, events, columns, doneColumnIds)
 
   return (
     <>

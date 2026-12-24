@@ -42,7 +42,7 @@ export const resources: Resource[] = [
     description: 'Service information, the machine-readable spec and health. Useful as the first call of an agent.',
     endpoints: [
       ep('getApiInfo', 'GET', '/', 'API version, links and server capabilities', 'public', {
-        responseExample: { name: 'OurKanban API', version: '1.3.0', openapi: '/api/v1/openapi.json', mcp: '/api/v1/mcp', docs: '/docs/api' },
+        responseExample: { name: 'OurKanban API', version: '1.4.0', openapi: '/api/v1/openapi.json', mcp: '/api/v1/mcp', docs: '/docs/api' },
       }),
       ep('getOpenApi', 'GET', '/openapi.json', 'OpenAPI 3.1 document of this API', 'public'),
       ep('getHealth', 'GET', '/health', 'Liveness / readiness check', 'public', { responseExample: { status: 'ok' } }),
@@ -191,11 +191,12 @@ export const resources: Resource[] = [
       }),
       ep('moveProject', 'POST', `${P}/move`, 'Move the project to another working group', 'admin', { body: [f('workGroupId', 'string', '', true)], returns: 'Project' }),
       ep('getProjectSnapshot', 'GET', `${P}/snapshot`, 'Compact full view of the board for agents', 'projects:read', {
-        description: 'Returns project, columns (with ordered task summaries), members, labels and the next 14 days of events in one call. Use `detail=full` to include descriptions.',
+        description: 'Returns project, columns (with ordered task summaries), drawers, members, labels and the next 14 days of events in one call. Use `detail=full` to include descriptions.',
         params: [q('detail', 'string', '`summary` (default) or `full`.'), q('includeDone', 'boolean', 'Include tasks in done columns. Default false.')],
         responseExample: {
           project: { id: 'prj_7Hq2', name: 'Website relaunch' },
-          columns: [{ id: 'col_todo', name: 'To do', tasks: [{ id: 'tsk_88', number: 42, title: 'Fix login bug', priority: 'HIGH', assignee: 'ana', endDate: '2026-12-22' }] }],
+          columns: [{ id: 'col_todo', name: 'To do', tasks: [{ id: 'tsk_88', number: 42, title: 'Fix login bug', priority: 'HIGH', assignee: 'ana', endDate: '2026-12-22', drawerId: 'drw_3' }] }],
+          drawers: [{ id: 'drw_3', name: 'Sprint 3', startDate: '2027-01-04', endDate: '2027-01-17', taskCount: 12, doneCount: 5 }],
           members: [{ id: 'mem_5', displayName: 'ana', roles: ['Member'] }],
           labels: [{ id: 'lbl_bug', name: 'bug' }],
           upcomingEvents: [{ id: 'evt_3', title: 'Sprint review', startsAt: '2026-12-23T10:00:00Z' }],
@@ -280,6 +281,36 @@ export const resources: Resource[] = [
     ],
   },
   {
+    id: 'drawers',
+    name: 'Drawers',
+    description:
+      'Sets of tasks inside a project, for example one per sprint. Put a task in a drawer with its `drawerId` (`updateTask`, `createTask` or `bulkUpdateTasks`), and take it out with `null`. Its column does not change.',
+    endpoints: [
+      ep('listDrawers', 'GET', `${P}/drawers`, 'List drawers in order', 'tasks:read', { returns: 'Drawer[]' }),
+      ep('createDrawer', 'POST', `${P}/drawers`, 'Add a drawer after the others', 'tasks:write', {
+        status: 201,
+        body: [f('name', 'string', 'Up to 80 characters.', true), f('startDate', 'date', ''), f('endDate', 'date', 'Not before `startDate`.')],
+        bodyExample: { name: 'Sprint 3', startDate: '2027-01-04', endDate: '2027-01-17' },
+        returns: 'Drawer',
+        flags: ['idempotent'],
+      }),
+      ep('getDrawer', 'GET', `${P}/drawers/{drawerId}`, 'Get a drawer', 'tasks:read', { returns: 'Drawer' }),
+      ep('updateDrawer', 'PATCH', `${P}/drawers/{drawerId}`, 'Rename a drawer or change its dates', 'tasks:write', {
+        params: [ifMatch],
+        body: [f('name', 'string', ''), f('startDate', 'date | null', ''), f('endDate', 'date | null', '')],
+        returns: 'Drawer',
+        flags: ['concurrency'],
+      }),
+      ep('deleteDrawer', 'DELETE', `${P}/drawers/{drawerId}`, 'Delete a drawer', 'tasks:write', {
+        description: 'Its tasks are not deleted: they stay in the project, in no drawer.',
+        params: [ifMatch, dryRun],
+        status: 204,
+        flags: ['concurrency', 'dry-run'],
+      }),
+      ep('reorderDrawers', 'PUT', `${P}/drawers/order`, 'Set the full drawer order', 'tasks:write', { body: [f('drawerIds', 'string[]', 'All drawer ids in the new order.', true)], returns: 'Drawer[]' }),
+    ],
+  },
+  {
     id: 'tasks',
     name: 'Tasks',
     description: 'Cards on the board: CRUD, moving, bulk operations and history.',
@@ -287,6 +318,7 @@ export const resources: Resource[] = [
       ep('listTasks', 'GET', `${P}/tasks`, 'List and filter tasks', 'tasks:read', list({
         params: [
           q('columnId', 'string', ''),
+          q('drawerId', 'string', '`drw_` id, or `none` for tasks in no drawer.'),
           q('assigneeId', 'string', '`mem_` id, `me` or `none`.'),
           q('priority', 'string', ''),
           q('labelId', 'string', ''),
@@ -305,6 +337,7 @@ export const resources: Resource[] = [
         body: [
           f('title', 'string', '', true),
           f('columnId', 'string', 'Default: project default column.'),
+          f('drawerId', 'string | null', 'Default: no drawer.'),
           f('description', 'string', 'Markdown.'),
           f('priority', 'string', 'Default `MEDIUM`.'),
           f('startDate', 'date', ''),
@@ -344,7 +377,7 @@ export const resources: Resource[] = [
         flags: ['bulk', 'idempotent', 'dry-run'],
       }),
       ep('bulkUpdateTasks', 'PATCH', `${P}/tasks/bulk`, 'Apply a patch to many tasks (by ids or filter)', 'tasks:write', {
-        body: [f('ids', 'string[]', 'Task ids.'), f('filter', 'object', 'Same filters as listTasks.'), f('patch', 'object', 'Fields to set, incl. `columnId`.', true)],
+        body: [f('ids', 'string[]', 'Task ids.'), f('filter', 'object', 'Same filters as listTasks.'), f('patch', 'object', 'Fields to set, incl. `columnId` and `drawerId`.', true)],
         bodyExample: { filter: { columnId: 'col_done', updatedBefore: '2026-11-01' }, patch: { archived: true } },
         returns: '`{ matched, updated, errors }`',
         flags: ['bulk', 'dry-run'],

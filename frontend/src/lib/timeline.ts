@@ -71,6 +71,7 @@ export const GROUPINGS = [
   { id: 'person', label: 'Person' },
   { id: 'objective', label: 'Objective' },
   { id: 'progress', label: 'Progress' },
+  { id: 'drawer', label: 'Drawer' },
   { id: 'priority', label: 'Priority' },
 ] as const
 /** For timelines that mix several projects. */

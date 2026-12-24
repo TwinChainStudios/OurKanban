@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { User as UserIcon } from 'lucide-react'
 import type { Member } from '@app-types/workgroup'
+import type { Drawer } from '@app-types/drawer'
 import type { TimelineDetails } from '@api/board/timelineAPI'
 import type { ProjectTag, ProjectTags } from '@lib/projectTags'
 import { UserAvatar } from '@components/shared/UserAvatar'
@@ -39,6 +40,8 @@ interface Props {
   events: CalendarEvent[]
   /** In order, to group by progress. */
   steps: ProgressStep[]
+  /** Of every project shown. */
+  drawers: Drawer[]
   members: Member[]
   selectedItemId: string | null
   selectedItemType: 'task' | 'event' | null
@@ -60,6 +63,7 @@ export function TimelineView({
   isTaskVisible,
   events,
   steps,
+  drawers,
   members,
   selectedItemId,
   selectedItemType,
@@ -114,7 +118,7 @@ export function TimelineView({
   const datesHeight = MONTH_ROW + (zoom === 'month' ? 0 : WEEK_ROW)
   const headerHeight = datesHeight + eventRows * EVENT_ROW + 4
 
-  const groups = groupTasks(tasks.filter(isTaskVisible), grouping, { members, steps, projects, details })
+  const groups = groupTasks(tasks.filter(isTaskVisible), grouping, { members, steps, drawers, projects, details })
 
   const isDone = (task: Task) => details?.doneColumnIds.has(task.columnId) ?? false
 

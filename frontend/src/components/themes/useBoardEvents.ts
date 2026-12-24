@@ -17,6 +17,7 @@ export function useBoardEvents(
   tasks: Task[],
   events: { id: string }[],
   columns: { id: number }[],
+  doneColumnIds: Set<number> | null,
 ) {
   const before = useRef<{ tasks: Map<string, Task>; events: Set<string> } | null>(null)
 
@@ -29,8 +30,9 @@ export function useBoardEvents(
 
     const place = (task: Task) => {
       const column = columns.findIndex((c) => c.id === task.columnId)
-      // The last column is the one for finished tasks.
-      return { column, done: column >= 0 && column === columns.length - 1, priority: task.priority }
+      // Until it is known, the last column is the one for finished tasks.
+      const done = doneColumnIds?.has(task.columnId) ?? (column >= 0 && column === columns.length - 1)
+      return { column, done, priority: task.priority }
     }
     for (const [id, task] of now.tasks) {
       const old = previous.tasks.get(id)
@@ -40,5 +42,5 @@ export function useBoardEvents(
     for (const [id, task] of previous.tasks) if (!now.tasks.has(id)) theme.emit('task-deleted', place(task))
     for (const id of now.events) if (!previous.events.has(id)) theme.emit('event-created', {})
     for (const id of previous.events) if (!now.events.has(id)) theme.emit('event-deleted', {})
-  }, [applied, tasks, events, columns])
+  }, [applied, tasks, events, columns, doneColumnIds])
 }

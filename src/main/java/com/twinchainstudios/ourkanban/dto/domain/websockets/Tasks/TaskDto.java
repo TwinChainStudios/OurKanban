@@ -10,6 +10,8 @@ public class TaskDto {
     public String priority;
 
     public Long columnId;
+    /** Null when the task is in no drawer. */
+    public Long drawerId;
     public Long projectId;
 
     public Long assigneeId;    
@@ -33,6 +35,7 @@ public class TaskDto {
         String description, 
         String priority, 
         Long columnId, 
+        Long drawerId,
         Long projectId, 
         Long assigneeId, 
         String assigneeName, 
@@ -49,6 +52,7 @@ public class TaskDto {
         this.description = description;
         this.priority = priority;
         this.columnId = columnId;
+        this.drawerId = drawerId;
         this.projectId = projectId;
         this.assigneeId = assigneeId;
         this.assigneeName = assigneeName;

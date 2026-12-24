@@ -6,7 +6,7 @@ export const guides: Guide[] = [
     title: 'Introduction',
     blocks: [
       {
-        p: 'The OurKanban API gives you programmatic, full-power access to everything you can do in the web app: working groups, projects, columns, tasks, calendar events, blackboards, members, roles, files, notifications and the activity log. Anything a person can do by clicking, a script or an AI agent can do through the API.',
+        p: 'The OurKanban API gives you programmatic, full-power access to everything you can do in the web app: working groups, projects, columns, drawers, tasks, calendar events, blackboards, members, roles, files, notifications and the activity log. Anything a person can do by clicking, a script or an AI agent can do through the API.',
       },
       {
         p: 'It is a resource-oriented JSON-over-HTTPS API with predictable URLs, standard HTTP verbs and status codes, cursor pagination, webhooks and a realtime event stream. It is designed to be equally comfortable for humans writing integrations and for LLM agents that discover and call tools on their own.',
@@ -74,7 +74,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
             ['`workgroups:read` / `workgroups:write`', 'Working groups, their members and invitations'],
             ['`projects:read` / `projects:write`', 'Projects, settings, themes, templates, export/import'],
             ['`members:read` / `members:write`', 'Project members, roles and permissions'],
-            ['`tasks:read` / `tasks:write`', 'Columns, tasks, labels, comments, checklists, dependencies'],
+            ['`tasks:read` / `tasks:write`', 'Columns, drawers, tasks, labels, comments, checklists, dependencies'],
             ['`events:read` / `events:write`', 'Calendar events and calendar feeds'],
             ['`blackboard:read` / `blackboard:write`', 'Blackboards and their elements'],
             ['`files:read` / `files:write`', 'Uploads and attachments'],
@@ -279,7 +279,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
       {
         list: [
           '**Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.',
-          '**WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` (the ordered list, after any change to it), `/events`, `/theme` (`{ activeThemeId }`), `/blackboards` or `/blackboards/live`.',
+          '**WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` or `/drawers` (the ordered list, after any change to it), `/events`, `/theme` (`{ activeThemeId }`), `/blackboards` or `/blackboards/live`.',
           '`/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.',
           'Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.',
         ],
@@ -310,8 +310,8 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
       {
         list: [
           '**Colours** are variables with the form `hue saturation% lightness%`: `--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, `--border`, `--ring`, `--event`, `--assignee`, `--priority-low`, `--priority-medium`, `--priority-high`, most of them with a `-foreground` or `-text` pair, and `--radius`. Set them in `:root`; for one mode only, in `:root:not(.dark)` or `.dark`.',
-          '**Parts** have stable names, unlike the classes of the app. Use `[data-part="..."]`: `page`, `top-bar`, `main`, `project-header`, `project-title`, `tabs`, `filters`, `kanban`, `column`, `column-header`, `column-title`, `column-body`, `add-column`, `add-task`, `task`, `task-title`, `task-description`, `task-assignee`, `task-dates`, `calendar`, `calendar-day`, `calendar-task`, `calendar-event`, `timeline`, `timeline-bar`, `blackboard`, `blackboard-grid`, `blackboard-element`, `panel`, `dialog`, `dialog-overlay`.',
-          '**State**: `task` has `data-priority`, `data-mine`, `data-selected` and `data-dragging`; `column` has `data-name` and, if it is the last, `data-done`; `calendar-day` has `data-today`; `blackboard-element` has `data-kind`; and `<html>` has `data-view` (`kanban`, `calendar`, `timeline`, `blackboard` or `split`).',
+          '**Parts** have stable names, unlike the classes of the app. Use `[data-part="..."]`: `page`, `top-bar`, `main`, `project-header`, `project-title`, `tabs`, `filters`, `kanban`, `column`, `column-header`, `column-title`, `column-body`, `add-column`, `add-task`, `drawers`, `drawer`, `task`, `task-title`, `task-description`, `task-assignee`, `task-dates`, `calendar`, `calendar-day`, `calendar-task`, `calendar-event`, `timeline`, `timeline-bar`, `blackboard`, `blackboard-grid`, `blackboard-element`, `panel`, `dialog`, `dialog-overlay`.',
+          '**State**: `task` has `data-priority`, `data-mine`, `data-selected` and `data-dragging`; `column` has `data-name` and, if it is for finished tasks, `data-done`; `calendar-day` has `data-today`; `blackboard-element` has `data-kind`; and `<html>` has `data-view` (`kanban`, `calendar`, `timeline`, `blackboard` or `split`).',
           'Do not set `transform` on `column` or `task`: dragging uses it. Use `scale`, `rotate` or `translate` instead.',
           'All of CSS works except `@import` and addresses outside the theme.',
         ],
@@ -331,7 +331,7 @@ const stop = theme.on('task-moved', ({ column, from, done, priority }) => { /* .
           'Events: `change` (a new `theme.state`), `pointer` (`{ x, y, down, touch }`), `task-created`, `task-moved`, `task-deleted` (`{ column, done, priority }`, with columns counted from 0), `event-created` and `event-deleted`. They happen whoever makes the change.',
           'In HTML and CSS, relative paths work as usual. In scripts use `theme.asset(path)` or `fetch(path)`. A script that imports other files has to be bundled into one.',
           'Leave the page transparent in the overlay, and do not set `color-scheme`, which makes it opaque.',
-          'Respect `theme.state.reducedMotion`.',
+          'Respect `theme.state.reducedMotion`: some people get dizzy with movement.',
         ],
       },
       { h: 'What themes can\'t do' },
@@ -367,7 +367,7 @@ const stop = theme.on('task-moved', ({ column, from, done, priority }) => { /* .
       {
         list: [
           '**Discover**: give the agent the Markdown export of this page (button at the top) or `GET /openapi.json`. Every endpoint has a unique `operationId` (shown next to each endpoint) that maps 1:1 to a tool name.',
-          '**Orient** with `GET /projects/{projectId}/snapshot`: one compact call returning columns, tasks, members, labels and upcoming events, sized for a context window.',
+          '**Orient** with `GET /projects/{projectId}/snapshot`: one compact call returning columns, drawers, tasks, members, labels and upcoming events, sized for a context window.',
           '**Check permissions** with `GET /projects/{projectId}/members/me` before planning actions; it returns your effective permissions.',
           '**Preview** with `?dryRun=true`, then **act** with an `Idempotency-Key` so retries never duplicate work.',
           '**Attribute**: send `OurKanban-Agent: <agent name>/<version>` and optionally `OurKanban-Agent-Reason: <short why>`. Both are stored in the activity log so humans can see what the agent did and why.',
