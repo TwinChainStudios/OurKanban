@@ -240,7 +240,7 @@ export function CalendarView({
   }
 
   return (
-    <div className="flex h-full flex-1 overflow-hidden" data-testid="calendar-view">
+    <div className="flex h-full flex-1 overflow-hidden" data-testid="calendar-view" data-part="calendar">
       <div className="flex flex-1 flex-col h-full rounded-xl border border-border bg-card/40 p-4 md:p-6 min-w-0">
         <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -331,6 +331,8 @@ export function CalendarView({
                       className={`h-full transition-colors ${
                         item.isCurrentMonth ? 'bg-background/40' : 'bg-muted/40'
                       }`}
+                      data-part="calendar-day"
+                      data-today={item.dateStr === todayStr || undefined}
                     />
                   ))}
                 </div>
@@ -380,6 +382,7 @@ export function CalendarView({
                               key={eventItem.id || evIdx}
                               draggable={!eventItem.moverName || eventItem.moverName === currentUser.username}
                               data-task-item="true"
+                              data-part="calendar-event"
                               onDragStart={(e) => handleDragStartEvent(eventItem, e)}
                               onDrag={(e) => handleDragMoveEvent(eventItem, e)}
                               onClick={() => onSelectItem(eventItem.id, 'event')}
@@ -461,6 +464,8 @@ export function CalendarView({
                         key={task.id || taskIdx}
                         draggable={!task.moverName || task.moverName === currentUser.username}
                         data-task-item="true"
+                        data-part="calendar-task"
+                        data-priority={task.priority}
                         onDragStart={(e) => handleDragStartTask(task, e)}
                         onClick={() => onSelectItem(task.id, 'task')}
                         className="relative h-6 pointer-events-auto cursor-pointer active:cursor-grabbing max-w-full"

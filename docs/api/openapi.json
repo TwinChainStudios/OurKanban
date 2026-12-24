@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OurKanban API",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "description": "Available: every endpoint below is served at /api/v1."
   },
   "servers": [
@@ -927,6 +927,88 @@
           }
         }
       },
+      "Theme": {
+        "type": "object",
+        "description": "A theme uploaded to a project. Its files never change.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`thm_` id."
+          },
+          "projectId": {
+            "type": "string",
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "description": {
+            "type": "string",
+            "description": ""
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Whether the project shows it now."
+          },
+          "uploadedById": {
+            "type": "string",
+            "description": "`mem_` id."
+          },
+          "uploadedBy": {
+            "type": "string",
+            "description": "Their name when they uploaded it."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Bytes of the .zip."
+          },
+          "sha256": {
+            "type": "string",
+            "description": ""
+          },
+          "mode": {
+            "type": "string",
+            "description": "`light`, `dark` or null. This and the fields below only come when reading one theme."
+          },
+          "styles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Stylesheets, in order."
+          },
+          "background": {
+            "type": "string",
+            "description": "Page shown behind the app."
+          },
+          "overlay": {
+            "type": "string",
+            "description": "Page shown in front of the app."
+          },
+          "preview": {
+            "type": "string",
+            "description": "Image of the theme."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "`{ path, mimeType, size }`."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC timestamp."
+          },
+          "lastActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last time it was chosen."
+          }
+        }
+      },
       "File": {
         "type": "object",
         "description": "An uploaded file (avatar, attachment, blackboard image/PDF).",
@@ -1191,7 +1273,7 @@
               "application/json": {
                 "example": {
                   "name": "OurKanban API",
-                  "version": "1.3.0",
+                  "version": "1.4.0",
                   "openapi": "/api/v1/openapi.json",
                   "mcp": "/api/v1/mcp",
                   "docs": "/docs/api"
@@ -9912,6 +9994,553 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/themes": {
+      "get": {
+        "operationId": "listThemes",
+        "summary": "Every theme uploaded to the project, newest first",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1-200. Default 50.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from the previous page (`nextCursor`).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "Sort field, prefix with `-` for descending. e.g. `-updatedAt`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated sparse fieldset, e.g. `id,title,priority`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated relations to inline, e.g. `assignee,column`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:read"
+            ]
+          }
+        ],
+        "x-flags": [
+          "paginated"
+        ],
+        "responses": {
+          "200": {
+            "description": "Theme[]"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createTheme",
+        "summary": "Upload a theme",
+        "description": "As multipart with `file` (a .zip, or a single .css) and optional `name`, `description` and `activate`, or as JSON with the files written out. It becomes the active theme unless `activate` is false. Needs the `THEME_MANAGE` permission. A problem in the theme returns 422 saying which file and line.",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "idempotent"
+        ],
+        "responses": {
+          "201": {
+            "description": "Theme (with its files)"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "`{ path, content, encoding }`, with `encoding` `UTF8` (default) or `BASE64`."
+                  },
+                  "fileId": {
+                    "type": "string",
+                    "description": "Alternatively, a .zip or .css uploaded to `/files`."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Default: the one in theme.json."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "activate": {
+                    "type": "boolean",
+                    "description": "Default true."
+                  }
+                }
+              },
+              "example": {
+                "files": [
+                  {
+                    "path": "theme.json",
+                    "content": "{ \"name\": \"Halloween\", \"mode\": \"dark\" }"
+                  },
+                  {
+                    "path": "theme.css",
+                    "content": ":root { --background: 24 60% 6%; } [data-part='column'] { border-color: orange; }"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/themes/{themeId}": {
+      "get": {
+        "operationId": "getTheme",
+        "summary": "A theme and the list of its files",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "themeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Theme (with its files)"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateTheme",
+        "summary": "Change the name or description",
+        "description": "The files of a theme never change. To change them, upload it again.",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "themeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Theme"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": ""
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTheme",
+        "summary": "Delete a theme from the history",
+        "description": "Only who uploaded it, the leader, or members with `PROJECT_EDIT`. If it was active, the project goes back to the normal look.",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "themeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:write"
+            ]
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/themes/{themeId}/file": {
+      "get": {
+        "operationId": "getThemeFile",
+        "summary": "Read one file of a theme",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "themeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "Path in the theme, e.g. `theme.css`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "example": {
+                  "path": "theme.css",
+                  "mimeType": "text/css",
+                  "encoding": "UTF8",
+                  "content": ":root { ... }"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/themes/{themeId}/download": {
+      "get": {
+        "operationId": "downloadTheme",
+        "summary": "Download the .zip of a theme",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "themeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/themes/{themeId}/content": {
+      "get": {
+        "operationId": "getThemeContent",
+        "summary": "What the web app loads to show a theme: checked CSS and all the files in Base64",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "themeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/theme": {
+      "get": {
+        "operationId": "getActiveTheme",
+        "summary": "The theme the project shows now",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "example": {
+                  "activeThemeId": null,
+                  "theme": null
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setActiveTheme",
+        "summary": "Choose the theme the project shows to everyone",
+        "description": "Open boards change at once. Members who turned themes off in their browser keep the normal look.",
+        "tags": [
+          "Project themes"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "projects:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "themeId"
+                ],
+                "properties": {
+                  "themeId": {
+                    "type": "string",
+                    "description": "`null` for the normal look."
+                  }
+                }
+              }
+            }
           }
         }
       }

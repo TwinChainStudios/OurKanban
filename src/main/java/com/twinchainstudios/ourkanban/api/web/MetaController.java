@@ -18,7 +18,7 @@ import java.util.Map;
 @RequestMapping("/v1")
 public class MetaController {
 
-    public static final String VERSION = "1.3.0";
+    public static final String VERSION = "1.4.0";
     private final ApiRequestFilter rateLimits;
 
     public MetaController(ApiRequestFilter rateLimits) {
@@ -52,6 +52,10 @@ public class MetaController {
     @RequireScope("public")
     public Map<String, Object> changelog() {
         return J.obj("data", List.of(
+                J.obj("version", "1.4.0", "date", "2026-12-24", "changes", List.of(
+                        "Projects can have themes that change how the web app looks for everyone in them: /projects/{projectId}/themes and /projects/{projectId}/theme.",
+                        "Projects have `activeThemeId`, and there is a new THEME_MANAGE permission."),
+                        "deprecations", List.of()),
                 J.obj("version", "1.3.0", "date", "2026-12-24", "changes", List.of(
                         "Projects can have task drawers, for example one per sprint: /projects/{projectId}/drawers.",
                         "Tasks have a `drawerId`, which can be set when creating or updating them and used to filter lists.",

@@ -72,7 +72,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
           rows: [
             ['`profile:read` / `profile:write`', 'Your own user profile, preferences and avatar'],
             ['`workgroups:read` / `workgroups:write`', 'Working groups, their members and invitations'],
-            ['`projects:read` / `projects:write`', 'Projects, settings, templates, export/import'],
+            ['`projects:read` / `projects:write`', 'Projects, settings, themes, templates, export/import'],
             ['`members:read` / `members:write`', 'Project members, roles and permissions'],
             ['`tasks:read` / `tasks:write`', 'Columns, drawers, tasks, labels, comments, checklists, dependencies'],
             ['`events:read` / `events:write`', 'Calendar events and calendar feeds'],
@@ -123,7 +123,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
     blocks: [
       {
         list: [
-          '**IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`. Never parse them.',
+          '**IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`, `thm_`. Never parse them.',
           '**Timestamps** are ISO 8601 in UTC (`2026-12-20T21:05:31Z`). **Dates** without time (task start/end) are `YYYY-MM-DD`.',
           '**PATCH** uses JSON Merge Patch semantics (RFC 7386): send only the fields you want to change; `null` clears a field.',
           '**PUT** replaces a whole sub-resource (e.g. the label set of a task).',
@@ -279,9 +279,68 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
       {
         list: [
           '**Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.',
-          '**WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` or `/drawers` (the ordered list, after any change to it), `/events`, `/blackboards` or `/blackboards/live`.',
+          '**WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` or `/drawers` (the ordered list, after any change to it), `/events`, `/theme` (`{ activeThemeId }`), `/blackboards` or `/blackboards/live`.',
           '`/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.',
           'Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'themes',
+    title: 'Themes',
+    blocks: [
+      {
+        p: 'A theme is a .zip that changes how the board page of a project looks: colours, shapes, fonts, images, animations, and whole scenes with their own scripts behind or in front of the app. There is a working example to start from at `/theme-template.zip`. A single .css file also works.',
+      },
+      {
+        table: {
+          head: ['File', 'What it does'],
+          rows: [
+            ['`theme.json`', 'Optional: `name`, `description`, `mode` (`light` or `dark` to force one), `styles` (list of .css files, in order), `background`, `overlay` and `preview` (paths).'],
+            ['`theme.css`', 'Applied to the page after the styles of the app. Without `styles`, every .css in the root is used.'],
+            ['`background.html`', 'A page behind the app, as large as the window. The app becomes transparent in front of it.'],
+            ['`overlay.html`', 'A transparent page in front of the app, behind menus and dialogs. Clicks go through it.'],
+            ['Anything else', 'Images, fonts, .js, videos, 3D models or .wasm that those files use, with relative paths.'],
+          ],
+        },
+      },
+      { p: 'Limits: 10 MB (25 MB unpacked), 300 files and 1 MB of CSS per theme, and 50 themes per project.' },
+      { h: 'Styles' },
+      {
+        list: [
+          '**Colours** are variables with the form `hue saturation% lightness%`: `--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, `--border`, `--ring`, `--event`, `--assignee`, `--priority-low`, `--priority-medium`, `--priority-high`, most of them with a `-foreground` or `-text` pair, and `--radius`. Set them in `:root`; for one mode only, in `:root:not(.dark)` or `.dark`.',
+          '**Parts** have stable names, unlike the classes of the app. Use `[data-part="..."]`: `page`, `top-bar`, `main`, `project-header`, `project-title`, `tabs`, `filters`, `kanban`, `column`, `column-header`, `column-title`, `column-body`, `add-column`, `add-task`, `drawers`, `drawer`, `task`, `task-title`, `task-description`, `task-assignee`, `task-dates`, `calendar`, `calendar-day`, `calendar-task`, `calendar-event`, `timeline`, `timeline-bar`, `blackboard`, `blackboard-grid`, `blackboard-element`, `panel`, `dialog`, `dialog-overlay`.',
+          '**State**: `task` has `data-priority`, `data-mine`, `data-selected` and `data-dragging`; `column` has `data-name` and, if it is for finished tasks, `data-done`; `calendar-day` has `data-today`; `blackboard-element` has `data-kind`; and `<html>` has `data-view` (`kanban`, `calendar`, `timeline`, `blackboard` or `split`).',
+          'Do not set `transform` on `column` or `task`: dragging uses it. Use `scale`, `rotate` or `translate` instead.',
+          'All of CSS works except `@import` and addresses outside the theme.',
+        ],
+      },
+      { h: 'Scenes' },
+      { p: '`background.html` and `overlay.html` are normal pages, with canvas, WebGL and any library you include in the zip. They have a `theme` object to follow what happens in the app:' },
+      {
+        lang: 'js',
+        code: `theme.state            // { mode: 'dark', view: 'kanban', reducedMotion: false }
+theme.layer            // 'background' or 'overlay'
+theme.asset('img/bat.png')            // address of a file, for scripts
+await theme.rects('column')           // [{ x, y, width, height }] of every part with that name
+const stop = theme.on('task-moved', ({ column, from, done, priority }) => { /* ... */ })`,
+      },
+      {
+        list: [
+          'Events: `change` (a new `theme.state`), `pointer` (`{ x, y, down, touch }`), `task-created`, `task-moved`, `task-deleted` (`{ column, done, priority }`, with columns counted from 0), `event-created` and `event-deleted`. They happen whoever makes the change.',
+          'In HTML and CSS, relative paths work as usual. In scripts use `theme.asset(path)` or `fetch(path)`. A script that imports other files has to be bundled into one.',
+          'Leave the page transparent in the overlay, and do not set `color-scheme`, which makes it opaque.',
+          'Respect `theme.state.reducedMotion`: some people get dizzy with movement.',
+        ],
+      },
+      { h: 'What themes can\'t do' },
+      {
+        list: [
+          'Scripts run isolated: they can\'t read or change the app, use the session, call the API or the network, or receive clicks and keys. A script with access to the page could act as anyone who opens the project.',
+          'Nothing is loaded from other sites, because CSS that can do it can also send out what people type. Include the files in the zip.',
+          'Account settings always have the normal look.',
+          'Everyone can turn a theme off for themselves: with the button in the bottom left corner, which themes can\'t hide, in Themes, or by adding `?theme=off` to the address of the board. If a theme hangs the page while it starts, it is off the next time.',
         ],
       },
     ],

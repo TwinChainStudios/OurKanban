@@ -69,6 +69,19 @@ export function apiDelete<TResponse>(path: string, body?: unknown): Promise<TRes
   return request<TResponse>(path, 'DELETE', body)
 }
 
+/** Downloads a file that needs the session, which a plain link would not send. */
+export async function apiDownload(path: string, fileName: string): Promise<void> {
+  const token = getToken()
+  const res = await fetch(`${API_PREFIX}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!res.ok) throw new Error(`Request failed with status ${res.status}`)
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
 export async function apiUpload<TResponse>(path: string, file: File): Promise<TResponse> {
   const token = getToken()
   const formData = new FormData()

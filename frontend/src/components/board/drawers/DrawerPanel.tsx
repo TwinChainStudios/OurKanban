@@ -93,6 +93,7 @@ export function DrawerPanel({
       }`}
       aria-label="Drawers"
       data-testid="drawer-panel"
+      data-part="drawers"
     >
       <div className="flex items-center justify-between">
         <span className="pl-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">Drawers</span>
@@ -278,6 +279,7 @@ function Item({ row, icon, name, count, dates, progress, active, onOpen, drop, r
         active ? 'border-primary bg-accent' : 'border-border hover:border-border-hover'
       } ${drop?.over ? 'bg-accent ring-2 ring-primary' : ''}`}
       data-testid={testId}
+      data-part="drawer"
     >
       <button
         type="button"

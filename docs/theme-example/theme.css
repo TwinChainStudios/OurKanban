@@ -1,0 +1,48 @@
+/* 1. The app's own colours, as "hue saturation% lightness%". This alone changes most of the page. */
+:root {
+  --background: 232 45% 9%;
+  --card: 232 40% 14%;
+  --popover: 232 45% 11%;
+  --border: 232 30% 28%;
+  --border-hover: 232 35% 42%;
+  --primary: 48 96% 77%;
+  --primary-foreground: 232 45% 9%;
+  --accent: 232 35% 22%;
+  --ring: 48 96% 77%;
+}
+
+/* 2. Parts of the page. Each one has a data-part name that does not change between versions. */
+[data-part='project-title'] {
+  font-family: Georgia, serif;
+  font-style: italic;
+}
+[data-part='project-title']::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.35em;
+  vertical-align: -0.05em;
+  /* 3. Files of the theme, with paths relative to this one. */
+  background: url(img/moon.svg) center / contain no-repeat;
+}
+[data-part='column'] {
+  border-radius: 1.25rem;
+  background: hsl(var(--card) / 0.7);
+  backdrop-filter: blur(6px);
+}
+[data-part='column'][data-done] [data-part='column-title']::after {
+  content: ' ★';
+  color: hsl(var(--primary));
+}
+[data-part='task'] {
+  background: linear-gradient(160deg, hsl(232 40% 18%), hsl(260 40% 16%));
+}
+[data-part='task']:hover {
+  box-shadow: 0 0 18px hsl(var(--primary) / 0.25);
+}
+
+/* 4. Only in one of the views: kanban, calendar, timeline, blackboard or split. */
+[data-view='calendar'] [data-part='calendar-day'][data-today] {
+  background: hsl(var(--primary) / 0.15);
+}

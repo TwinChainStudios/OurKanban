@@ -270,6 +270,7 @@ public class Views {
                 "name", p.getName(),
                 "description", e.description,
                 "color", e.color,
+                "activeThemeId", Ids.enc(Ids.THEME, e.activeThemeId),
                 "archived", e.archived,
                 "settings", settings(p),
                 "counts", J.obj("tasks", all.size(), "openTasks", open, "members", p.getMembers().size(), "events", p.getEvents().size()),

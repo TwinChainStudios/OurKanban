@@ -7,6 +7,9 @@ interface ThemeContextValue {
   theme: Theme
   toggleTheme: () => void
   setTheme: (theme: Theme) => void
+  /** Set while a project theme needs light or dark, without changing the person's own choice. */
+  forcedTheme: Theme | null
+  setForcedTheme: (theme: Theme | null) => void
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined)
@@ -19,13 +22,15 @@ function getInitialTheme(): Theme {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(getInitialTheme)
+  const [chosen, setThemeState] = useState<Theme>(getInitialTheme)
+  const [forcedTheme, setForcedTheme] = useState<Theme | null>(null)
+  const theme = forcedTheme ?? chosen
 
   useEffect(() => {
     const root = document.documentElement
     root.classList.toggle('dark', theme === 'dark')
-    localStorage.setItem(STORAGE_KEY, theme)
-  }, [theme])
+    localStorage.setItem(STORAGE_KEY, chosen)
+  }, [theme, chosen])
 
   function setTheme(newTheme: Theme) {
     setThemeState(newTheme)
@@ -36,7 +41,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
+    <ThemeContext.Provider value={{ theme, toggleTheme, setTheme, forcedTheme, setForcedTheme }}>
       {children}
     </ThemeContext.Provider>
   )
