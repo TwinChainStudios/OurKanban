@@ -2436,7 +2436,7 @@
         "security": [
           {
             "bearer": [
-              "profile:write"
+              "admin"
             ]
           }
         ],
@@ -6690,7 +6690,7 @@
         "security": [
           {
             "bearer": [
-              "activity:read"
+              "tasks:read"
             ]
           }
         ],
@@ -7911,7 +7911,7 @@
         "security": [
           {
             "bearer": [
-              "files:read"
+              "tasks:read"
             ]
           }
         ],
@@ -7951,7 +7951,7 @@
         "security": [
           {
             "bearer": [
-              "files:write"
+              "tasks:write"
             ]
           }
         ],
@@ -8021,7 +8021,7 @@
         "security": [
           {
             "bearer": [
-              "files:write"
+              "tasks:write"
             ]
           }
         ],
@@ -8213,7 +8213,7 @@
         "security": [
           {
             "bearer": [
-              "tasks:write"
+              "tasks:read"
             ]
           }
         ],
@@ -8253,7 +8253,7 @@
         "security": [
           {
             "bearer": [
-              "tasks:write"
+              "tasks:read"
             ]
           }
         ],
@@ -11803,7 +11803,7 @@
         "security": [
           {
             "bearer": [
-              "read"
+              "activity:read"
             ]
           }
         ],

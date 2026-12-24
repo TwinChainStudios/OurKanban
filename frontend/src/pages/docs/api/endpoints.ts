@@ -131,7 +131,7 @@ export const resources: Resource[] = [
       ep('listMySessions', 'GET', '/me/sessions', 'Active browser sessions', 'profile:read', list()),
       ep('revokeAllSessions', 'POST', '/me/sessions/revoke-all', 'Sign out everywhere (bumps token version)', 'profile:write', { status: 204 }),
       ep('deleteMe', 'DELETE', '/me', 'Schedule account deletion (7-day grace period)', 'admin', { status: 202 }),
-      ep('cancelAccountDeletion', 'POST', '/me/cancel-deletion', 'Cancel a scheduled account deletion', 'profile:write', {}),
+      ep('cancelAccountDeletion', 'POST', '/me/cancel-deletion', 'Cancel a scheduled account deletion', 'admin', {}),
       ep('getUser', 'GET', '/users/{userId}', 'Public profile of a user you share a group with', 'profile:read', { returns: 'PublicUser' }),
       ep('searchUsers', 'GET', '/users', 'Search users by username or email to invite them', 'workgroups:read', list({
         params: [q('q', 'string', 'Search text, min 2 chars.', true)],
@@ -410,7 +410,7 @@ export const resources: Resource[] = [
       ep('duplicateTask', 'POST', `${P}${T}/duplicate`, 'Copy a task (optionally into another project)', 'tasks:write', { body: [f('projectId', 'string', ''), f('columnId', 'string', '')], status: 201, returns: 'Task', flags: ['idempotent'] }),
       ep('archiveTask', 'POST', `${P}${T}/archive`, 'Archive a task', 'tasks:write', { returns: 'Task' }),
       ep('restoreTask', 'POST', `${P}${T}/restore`, 'Restore from archive or trash', 'tasks:write', { returns: 'Task' }),
-      ep('getTaskHistory', 'GET', `${P}${T}/history`, 'Activity entries for this task', 'activity:read', list({ returns: 'ActivityEntry[]' })),
+      ep('getTaskHistory', 'GET', `${P}${T}/history`, 'Activity entries for this task', 'tasks:read', list({ returns: 'ActivityEntry[]' })),
       ep('bulkCreateTasks', 'POST', `${P}/tasks/bulk`, 'Create up to 100 tasks at once', 'tasks:write', {
         body: [f('tasks', 'object[]', 'Same shape as createTask.', true), f('atomic', 'boolean', 'All or nothing. Default true.')],
         returns: '`{ data: Task[], errors: [] }`',
@@ -453,16 +453,16 @@ export const resources: Resource[] = [
       ep('createChecklistItem', 'POST', `${P}${T}/checklist`, 'Add a checklist item', 'tasks:write', { status: 201, body: [f('text', 'string', '', true), f('position', 'integer', '')], returns: 'ChecklistItem' }),
       ep('updateChecklistItem', 'PATCH', `${P}${T}/checklist/{itemId}`, 'Edit, tick or reorder an item', 'tasks:write', { returns: 'ChecklistItem' }),
       ep('deleteChecklistItem', 'DELETE', `${P}${T}/checklist/{itemId}`, 'Delete an item', 'tasks:write', { status: 204 }),
-      ep('listTaskAttachments', 'GET', `${P}${T}/attachments`, 'Files and links attached to a task', 'files:read', {
+      ep('listTaskAttachments', 'GET', `${P}${T}/attachments`, 'Files and links attached to a task', 'tasks:read', {
         description: 'Each has `type` (`FILE` or `LINK`), `url`, `name`, `file` and who added it: `addedById`, a user, or `addedByMemberId` when it came in an import under a temporary name.',
       }),
-      ep('attachToTask', 'POST', `${P}${T}/attachments`, 'Attach an uploaded file or a URL', 'files:write', { status: 201, body: [f('fileId', 'string', ''), f('url', 'string', '')] }),
-      ep('detachFromTask', 'DELETE', `${P}${T}/attachments/{attachmentId}`, 'Remove an attachment', 'files:write', { status: 204 }),
+      ep('attachToTask', 'POST', `${P}${T}/attachments`, 'Attach an uploaded file or a URL', 'tasks:write', { status: 201, body: [f('fileId', 'string', ''), f('url', 'string', '')] }),
+      ep('detachFromTask', 'DELETE', `${P}${T}/attachments/{attachmentId}`, 'Remove an attachment', 'tasks:write', { status: 204 }),
       ep('listDependencies', 'GET', `${P}${T}/dependencies`, 'Tasks blocking / blocked by this task', 'tasks:read'),
       ep('addDependency', 'POST', `${P}${T}/dependencies`, 'Mark this task as blocked by another (cycles rejected)', 'tasks:write', { status: 201, body: [f('blockedByTaskId', 'string', '', true)] }),
       ep('removeDependency', 'DELETE', `${P}${T}/dependencies/{blockedByTaskId}`, 'Remove a dependency', 'tasks:write', { status: 204 }),
-      ep('watchTask', 'PUT', `${P}${T}/watchers/me`, 'Get notified about changes to a task', 'tasks:write', { status: 204 }),
-      ep('unwatchTask', 'DELETE', `${P}${T}/watchers/me`, 'Stop watching', 'tasks:write', { status: 204 }),
+      ep('watchTask', 'PUT', `${P}${T}/watchers/me`, 'Get notified about changes to a task', 'tasks:read', { status: 204 }),
+      ep('unwatchTask', 'DELETE', `${P}${T}/watchers/me`, 'Stop watching', 'tasks:read', { status: 204 }),
     ],
   },
   {
@@ -670,7 +670,7 @@ export const resources: Resource[] = [
     name: 'Realtime, batch & jobs',
     description: 'Streaming changes, combining calls and tracking long-running work.',
     endpoints: [
-      ep('streamEvents', 'GET', '/stream', 'Server-Sent Events stream of activity', 'read', {
+      ep('streamEvents', 'GET', '/stream', 'Server-Sent Events stream of activity', 'activity:read', {
         params: [q('projects', 'string', 'Comma-separated project ids.'), q('events', 'string', 'Patterns.'), h('Last-Event-ID', 'string', 'Resume after this event.')],
         description: 'Response is `text/event-stream`. Each message: `id: act_..`, `event: task.moved`, `data: <ActivityEntry JSON>`. A `heartbeat` comment is sent every 25 s.',
       }),

@@ -1158,7 +1158,7 @@ Returns: `202`
 #### `POST /me/cancel-deletion`
 
 **Cancel a scheduled account deletion**  
-operationId: `cancelAccountDeletion` · scope: `profile:write`
+operationId: `cancelAccountDeletion` · scope: `admin`
 
 Returns: `200`
 
@@ -2287,7 +2287,7 @@ Returns: `200` Task
 #### `GET /projects/{projectId}/tasks/{taskId}/history`
 
 **Activity entries for this task**  
-operationId: `getTaskHistory` · scope: `activity:read` · paginated
+operationId: `getTaskHistory` · scope: `tasks:read` · paginated
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2599,7 +2599,7 @@ Returns: `204`
 #### `GET /projects/{projectId}/tasks/{taskId}/attachments`
 
 **Files and links attached to a task**  
-operationId: `listTaskAttachments` · scope: `files:read`
+operationId: `listTaskAttachments` · scope: `tasks:read`
 
 Each has `type` (`FILE` or `LINK`), `url`, `name`, `file` and who added it: `addedById`, a user, or `addedByMemberId` when it came in an import under a temporary name.
 
@@ -2613,7 +2613,7 @@ Returns: `200`
 #### `POST /projects/{projectId}/tasks/{taskId}/attachments`
 
 **Attach an uploaded file or a URL**  
-operationId: `attachToTask` · scope: `files:write`
+operationId: `attachToTask` · scope: `tasks:write`
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2627,7 +2627,7 @@ Returns: `201`
 #### `DELETE /projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}`
 
 **Remove an attachment**  
-operationId: `detachFromTask` · scope: `files:write`
+operationId: `detachFromTask` · scope: `tasks:write`
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2678,7 +2678,7 @@ Returns: `204`
 #### `PUT /projects/{projectId}/tasks/{taskId}/watchers/me`
 
 **Get notified about changes to a task**  
-operationId: `watchTask` · scope: `tasks:write`
+operationId: `watchTask` · scope: `tasks:read`
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2690,7 +2690,7 @@ Returns: `204`
 #### `DELETE /projects/{projectId}/tasks/{taskId}/watchers/me`
 
 **Stop watching**  
-operationId: `unwatchTask` · scope: `tasks:write`
+operationId: `unwatchTask` · scope: `tasks:read`
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -3580,7 +3580,7 @@ Streaming changes, combining calls and tracking long-running work.
 #### `GET /stream`
 
 **Server-Sent Events stream of activity**  
-operationId: `streamEvents` · scope: `read`
+operationId: `streamEvents` · scope: `activity:read`
 
 Response is `text/event-stream`. Each message: `id: act_..`, `event: task.moved`, `data: <ActivityEntry JSON>`. A `heartbeat` comment is sent every 25 s.
 
