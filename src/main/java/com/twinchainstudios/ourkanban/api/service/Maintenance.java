@@ -46,11 +46,13 @@ public class Maintenance {
     private final PdfStorageService pdfs;
     private final Views views;
     private final FileStore files;
+    private final UploadLinks uploadLinks;
 
     public Maintenance(IdempotencyRepo idempotency, ApiRequestLogRepo requestLog, TrashRepo trash, ActivityRepo activity,
                        UserPreferencesRepo prefs, UserRepository users, WorkGroupRepository groups, WorkGroupJoinRequestRepository joins,
                        ApiKeyRepo keys, WebhookRepo webhooks, BlackboardImageStorageService images, PdfStorageService pdfs,
-                       Views views, OAuthService oauth, FileStore files) {
+                       Views views, OAuthService oauth, FileStore files, UploadLinks uploadLinks) {
+        this.uploadLinks = uploadLinks;
         this.files = files;
         this.oauth = oauth;
         this.views = views;
@@ -88,6 +90,7 @@ public class Maintenance {
         }
         int trashed = trash.purge(now);
         int temporary = files.purgeTemporary(now);
+        uploadLinks.purge(now);
         if (idem + trashed + temporary > 0) log.info("Maintenance: purged {} idempotency records, {} trash items, {} temporary files", idem, trashed, temporary);
     }
 

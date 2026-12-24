@@ -8,6 +8,7 @@ import com.twinchainstudios.ourkanban.api.core.OAuthTokenFilter;
 import com.twinchainstudios.ourkanban.api.core.OAuthUrls;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -79,7 +80,9 @@ public class SecurityConfig {
                 // Public API: discovery endpoints, calendar feeds and signed file links
                 // authenticate with their own token, or need none.
                 .requestMatchers("/v1", "/v1/", "/v1/openapi.json", "/v1/health", "/v1/changelog",
-                        "/v1/webhooks/event-types", "/v1/projects/*/calendar.ics", "/v1/files/*/content").permitAll()
+                        "/v1/webhooks/event-types", "/v1/projects/*/calendar.ics", "/v1/files/*/content",
+                        "/v1/projects/*/themes/*/download").permitAll()
+                .requestMatchers(HttpMethod.PUT, "/v1/files/uploads/*").permitAll()
                 // OAuth: the client proves itself with a code, a refresh token or nothing at all.
                 // Approving a connection (/v1/oauth/authorize) does need a signed-in user.
                 .requestMatchers("/v1/oauth/token", "/v1/oauth/register", "/v1/oauth/revoke", "/.well-known/**").permitAll()

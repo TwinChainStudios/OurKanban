@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.twinchainstudios.ourkanban.api.core.*;
 import com.twinchainstudios.ourkanban.api.model.StoredFile;
 import com.twinchainstudios.ourkanban.api.model.TaskAttachment;
+import com.twinchainstudios.ourkanban.api.model.UploadLink;
 import com.twinchainstudios.ourkanban.api.repo.AttachmentRepo;
 import com.twinchainstudios.ourkanban.api.repo.StoredFileRepo;
 import com.twinchainstudios.ourkanban.api.service.*;
@@ -13,6 +14,7 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,13 +38,18 @@ public class FilesController {
     private final FileStore store;
     private final AttachmentRepo attachments;
     private final ActivityService activity;
+    private final UploadLinks uploadLinks;
+    private final OAuthUrls urls;
 
-    public FilesController(Access access, StoredFileRepo files, FileStore store, AttachmentRepo attachments, ActivityService activity) {
+    public FilesController(Access access, StoredFileRepo files, FileStore store, AttachmentRepo attachments, ActivityService activity,
+                           UploadLinks uploadLinks, OAuthUrls urls) {
         this.access = access;
         this.files = files;
         this.store = store;
         this.attachments = attachments;
         this.activity = activity;
+        this.uploadLinks = uploadLinks;
+        this.urls = urls;
     }
 
     private Project owner(String projectId) {
@@ -68,9 +75,21 @@ public class FilesController {
 
     @PostMapping(value = "/files", consumes = MediaType.APPLICATION_JSON_VALUE)
     @RequireScope("files:write")
-    public ResponseEntity<Object> importUrl(@RequestBody(required = false) JsonNode body) {
+    public ResponseEntity<Object> uploadJson(@RequestBody(required = false) JsonNode body) {
         Patch b = new Patch(body);
         Project p = owner(b.str("projectId"));
+        if (b.str("content") != null) {
+            byte[] data;
+            try {
+                data = Base64.getMimeDecoder().decode(b.str("content"));
+            } catch (IllegalArgumentException e) {
+                throw ApiException.invalid("content", "base64", "must be Base64");
+            }
+            if (data.length == 0) throw ApiException.invalid("content", "empty", "the file is empty");
+            StoredFile f = store.store(data, b.requireStr("name"), mimeType(b), access.ctx().userId, p == null ? null : p.getId());
+            return ResponseEntity.status(201).body(created(f, p));
+        }
+        if (b.str("url") == null) throw ApiException.invalid("url", "required", "pass url or content, or ask for an upload link with POST /files/uploads");
         String url = b.requireStr("url");
         SafeHttp.Result r;
         try {
@@ -86,8 +105,60 @@ public class FilesController {
             String path = URI.create(r.finalUrl()).getPath();
             name = path == null || path.isBlank() || path.endsWith("/") ? "download" : path.substring(path.lastIndexOf('/') + 1);
         }
-        String mime = r.contentType() == null ? null : r.contentType().split(";")[0].trim();
+        String mime = mimeType(b);
+        if (mime == null && r.contentType() != null) mime = r.contentType().split(";")[0].trim();
         StoredFile f = store.store(r.body(), name, mime, access.ctx().userId, p == null ? null : p.getId());
+        return ResponseEntity.status(201).body(created(f, p));
+    }
+
+    private static String mimeType(Patch b) {
+        String v = b.str("mimeType", 100);
+        if (v == null || v.isBlank()) return null;
+        try {
+            return MediaType.parseMediaType(v.trim()).toString();
+        } catch (InvalidMediaTypeException e) {
+            throw ApiException.invalid("mimeType", "format", "must be a MIME type such as image/png");
+        }
+    }
+
+    /** For callers that can't attach a file to the call, such as MCP clients. See {@link UploadLinks}. */
+    @PostMapping("/files/uploads")
+    @RequireScope("files:write")
+    public ResponseEntity<Object> createUpload(@RequestBody(required = false) JsonNode body, HttpServletRequest req) {
+        Patch b = new Patch(body);
+        UploadLink link = new UploadLink();
+        link.name = b.requireStr("name");
+        if (link.name.length() > 200) throw ApiException.invalid("name", "too_long", "must be at most 200 characters");
+        link.mimeType = mimeType(b);
+        link.forImport = Boolean.TRUE.equals(b.bool("forImport"));
+        Project p = owner(b.str("projectId"));
+        if (link.forImport && p != null) throw ApiException.invalid("projectId", "not_applicable", "files to import belong to no project");
+        link.projectId = p == null ? null : p.getId();
+        String url = urls.base(req) + "/api/v1/files/uploads/" + uploadLinks.create(link);
+        return ResponseEntity.status(201).body(J.obj(
+                "uploadUrl", url,
+                "method", "PUT",
+                "maxBytes", link.forImport ? FileStore.MAX_PROJECT_BYTES : FileStore.MAX_BYTES,
+                "expiresAt", link.expiresAt,
+                "example", "curl -T <path of the file> '" + url + "'"));
+    }
+
+    /** The body is the file itself and the link says everything else, so there is no Authorization header. */
+    @PutMapping("/files/uploads/{token}")
+    @RequireScope("public")
+    @Transactional(rollbackFor = IOException.class)
+    public ResponseEntity<Object> uploadToLink(@PathVariable String token, HttpServletRequest req) throws IOException {
+        UploadLink link = uploadLinks.open(token);
+        Project p = link.projectId == null ? null : access.projectById(link.projectId, "PROJECT_VIEW");
+        if (p != null) access.requireNotArchived(p);
+        InputStream in = req.getInputStream();
+        StoredFile f = link.forImport
+                ? store.storeTemporary(out -> FileStore.copy(in, out, FileStore.MAX_PROJECT_BYTES), link.name, link.mimeType, link.userId)
+                : store.store(in, link.name, link.mimeType, link.userId, link.projectId);
+        if (f.size == 0) {
+            store.discard(f);
+            throw ApiException.invalid("body", "empty", "the file is empty. Send its bytes as the body, for example with `curl -T`");
+        }
         return ResponseEntity.status(201).body(created(f, p));
     }
 
@@ -121,7 +192,7 @@ public class FilesController {
         StoredFile f;
         if (token != null) {
             Long id = Ids.dec(Ids.FILE, fileId);
-            if (!store.validSignature(id, expires, token)) throw new ApiException(403, "invalid_signature", "The link is invalid or has expired");
+            if (!store.validSignature("file:" + id, expires, token)) throw new ApiException(403, "invalid_signature", "The link is invalid or has expired");
             f = files.findById(id).orElseThrow(() -> ApiException.notFound("File"));
         } else {
             ApiContext c = ApiContext.current();

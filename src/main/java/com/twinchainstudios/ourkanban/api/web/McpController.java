@@ -27,17 +27,20 @@ import java.util.*;
 public class McpController {
 
     static final String PROTOCOL = "2025-06-18";
-    private static final Set<String> HIDDEN = Set.of("mcpEndpoint", "callMcp", "mcp", "batch", "streamEvents", "getOpenApi", "getIcsFeed", "downloadFile", "uploadFile", "uploadImportFile",
+    /** What makes no sense as a tool: other protocols, binary bodies and answers. Each has a tool that does the same. */
+    static final Set<String> HIDDEN = Set.of("mcpEndpoint", "callMcp", "mcp", "batch", "streamEvents", "getOpenApi", "getIcsFeed", "downloadFile", "uploadToLink", "uploadImportFile",
             "getThemeContent", "downloadTheme");
 
     private final ObjectMapper mapper;
     private final InternalDispatcher dispatcher;
+    private final OAuthUrls urls;
     private volatile List<Tool> tools;
 
     record Param(String name, String in, boolean required) {}
     record Tool(String name, String method, String path, String description, List<Param> params, boolean hasBody, ObjectNode inputSchema, String scope) {}
 
-    public McpController(ObjectMapper mapper, InternalDispatcher dispatcher) {
+    public McpController(ObjectMapper mapper, InternalDispatcher dispatcher, OAuthUrls urls) {
+        this.urls = urls;
         this.mapper = mapper;
         this.dispatcher = dispatcher;
     }
@@ -128,7 +131,9 @@ public class McpController {
                         "capabilities", J.obj("tools", J.obj("listChanged", false)),
                         "serverInfo", J.obj("name", "ourkanban", "title", "OurKanban", "version", MetaController.VERSION),
                         "instructions", "Tools mirror the OurKanban REST API (/api/v1). Start with getProjectSnapshot to orient. "
-                                + "IDs are prefixed strings (prj_, tsk_, col_, mem_). Destructive tools accept dryRun=true."));
+                                + "IDs are prefixed strings (prj_, tsk_, col_, mem_). Destructive tools accept dryRun=true. "
+                                + "To send a file (theme .zip, attachment, image, PDF, project to import), call createUpload, PUT the bytes to the uploadUrl it returns "
+                                + "and pass the id of the file you get back as fileId. Addresses that start with / are on " + urls.base(req) + "."));
                 case "ping" -> ok(id, Map.of());
                 case "tools/list" -> ok(id, J.obj("tools", visibleTools().stream().map(t -> J.obj(
                         "name", t.name(), "description", t.description(), "inputSchema", t.inputSchema(),
@@ -144,6 +149,7 @@ public class McpController {
     /** Tools the token's scopes allow, so agents don't see what they can't use. */
     private List<Tool> visibleTools() {
         ApiContext c = ApiContext.require();
+        if (!c.isScoped()) return tools();
         Set<String> expanded = Scopes.expand(c.scopes);
         return tools().stream().filter(t -> Scopes.satisfies(expanded, t.scope())).toList();
     }
@@ -153,6 +159,14 @@ public class McpController {
         Tool t = tools().stream().filter(x -> x.name().equals(name)).findFirst()
                 .orElseThrow(() -> ApiException.badRequest("Unknown tool: " + name));
         JsonNode args = params.path("arguments");
+        // Ignoring them would look like the change was made.
+        List<String> unknown = new ArrayList<>();
+        args.fieldNames().forEachRemaining(a -> { if (!t.inputSchema().path("properties").has(a)) unknown.add(a); });
+        if (!unknown.isEmpty()) {
+            List<String> known = new ArrayList<>();
+            t.inputSchema().path("properties").fieldNames().forEachRemaining(known::add);
+            return toolError("Unknown arguments: " + String.join(", ", unknown) + ". " + name + " takes: " + String.join(", ", known));
+        }
         String path = t.path();
         StringBuilder query = new StringBuilder();
         Set<String> consumed = new HashSet<>();

@@ -321,6 +321,7 @@ export const models: Model[] = [
       f('overlay', 'string | null', 'Page shown in front of the app.'),
       f('preview', 'string | null', 'Image of the theme.'),
       f('files', 'object[]', '`{ path, mimeType, size }`.'),
+      f('downloadUrl', 'string', 'Address of the .zip, valid for an hour without a token.'),
       ts('createdAt'),
       ts('lastActivatedAt', 'Last time it was chosen.'),
     ],

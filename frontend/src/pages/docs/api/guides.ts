@@ -72,7 +72,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
           rows: [
             ['`profile:read` / `profile:write`', 'Your own user profile, preferences and avatar'],
             ['`workgroups:read` / `workgroups:write`', 'Working groups, their members and invitations'],
-            ['`projects:read` / `projects:write`', 'Projects, settings, themes, templates, export/import'],
+            ['`projects:read` / `projects:write`', 'Projects, settings, themes, templates, export/import, and the arrangement of your personal space'],
             ['`members:read` / `members:write`', 'Project members, roles and permissions'],
             ['`tasks:read` / `tasks:write`', 'Columns, drawers, tasks, labels, comments, checklists, dependencies'],
             ['`events:read` / `events:write`', 'Calendar events and calendar feeds'],
@@ -435,6 +435,10 @@ curl -X POST "https://<other-host>/api/v1/workgroups/wg_2/imports?dryRun=true" \
           '**Batch** related changes with `POST /batch` (up to 50 operations, optionally atomic).',
           '**Stay scoped**: create a dedicated API key restricted to one project and only the scopes the agent needs.',
         ],
+      },
+      { h: 'Sending files' },
+      {
+        p: 'A tool call can only carry text, so to send a .zip, an image, a PDF or a project to import: call `createUpload` with the file `name`, send the bytes to the `uploadUrl` it returns (`curl -T theme.zip "<uploadUrl>"`), and pass the `id` of the answer as `fileId` to `createTheme`, `attachToTask`, `createBlackboardElement` or `importProject`. The address works once, for 15 minutes, and needs no token. An agent that cannot make HTTP requests can use `uploadFile` with a public `url`, or with `content` in Base64 for small files.',
       },
       { h: 'MCP server' },
       {
