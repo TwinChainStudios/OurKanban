@@ -18,7 +18,7 @@ export function NewEventPanel({ date, onDateChange, onCreate, onClose, children,
   const [title, setTitle] = useState('')
 
   return (
-    <div data-task-sidebar="true" className={`w-80 shrink-0 h-full rounded-xl border border-event/50 bg-background p-5 flex flex-col justify-between overflow-y-auto z-10 ${className}`}>
+    <div data-task-sidebar="true" data-part="panel" className={`w-80 shrink-0 h-full rounded-xl border border-event/50 bg-background p-5 flex flex-col justify-between overflow-y-auto z-10 ${className}`}>
       <div>
         <div className="flex items-center justify-between border-b border-border pb-3">
           <span className="text-xs font-semibold uppercase tracking-wider text-event-text">New Event</span>

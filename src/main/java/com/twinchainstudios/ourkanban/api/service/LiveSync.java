@@ -1,5 +1,7 @@
 package com.twinchainstudios.ourkanban.api.service;
 
+import com.twinchainstudios.ourkanban.api.core.Ids;
+import com.twinchainstudios.ourkanban.api.core.J;
 import com.twinchainstudios.ourkanban.dto.domain.personal.PersonalLayout;
 import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardElementDto;
 import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardInfoDto;
@@ -61,6 +63,11 @@ public class LiveSync {
                 e.getAuthor() != null ? e.getAuthor().getId() : null,
                 e.getAuthor() != null ? e.getAuthor().getUser().getUsername() : null, action, null, null, null);
         send("/topic/projects/" + e.getProject().getId() + "/events", dto);
+    }
+
+    /** Another theme is active in the project, or none. Open boards then load it. */
+    public void themeChanged(Long projectId, Long activeThemeId) {
+        send("/topic/projects/" + projectId + "/theme", J.obj("activeThemeId", Ids.enc(Ids.THEME, activeThemeId)));
     }
 
     // ---------- personal spaces ----------

@@ -1,4 +1,4 @@
-# OurKanban API 1.2.0
+# OurKanban API 1.3.0
 
 > Available: every endpoint below is served at /api/v1.
 
@@ -55,7 +55,7 @@ A key never has more power than the user who owns it: the effective permission o
 | --- | --- |
 | `profile:read` / `profile:write` | Your own user profile, preferences and avatar |
 | `workgroups:read` / `workgroups:write` | Working groups, their members and invitations |
-| `projects:read` / `projects:write` | Projects, settings, templates, export/import |
+| `projects:read` / `projects:write` | Projects, settings, themes, templates, export/import |
 | `members:read` / `members:write` | Project members, roles and permissions |
 | `tasks:read` / `tasks:write` | Columns, tasks, labels, comments, checklists, dependencies |
 | `events:read` / `events:write` | Calendar events and calendar feeds |
@@ -87,7 +87,7 @@ Third-party apps use OAuth 2.1: authorization code with PKCE (S256), public clie
 
 ## Conventions
 
-- **IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`. Never parse them.
+- **IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`, `thm_`. Never parse them.
 - **Timestamps** are ISO 8601 in UTC (`2026-12-20T21:05:31Z`). **Dates** without time (task start/end) are `YYYY-MM-DD`.
 - **PATCH** uses JSON Merge Patch semantics (RFC 7386): send only the fields you want to change; `null` clears a field.
 - **PUT** replaces a whole sub-resource (e.g. the label set of a task).
@@ -194,9 +194,55 @@ Register an HTTPS endpoint to receive events as they happen (`POST /webhooks`). 
 Two ways to receive live changes without polling. The SSE stream emits the same event objects as webhooks; the WebSocket channel is what the web app uses.
 
 - **Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.
-- **WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` (the ordered list, after any change to it), `/events`, `/blackboards` or `/blackboards/live`.
+- **WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` (the ordered list, after any change to it), `/events`, `/theme` (`{ activeThemeId }`), `/blackboards` or `/blackboards/live`.
 - `/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.
 - Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.
+
+## Themes
+
+A theme is a .zip that changes how the board page of a project looks: colours, shapes, fonts, images, animations, and whole scenes with their own scripts behind or in front of the app. There is a working example to start from at `/theme-template.zip`. A single .css file also works.
+
+| File | What it does |
+| --- | --- |
+| `theme.json` | Optional: `name`, `description`, `mode` (`light` or `dark` to force one), `styles` (list of .css files, in order), `background`, `overlay` and `preview` (paths). |
+| `theme.css` | Applied to the page after the styles of the app. Without `styles`, every .css in the root is used. |
+| `background.html` | A page behind the app, as large as the window. The app becomes transparent in front of it. |
+| `overlay.html` | A transparent page in front of the app, behind menus and dialogs. Clicks go through it. |
+| Anything else | Images, fonts, .js, videos, 3D models or .wasm that those files use, with relative paths. |
+
+Limits: 10 MB (25 MB unpacked), 300 files and 1 MB of CSS per theme, and 50 themes per project.
+
+### Styles
+
+- **Colours** are variables with the form `hue saturation% lightness%`: `--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, `--border`, `--ring`, `--event`, `--assignee`, `--priority-low`, `--priority-medium`, `--priority-high`, most of them with a `-foreground` or `-text` pair, and `--radius`. Set them in `:root`; for one mode only, in `:root:not(.dark)` or `.dark`.
+- **Parts** have stable names, unlike the classes of the app. Use `[data-part="..."]`: `page`, `top-bar`, `main`, `project-header`, `project-title`, `tabs`, `filters`, `kanban`, `column`, `column-header`, `column-title`, `column-body`, `add-column`, `add-task`, `task`, `task-title`, `task-description`, `task-assignee`, `task-dates`, `calendar`, `calendar-day`, `calendar-task`, `calendar-event`, `timeline`, `timeline-bar`, `blackboard`, `blackboard-grid`, `blackboard-element`, `panel`, `dialog`, `dialog-overlay`.
+- **State**: `task` has `data-priority`, `data-mine`, `data-selected` and `data-dragging`; `column` has `data-name` and, if it is the last, `data-done`; `calendar-day` has `data-today`; `blackboard-element` has `data-kind`; and `<html>` has `data-view` (`kanban`, `calendar`, `timeline`, `blackboard` or `split`).
+- Do not set `transform` on `column` or `task`: dragging uses it. Use `scale`, `rotate` or `translate` instead.
+- All of CSS works except `@import` and addresses outside the theme.
+
+### Scenes
+
+`background.html` and `overlay.html` are normal pages, with canvas, WebGL and any library you include in the zip. They have a `theme` object to follow what happens in the app:
+
+```js
+theme.state            // { mode: 'dark', view: 'kanban', reducedMotion: false }
+theme.layer            // 'background' or 'overlay'
+theme.asset('img/bat.png')            // address of a file, for scripts
+await theme.rects('column')           // [{ x, y, width, height }] of every part with that name
+const stop = theme.on('task-moved', ({ column, from, done, priority }) => { /* ... */ })
+```
+
+- Events: `change` (a new `theme.state`), `pointer` (`{ x, y, down, touch }`), `task-created`, `task-moved`, `task-deleted` (`{ column, done, priority }`, with columns counted from 0), `event-created` and `event-deleted`. They happen whoever makes the change.
+- In HTML and CSS, relative paths work as usual. In scripts use `theme.asset(path)` or `fetch(path)`. A script that imports other files has to be bundled into one.
+- Leave the page transparent in the overlay, and do not set `color-scheme`, which makes it opaque.
+- Respect `theme.state.reducedMotion`.
+
+### What themes can't do
+
+- Scripts run isolated: they can't read or change the app, use the session, call the API or the network, or receive clicks and keys. A script with access to the page could act as anyone who opens the project.
+- Nothing is loaded from other sites, because CSS that can do it can also send out what people type. Include the files in the zip.
+- Account settings always have the normal look.
+- Everyone can turn a theme off for themselves: with the button in the bottom left corner, which themes can't hide, in Themes, or by adding `?theme=off` to the address of the board. If a theme hangs the page while it starts, it is off the next time.
 
 ## Activity log
 
@@ -546,6 +592,30 @@ A sticky note, image, PDF, link or reference placed on a blackboard grid. A refe
 | `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
 | `updatedAt` | datetime | Last modification. `null` if not known. |
 
+### Theme
+
+A theme uploaded to a project. Its files never change.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `thm_` id. |
+| `projectId` | string |  |
+| `name` | string |  |
+| `description` | string | null |  |
+| `active` | boolean | Whether the project shows it now. |
+| `uploadedById` | string | null | `mem_` id. |
+| `uploadedBy` | string | null | Their name when they uploaded it. |
+| `size` | integer | Bytes of the .zip. |
+| `sha256` | string |  |
+| `mode` | string | null | `light`, `dark` or null. This and the fields below only come when reading one theme. |
+| `styles` | string[] | Stylesheets, in order. |
+| `background` | string | null | Page shown behind the app. |
+| `overlay` | string | null | Page shown in front of the app. |
+| `preview` | string | null | Image of the theme. |
+| `files` | object[] | `{ path, mimeType, size }`. |
+| `createdAt` | datetime | ISO 8601 UTC timestamp. |
+| `lastActivatedAt` | datetime | Last time it was chosen. |
+
 ### File
 
 An uploaded file (avatar, attachment, blackboard image/PDF).
@@ -669,7 +739,7 @@ Returns: `200`
 ```json
 {
   "name": "OurKanban API",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "openapi": "/api/v1/openapi.json",
   "mcp": "/api/v1/mcp",
   "docs": "/docs/api"
@@ -2851,6 +2921,178 @@ operationId: `getLinkPreview` · scope: `blackboard:read`
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `url` | query | string | yes |  |
+
+Returns: `200`
+
+### Project themes
+
+Themes change how the web app looks inside a project, for everyone in it. Every upload is kept, so the list is also the history to go back to. The "Themes" guide explains how to make one.
+
+#### `GET /projects/{projectId}/themes`
+
+**Every theme uploaded to the project, newest first**  
+operationId: `listThemes` · scope: `projects:read` · paginated
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `limit` | query | integer |  | Page size, 1-200. Default 50. |
+| `cursor` | query | string |  | Opaque cursor from the previous page (`nextCursor`). |
+| `sort` | query | string |  | Sort field, prefix with `-` for descending. e.g. `-updatedAt`. |
+| `fields` | query | string |  | Comma-separated sparse fieldset, e.g. `id,title,priority`. |
+| `expand` | query | string |  | Comma-separated relations to inline, e.g. `assignee,column`. |
+
+Returns: `200` Theme[]
+
+#### `POST /projects/{projectId}/themes`
+
+**Upload a theme**  
+operationId: `createTheme` · scope: `projects:write` · idempotent
+
+As multipart with `file` (a .zip, or a single .css) and optional `name`, `description` and `activate`, or as JSON with the files written out. It becomes the active theme unless `activate` is false. Needs the `THEME_MANAGE` permission. A problem in the theme returns 422 saying which file and line.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `files` | body | object[] |  | `{ path, content, encoding }`, with `encoding` `UTF8` (default) or `BASE64`. |
+| `fileId` | body | string |  | Alternatively, a .zip or .css uploaded to `/files`. |
+| `name` | body | string |  | Default: the one in theme.json. |
+| `description` | body | string |  |  |
+| `activate` | body | boolean |  | Default true. |
+
+Request example:
+```json
+{
+  "files": [
+    {
+      "path": "theme.json",
+      "content": "{ \"name\": \"Halloween\", \"mode\": \"dark\" }"
+    },
+    {
+      "path": "theme.css",
+      "content": ":root { --background: 24 60% 6%; } [data-part='column'] { border-color: orange; }"
+    }
+  ]
+}
+```
+
+Returns: `201` Theme (with its files)
+
+#### `GET /projects/{projectId}/themes/{themeId}`
+
+**A theme and the list of its files**  
+operationId: `getTheme` · scope: `projects:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `themeId` | path | string | yes | ID |
+
+Returns: `200` Theme (with its files)
+
+#### `GET /projects/{projectId}/themes/{themeId}/file`
+
+**Read one file of a theme**  
+operationId: `getThemeFile` · scope: `projects:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `themeId` | path | string | yes | ID |
+| `path` | query | string | yes | Path in the theme, e.g. `theme.css`. |
+
+Returns: `200`
+```json
+{
+  "path": "theme.css",
+  "mimeType": "text/css",
+  "encoding": "UTF8",
+  "content": ":root { ... }"
+}
+```
+
+#### `PATCH /projects/{projectId}/themes/{themeId}`
+
+**Change the name or description**  
+operationId: `updateTheme` · scope: `projects:write`
+
+The files of a theme never change. To change them, upload it again.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `themeId` | path | string | yes | ID |
+| `name` | body | string |  |  |
+| `description` | body | string | null |  |  |
+
+Returns: `200` Theme
+
+#### `DELETE /projects/{projectId}/themes/{themeId}`
+
+**Delete a theme from the history**  
+operationId: `deleteTheme` · scope: `projects:write`
+
+Only who uploaded it, the leader, or members with `PROJECT_EDIT`. If it was active, the project goes back to the normal look.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `themeId` | path | string | yes | ID |
+
+Returns: `204`
+
+#### `GET /projects/{projectId}/themes/{themeId}/download`
+
+**Download the .zip of a theme**  
+operationId: `downloadTheme` · scope: `projects:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `themeId` | path | string | yes | ID |
+
+Returns: `200`
+
+#### `GET /projects/{projectId}/themes/{themeId}/content`
+
+**What the web app loads to show a theme: checked CSS and all the files in Base64**  
+operationId: `getThemeContent` · scope: `projects:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `themeId` | path | string | yes | ID |
+
+Returns: `200`
+
+#### `GET /projects/{projectId}/theme`
+
+**The theme the project shows now**  
+operationId: `getActiveTheme` · scope: `projects:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200`
+```json
+{
+  "activeThemeId": null,
+  "theme": null
+}
+```
+
+#### `PUT /projects/{projectId}/theme`
+
+**Choose the theme the project shows to everyone**  
+operationId: `setActiveTheme` · scope: `projects:write`
+
+Open boards change at once. Members who turned themes off in their browser keep the normal look.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `themeId` | body | string | null | yes | `null` for the normal look. |
 
 Returns: `200`
 

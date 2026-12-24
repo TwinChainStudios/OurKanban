@@ -24,6 +24,7 @@ class StompService {
     private connectionListeners = new Set<(connected: boolean) => void>();
     private taskListeners = new Set<TaskListener>();
     private columnsListeners = new Set<ColumnsListener>();
+    private themeListeners = new Set<() => void>();
     private eventListeners = new Set<EventListener>();
     private blackboardUpdateListeners = new Set<BlackboardUpdateListener>();
     private blackboardLiveListeners = new Set<BlackboardLiveListener>();
@@ -36,6 +37,7 @@ class StompService {
         this.open(token, `project ${id}`, (client) => {
             if (id === null) return;
             this.subscribeToProject(client, id);
+            client.subscribe(`/topic/projects/${id}/theme`, () => this.themeListeners.forEach((listener) => listener()));
             client.subscribe(`/topic/projects/${id}/blackboards`, (msg) => {
                 const update = JSON.parse(msg.body);
                 this.blackboardUpdateListeners.forEach((listener) => listener(update));
@@ -196,6 +198,14 @@ class StompService {
         this.columnsListeners.add(listener);
         return () => {
             this.columnsListeners.delete(listener);
+        };
+    }
+
+    /** Another theme is active in the project, or none. */
+    subscribeTheme(listener: () => void) {
+        this.themeListeners.add(listener);
+        return () => {
+            this.themeListeners.delete(listener);
         };
     }
 

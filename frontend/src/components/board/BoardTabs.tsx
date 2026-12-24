@@ -8,7 +8,7 @@ const TAB_CLASS =
 /** One tab for each view, and one to see two of them at once. Goes inside Tabs. */
 export function BoardTabs({ views }: { views: readonly BoardViewInfo[] }) {
   return (
-    <TabsList className="bg-card/60 border border-border" data-testid="board-tabs">
+    <TabsList className="bg-card/60 border border-border" data-testid="board-tabs" data-part="tabs">
       {views.map(({ id, label, icon: Icon }) => (
         <TabsTrigger key={id} value={id} className={TAB_CLASS}>
           <Icon className="mr-2 hidden h-4 w-4 sm:block" /> {label}

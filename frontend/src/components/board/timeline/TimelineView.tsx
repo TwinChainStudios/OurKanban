@@ -132,7 +132,7 @@ export function TimelineView({
   }, [zoom, range.start])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col [container-type:inline-size]" data-testid="timeline-view">
+    <div className="flex min-h-0 flex-1 flex-col [container-type:inline-size]" data-testid="timeline-view" data-part="timeline">
       <TimelineControls
         groupings={personal ? PERSONAL_GROUPINGS : GROUPINGS}
         grouping={grouping}
@@ -346,6 +346,7 @@ function TaskRow({ task, project, member, done, checklist, selected, onSelect, p
           }`}
           style={bar}
           data-testid="timeline-bar"
+          data-part="timeline-bar"
         >
           <span className={`absolute -inset-px rounded-md border ${style.soft}`} />
           <span className={`absolute inset-y-0 left-0 opacity-40 ${style.dot}`} style={{ width: `${progress * 100}%` }} />

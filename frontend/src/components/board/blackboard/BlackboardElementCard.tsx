@@ -279,6 +279,8 @@ export function BlackboardElementCard({
         variant === 'shelf' ? 'shrink-0 cursor-grab active:cursor-grabbing' : ''
       } ${variant === 'grid' && canManage ? 'cursor-grab select-none active:z-20 active:cursor-grabbing' : ''} ${remote ? 'z-20' : ''}`}
       data-testid={`blackboard-element-${element.id}`}
+      data-part="blackboard-element"
+      data-kind={element.attachmentType}
     >
       {renderAttachment()}
 

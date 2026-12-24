@@ -28,6 +28,7 @@ import { BoardTabs } from '@components/board/BoardTabs'
 import { useBoardViews } from '@components/board/useBoardViews'
 import { useItemSelection } from '@components/board/useItemSelection'
 import { BOARD_VIEWS, type BoardView } from '@components/board/boardViews'
+import { ProjectThemes } from '@components/themes/ProjectThemes'
 import { AlertTriangle } from 'lucide-react'
 import type { ProjectMember } from '@/types/projectMember'
 import { useAuth } from '@context/AuthContext'
@@ -454,15 +455,15 @@ export default function BoardPage() {
   const panelClass = view === 'split' ? 'max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-50 max-xl:shadow-xl' : ''
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground relative">
+    <div className="flex min-h-screen flex-col bg-background text-foreground relative" data-part="page">
       <TopBar />
 
-      <div ref={mainBoardRef} className="flex flex-1 flex-col mx-auto w-full max-w-[1800px] px-6 py-6 md:px-10 overflow-clip">
+      <div ref={mainBoardRef} className="flex flex-1 flex-col mx-auto w-full max-w-[1800px] px-6 py-6 md:px-10 overflow-clip" data-part="main">
         <Tabs value={view} onValueChange={openView} className="flex flex-1 flex-col overflow-clip">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between shrink-0 mb-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between shrink-0 mb-6" data-part="project-header">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Project</p>
-              <h1 className="font-heading text-3xl font-light tracking-tighter text-foreground sm:text-4xl">
+              <h1 className="font-heading text-3xl font-light tracking-tighter text-foreground sm:text-4xl" data-part="project-title">
                 {project.name}
               </h1>
             </div>
@@ -470,6 +471,7 @@ export default function BoardPage() {
             <div className="flex flex-wrap items-center gap-3">
               <div ref={setHeaderSlot} className="contents" />
               <BoardTabs views={BOARD_VIEWS} />
+              <ProjectThemes projectId={projectId} view={view} tasks={tasks} events={events} columns={columns} />
             </div>
           </div>
 
