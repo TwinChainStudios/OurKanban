@@ -69,6 +69,28 @@ public class ProjectMember extends Timestamped {
         this.user = user;
     }
 
+    /**
+     * True for a temporary name: someone an imported project mentions who has no account here.
+     * It can own tasks, comments and so on, but nobody is behind it, so {@link #getUser()} is null.
+     */
+    public boolean isPlaceholder() {
+        return user == null;
+    }
+
+    /** The user's id, or null for a temporary name. Not called getUserId, which Spring Data would take for a column. */
+    public Long accountId() {
+        return user == null ? null : user.getId();
+    }
+
+    /** The username, or what a temporary name is called. */
+    public String getName() {
+        return user == null ? displayName : user.getUsername();
+    }
+
+    public boolean belongsTo(Long userId) {
+        return user != null && user.getId().equals(userId);
+    }
+
     public Project getProject() {
         return project;
     }

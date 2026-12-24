@@ -135,7 +135,7 @@ public class EventService {
                 event.getType(),
                 event.getProject() != null ? event.getProject().getId() : null,
                 event.getAuthor() != null ? event.getAuthor().getId() : null,
-                event.getAuthor() != null ? event.getAuthor().getUser().getUsername() : null,
+                event.getAuthor() != null ? event.getAuthor().getName() : null,
                 action,
                 positionX,
                 positionY,

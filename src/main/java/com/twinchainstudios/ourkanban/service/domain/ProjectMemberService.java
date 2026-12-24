@@ -127,7 +127,7 @@ public class ProjectMemberService {
         // Only the member themself can rename their own display name for now.
         // Whether leaders should be able to rename OTHERS is left open —
         // easy to loosen this single check later if that's wanted.
-        if (!member.getUser().getId().equals(requester.getId())) {
+        if (!member.belongsTo(requester.getId())) {
             throw new ForbiddenOperationException("You can only rename your own display name");
         }
 
@@ -139,9 +139,10 @@ public class ProjectMemberService {
     private ProjectMemberResponse toResponse(ProjectMember member) {
         return new ProjectMemberResponse(
                 member.getId(),
-                member.getUser().getId(),
-                member.getUser().getUsername(),
+                member.accountId(),
+                member.getName(),
                 member.getDisplayName(),
-                member.getUser().getProfilePicture());
+                member.isPlaceholder() ? null : member.getUser().getProfilePicture(),
+                member.isPlaceholder());
     }
 }

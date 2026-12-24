@@ -82,7 +82,7 @@ public class BlackboardService {
     public BlackboardInfoDto createBoard(Long projectId, String username, BlackboardNameRequest request) {
         Project project = locked(projectId, username);
         ProjectMember member = resolveMember(project, username);
-        return BlackboardInfoDto.from(boards.create(project, request.name(), member.getUser().getId()));
+        return BlackboardInfoDto.from(boards.create(project, request.name(), member.accountId()));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -107,7 +107,7 @@ public class BlackboardService {
     public void deleteBoard(Long projectId, Long boardId, String username) {
         Project project = locked(projectId, username);
         Blackboard board = board(project, boardId);
-        Long userId = resolveMember(project, username).getUser().getId();
+        Long userId = resolveMember(project, username).accountId();
         if (!userId.equals(board.getCreatedByUserId()) && !project.getWorkGroup().isLeader(userId)) {
             throw new ForbiddenOperationException("Only the creator or the group leader can delete this blackboard");
         }
@@ -378,7 +378,7 @@ public class BlackboardService {
 
     private ProjectMember resolveMember(Project project, String username) {
         return project.getMembers().stream()
-                .filter(m -> m.getUser().getUsername().equals(username))
+                .filter(m -> !m.isPlaceholder() && m.getUser().getUsername().equals(username))
                 .findFirst()
                 .orElseThrow(() -> new ForbiddenOperationException("Not a member of this project"));
     }
@@ -390,6 +390,7 @@ public class BlackboardService {
 
     private boolean canDelete(Project project, BlackboardElement element, String username) {
         boolean isCreator = element.getCreator() != null
+                && !element.getCreator().isPlaceholder()
                 && element.getCreator().getUser().getUsername().equals(username);
         boolean isLeader = project.getWorkGroup().getLeader().getUsername().equals(username);
         return isCreator || isLeader;

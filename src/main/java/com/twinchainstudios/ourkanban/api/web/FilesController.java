@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -88,6 +89,20 @@ public class FilesController {
         String mime = r.contentType() == null ? null : r.contentType().split(";")[0].trim();
         StoredFile f = store.store(r.body(), name, mime, access.ctx().userId, p == null ? null : p.getId());
         return ResponseEntity.status(201).body(created(f, p));
+    }
+
+    /** The body is the file itself: these can be much bigger than what a form upload may have. */
+    @PostMapping("/files/import")
+    @RequireScope("files:write")
+    public ResponseEntity<Object> uploadForImport(@RequestParam(required = false) String name, HttpServletRequest req) throws IOException {
+        InputStream in = req.getInputStream();
+        StoredFile f = store.storeTemporary(out -> FileStore.copy(in, out, FileStore.MAX_PROJECT_BYTES),
+                name == null || name.isBlank() ? "project.json" : name, "application/octet-stream", access.ctx().userId);
+        if (f.size == 0) {
+            store.discard(f);
+            throw ApiException.invalid("body", "empty", "the file is empty");
+        }
+        return ResponseEntity.status(201).body(store.view(f));
     }
 
     /** Owner, or a member of the file's project, can see a file. */

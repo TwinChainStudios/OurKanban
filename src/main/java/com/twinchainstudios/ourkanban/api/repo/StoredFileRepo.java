@@ -12,4 +12,6 @@ import java.util.Optional;
 
 public interface StoredFileRepo extends JpaRepository<StoredFile, Long> {
     List<StoredFile> findByProjectIdOrderByIdDesc(Long projectId);
+    List<StoredFile> findByExpiresAtBefore(Instant now);
+    List<StoredFile> findByOwnerUserIdAndExpiresAtNotNullOrderByIdDesc(Long ownerUserId);
 }

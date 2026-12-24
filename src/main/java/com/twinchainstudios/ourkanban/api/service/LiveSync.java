@@ -59,7 +59,7 @@ public class LiveSync {
     public void event(Event e, String action) {
         EventDto dto = new EventDto(e.getId(), e.getText(), e.getDate(), e.getType(), e.getProject().getId(),
                 e.getAuthor() != null ? e.getAuthor().getId() : null,
-                e.getAuthor() != null ? e.getAuthor().getUser().getUsername() : null, action, null, null, null);
+                e.getAuthor() != null ? e.getAuthor().getName() : null, action, null, null, null);
         send("/topic/projects/" + e.getProject().getId() + "/events", dto);
     }
 

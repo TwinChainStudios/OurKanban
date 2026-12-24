@@ -272,7 +272,7 @@ public class Views {
                 "color", e.color,
                 "archived", e.archived,
                 "settings", settings(p),
-                "counts", J.obj("tasks", all.size(), "openTasks", open, "members", p.getMembers().size(), "events", p.getEvents().size()),
+                "counts", J.obj("tasks", all.size(), "openTasks", open, "members", p.getMembers().stream().filter(m -> !m.isPlaceholder()).count(), "events", p.getEvents().size()),
                 "version", e.revision,
                 "createdAt", p.getCreatedAt(),
                 "updatedAt", updatedAt(p, e.createdAt, e.updatedAt));
@@ -312,10 +312,11 @@ public class Views {
         return J.obj(
                 "id", Ids.enc(Ids.MEMBER, m.getId()),
                 "user", publicUser(m.getUser()),
+                "placeholder", m.isPlaceholder(),
                 "displayName", m.getDisplayName(),
-                "avatarUrl", e.avatarUrl != null ? e.avatarUrl : m.getUser().getProfilePicture(),
+                "avatarUrl", e.avatarUrl != null || m.isPlaceholder() ? e.avatarUrl : m.getUser().getProfilePicture(),
                 "roleIds", m.getRoles().stream().map(r -> Ids.enc(Ids.ROLE, r.getId())).sorted().toList(),
-                "isLeader", m.getProject().getWorkGroup().isLeader(m.getUser().getId()),
+                "isLeader", m.getProject().getWorkGroup().isLeader(m.accountId()),
                 "permissions", access.memberPermissions(m).stream().sorted().toList(),
                 "joinedAt", m.getCreatedAt());
     }
@@ -418,7 +419,8 @@ public class Views {
 
     public Map<String, Object> memberSummary(ProjectMember m) {
         return J.obj("id", Ids.enc(Ids.MEMBER, m.getId()), "displayName", m.getDisplayName(),
-                "userId", Ids.enc(Ids.USER, m.getUser().getId()), "username", m.getUser().getUsername());
+                "userId", Ids.enc(Ids.USER, m.accountId()), "username", m.isPlaceholder() ? null : m.getName(),
+                "placeholder", m.isPlaceholder());
     }
 
     private static Map<Long, Long> counts(List<Object[]> rows) {

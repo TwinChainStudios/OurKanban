@@ -116,7 +116,8 @@ public class Access {
     }
 
     public Set<String> memberPermissions(ProjectMember m) {
-        if (m.getProject().getWorkGroup().isLeader(m.getUser().getId())) return Perms.ALL;
+        if (m.isPlaceholder()) return Set.of();
+        if (m.getProject().getWorkGroup().isLeader(m.accountId())) return Perms.ALL;
         if (m.getRoles() == null || m.getRoles().isEmpty()) return Perms.DEFAULT_MEMBER;
         Set<String> out = new HashSet<>();
         for (Role r : m.getRoles()) for (Permission perm : r.getPermissions()) out.add(perm.getCode());
