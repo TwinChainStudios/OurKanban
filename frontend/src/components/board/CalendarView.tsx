@@ -11,6 +11,8 @@ import { Button } from '@components/shared/ui/button'
 import type { Task } from './KanbanView'
 import type { ProjectTags } from '@lib/projectTags'
 import type { Member } from '../../types/workgroup'
+import { usePhone } from '@hooks/usePhone'
+import { PhoneCalendar } from './PhoneCalendar'
 
 export interface CalendarEvent {
   id: string
@@ -53,7 +55,7 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December'
 ]
 
-interface CalendarDay {
+export interface CalendarDay {
   date: Date
   dateStr: string
   day: number
@@ -77,6 +79,9 @@ export function CalendarView({
 }: Props) {
   const [hoveredDate, setHoveredDate] = useState<string | null>(null)
   const [currentDate, setCurrentDate] = useState(() => new Date())
+
+  const phone = usePhone()
+  const [chosenDay, setChosenDay] = useState(() => formatDateString(new Date()))
 
   const year = currentDate.getFullYear()
   const month = currentDate.getMonth()
@@ -195,8 +200,10 @@ export function CalendarView({
     e.preventDefault()
     const type = e.dataTransfer.getData('type')
     const id = e.dataTransfer.getData('id')
-    if (!id) return
+    if (id) reschedule(type, id, targetDateStr)
+  }
 
+  function reschedule(type: string, id: string, targetDateStr: string) {
     if (type === 'event') {
       const eventItem = events.find((ev) => ev.id === id)
       if (!eventItem || !onUpdateEvent) return
@@ -237,6 +244,36 @@ export function CalendarView({
         endDate: formatDateString(newEnd),
       })
     }
+  }
+
+  if (phone) {
+    const chooseDay = (day: string) => {
+      setChosenDay(day)
+      setCurrentDate(parseLocalDate(day))
+    }
+    return (
+      <PhoneCalendar
+        title={`${MONTH_NAMES[month]} ${year}`}
+        weekdays={WEEKDAYS}
+        weeks={weeks}
+        today={todayStr}
+        day={chosenDay}
+        onDayChange={chooseDay}
+        onMonthChange={(by) => {
+          const first = formatDateString(new Date(year, month + by, 1))
+          chooseDay(first.slice(0, 7) === todayStr.slice(0, 7) ? todayStr : first)
+        }}
+        tasks={tasks}
+        events={events}
+        projects={projects}
+        canMove={(item) =>
+          (canModifyAll || item.author?.id === currentUser.id) && (!item.moverName || item.moverName === currentUser.username)
+        }
+        onSelectItem={onSelectItem}
+        onReschedule={reschedule}
+        onCreateEvent={onCreateEvent}
+      />
+    )
   }
 
   return (

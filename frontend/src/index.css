@@ -55,6 +55,8 @@
     --input: 240 6% 80%;
     --ring: 240 10% 4%;
     --radius: 0.5rem;
+    /* Height of the bar with the views at the bottom of phones. */
+    --phone-nav: 3.75rem;
   }
 
   .dark {
@@ -155,4 +157,46 @@ html[data-theme-background] {
 html[data-theme-background] body,
 html[data-theme-background] [data-part='page'] {
   background: transparent;
+}
+
+
+@media (max-width: 767px) {
+  /* Safari on iPhone zooms in on fields with smaller text. */
+  input:not([type='range']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Dragging starts by holding, which would also select text or open the menu of the browser. */
+  [data-holdable] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* While writing in the page, the bar at the bottom gives its room to it. */
+  html[data-typing='page'] {
+    --phone-nav: 0px;
+  }
+  html[data-typing] [data-part='tabs'] {
+    visibility: hidden;
+  }
+  html[data-typing='over'] {
+    overflow: hidden;
+  }
+
+  /* From the top, so that the field stays in place when the dialog grows. */
+  html[data-typing] [data-part='dialog'] {
+    --tw-translate-y: 0px;
+    top: 0.75rem;
+    max-height: calc(100dvh - var(--keyboard, 0px) - 1.5rem);
+  }
+
+  /* Grows with the text, so that all of it can be seen while writing. */
+  textarea {
+    field-sizing: content;
+    line-height: 1.5 !important;
+    max-height: 12rem;
+  }
 }

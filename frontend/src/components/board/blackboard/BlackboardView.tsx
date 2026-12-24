@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import type { ProjectSummary, Member } from '@app-types/workgroup'
@@ -40,11 +40,17 @@ import { BlackboardShelf } from './BlackboardShelf'
 import { BlackboardElementForm } from './BlackboardElementForm'
 import { BlackboardSidebar } from './BlackboardSidebar'
 import { BlackboardElementCard, type ElementHandlers } from './BlackboardElementCard'
+import { PhoneBoardBar } from './PhoneBoardBar'
+import { PhoneElementSheet } from './PhoneElementSheet'
+import { Sheet } from '@components/shared/ui/sheet'
+import { usePhone } from '@hooks/usePhone'
+import { useHoldToDrag, type Point } from '@hooks/useHoldToDrag'
+import { moved as reordered } from './useReorder'
 import { CarriedElement } from './CarriedElement'
 import { useBlackboards } from './useBlackboards'
 import { useBlackboardLive } from './useBlackboardLive'
 import { STAGE_PADDING, useBoardLayout } from './useBoardLayout'
-import { BOARD_DRAG_TYPE, CELL_PITCH, FORM_HEIGHT, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot, formSpotAwayFrom, spanPx, type FormSpot } from './geometry'
+import { BOARD_DRAG_TYPE, CELL_PITCH, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot, firstFreeSpot, formSpotAwayFrom, spanPx, type FormSpot } from './geometry'
 
 interface Props {
   project: ProjectSummary
@@ -57,6 +63,19 @@ interface Props {
 
 /** How many nested boards the path at the top remembers. */
 const MAX_TRAIL = 20
+/** Holding an element this close to the edge of the view on a phone scrolls the board. */
+const EDGE_PX = 36
+const EDGE_SPEED = 6
+
+/** What a move or a resize needs, however it is done. */
+type DragArgs = [
+  el: PlacedBlackboardElement,
+  geometryFor: (rows: number, cols: number) => PlacementRect,
+  failure: string,
+  toShelf?: boolean,
+]
+
+const stageOf = (grid: HTMLElement | null) => grid?.closest<HTMLElement>('[data-stage]')
 
 export function BlackboardView({ project, currentUser, headerSlot, inPane = false }: Props) {
   // The open board is in the URL (?board=5), so it survives a reload and can be shared.
@@ -76,7 +95,7 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
   const [dragged, setDragged] = useState<({ id: number } & PlacementRect) | null>(null)
   // The element being moved while the pointer is off the board.
   const [carried, setCarried] = useState<{
-    el: PlacedBlackboardElement
+    el: BlackboardElementDto
     overShelf: boolean
     start: { x: number; y: number }
     grab: { x: number; y: number }
@@ -108,7 +127,15 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
   const [shelfCreating, setShelfCreating] = useState(false)
 
   // Off, elements can only be moved, the board has the whole view and the side panels wait at the edges of the screen.
-  const [editing, setEditing] = useState(false)
+  const [editingOn, setEditing] = useState(false)
+  const phone = usePhone()
+  // On phones the buttons are out of the way in sheets, so there is nothing to hide.
+  const editing = phone || editingOn
+  const holdToDrag = useHoldToDrag()
+  const [openedId, setOpenedId] = useState<number | null>(null)
+  const [heldId, setHeldId] = useState<number | null>(null)
+  const [boardsOpen, setBoardsOpen] = useState(false)
+  const [shelfOpen, setShelfOpen] = useState(false)
   const [resizePanelOpen, setResizePanelOpen] = useState(false)
   const [shrinking, setShrinking] = useState(false)
 
@@ -266,11 +293,21 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
     const top = grid.top + (GRID_PADDING + (rect.row - board.minRow) * CELL_PITCH) * zoom
     const spot = { left, top, right: left + spanPx(rect.width) * zoom, bottom: top + spanPx(rect.height) * zoom }
     setFormSpot(formSpotAwayFrom(spot, viewRef.current.getBoundingClientRect()))
-
-    // On phones the form is a sheet at the bottom of the screen: scroll the spot above it.
-    const hidden = spot.bottom - (window.innerHeight - FORM_HEIGHT)
-    if (window.innerWidth < 640 && hidden > 0) window.scrollBy({ top: hidden, behavior: 'smooth' })
   }
+
+  // On phones the form and the keyboard leave little room, so the spot goes to the top of it.
+  useLayoutEffect(() => {
+    const stage = stageOf(gridRef.current)
+    if (!phone || !pendingRect || !stage || !board) return
+    const grid = gridRef.current.getBoundingClientRect()
+    const view = stage.getBoundingClientRect()
+    stage.scrollBy({
+      left: grid.left + (GRID_PADDING + (pendingRect.col - board.minCol) * CELL_PITCH) * zoom - view.left - STAGE_PADDING,
+      top: grid.top + (GRID_PADDING + (pendingRect.row - board.minRow) * CELL_PITCH) * zoom - view.top - STAGE_PADDING,
+    })
+    // Only when a spot is chosen: after that the board can be moved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRect, phone])
 
   function stopPlacing() {
     setPlacingActive(false)
@@ -452,27 +489,22 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
 
   // ---- move / resize ----
 
-  function isOverShelf(ev: MouseEvent) {
-    return !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-shelf]')
+  function isOverShelf({ x, y }: Point) {
+    return !!document.elementFromPoint(x, y)?.closest('[data-shelf]')
   }
 
   /**
-   * Follows the mouse until released, showing the result to everyone, then saves it.
+   * A move or resize that shows the result to everyone, and saves it when it is let go.
    * With `toShelf`, it can also be taken off the board: let go over the shelf it moves there,
    * anywhere else it goes back to where it was.
    */
-  function startDrag(
-    e: React.MouseEvent,
+  function beginDrag(
+    { x: startX, y: startY }: Point,
     el: PlacedBlackboardElement,
     geometryFor: (rows: number, cols: number) => PlacementRect,
     failure: string,
     toShelf = false
   ) {
-    if (!canManage(el)) return
-    e.stopPropagation()
-
-    const startX = e.clientX
-    const startY = e.clientY
     let current: PlacementRect = { row: el.row, col: el.col, width: el.width, height: el.height }
     let moved = false
     let outside = false
@@ -484,25 +516,27 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
     }
 
     /** Off the board, the element leaves the grid and follows the pointer, so it can be taken to the shelf. */
-    function carry(ev: MouseEvent) {
+    function carry(at: Point) {
       const grid = gridRef.current.getBoundingClientRect()
       const nowOutside =
-        ev.clientX < grid.left || ev.clientX > grid.right || ev.clientY < grid.top || ev.clientY > grid.bottom || isOverShelf(ev)
-      const nowOverShelf = isOverShelf(ev)
+        at.x < grid.left || at.x > grid.right || at.y < grid.top || at.y > grid.bottom || isOverShelf(at)
+      const nowOverShelf = isOverShelf(at)
       if (nowOutside === outside && nowOverShelf === overShelf) return
       outside = nowOutside
       overShelf = nowOverShelf
-      setCarried(outside ? { el, overShelf, grab, start: { x: ev.clientX, y: ev.clientY } } : null)
+      setCarried(outside ? { el, overShelf, grab, start: at } : null)
     }
 
-    function onMove(ev: MouseEvent) {
-      if (toShelf) carry(ev)
+    function move(at: Point) {
+      if (toShelf) carry(at)
+      // The board may have scrolled under the pointer.
+      const now = gridRef.current.getBoundingClientRect()
       // Off the board it keeps its place, where it stays unless it is let go over the shelf.
       const next = outside
         ? { row: el.row, col: el.col, width: el.width, height: el.height }
         : geometryFor(
-            Math.round((ev.clientY - startY) / (CELL_PITCH * zoom)),
-            Math.round((ev.clientX - startX) / (CELL_PITCH * zoom))
+            Math.round((at.y - startY - (now.top - box.top)) / (CELL_PITCH * zoom)),
+            Math.round((at.x - startX - (now.left - box.left)) / (CELL_PITCH * zoom))
           )
       if (next.row === current.row && next.col === current.col && next.width === current.width && next.height === current.height) return
       current = next
@@ -511,11 +545,15 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
       live.stream('GEOMETRY', { elementId: el.id, ...current })
     }
 
-    async function onUp(ev: MouseEvent) {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
+    /** Null when it was interrupted: nothing changes. */
+    async function drop(at: Point | null) {
       setCarried(null)
-      if (toShelf && isOverShelf(ev)) {
+      if (!at) {
+        setDragged(null)
+        live.end(el.id)
+        return
+      }
+      if (toShelf && isOverShelf(at)) {
         await handleUnstage(el.id)
         setDragged((prev) => (prev?.id === el.id ? null : prev))
         live.end(el.id)
@@ -532,24 +570,125 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
       live.end(el.id)
     }
 
+    return { move, drop }
+  }
+
+  /** Follows the mouse until it is released. */
+  function startDrag(e: React.MouseEvent, ...[el, ...rest]: DragArgs) {
+    if (!canManage(el)) return
+    e.stopPropagation()
+    const drag = beginDrag({ x: e.clientX, y: e.clientY }, el, ...rest)
+    const at = (ev: MouseEvent) => ({ x: ev.clientX, y: ev.clientY })
+    const onMove = (ev: MouseEvent) => drag.move(at(ev))
+    const onUp = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      void drag.drop(at(ev))
+    }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
   }
 
-  function startMove(e: React.MouseEvent, el: PlacedBlackboardElement) {
-    if (!board) return
-    startDrag(
-      e,
+  /** The same with a finger, once the element has been held. At the edges, the board scrolls. */
+  function holdElement(e: React.TouchEvent, el: PlacedBlackboardElement) {
+    if (!canManage(el) || placingActive) return
+    let drag: ReturnType<typeof beginDrag>
+    let last: Point
+    let frame = 0
+
+    function scroll() {
+      frame = requestAnimationFrame(scroll)
+      const stage = stageOf(gridRef.current)
+      if (!stage) return
+      const box = stage.getBoundingClientRect()
+      if (last.x < box.left || last.x > box.right || last.y < box.top || last.y > box.bottom) return
+      const toward = (at: number, from: number, to: number) => (at < from + EDGE_PX ? -EDGE_SPEED : at > to - EDGE_PX ? EDGE_SPEED : 0)
+      const before = stage.scrollLeft + stage.scrollTop
+      stage.scrollBy(toward(last.x, box.left, box.right), toward(last.y, box.top, box.bottom))
+      if (stage.scrollLeft + stage.scrollTop !== before) drag.move(last)
+    }
+
+    holdToDrag(e, {
+      onStart: (at) => {
+        last = at
+        setHeldId(el.id)
+        drag = beginDrag(at, ...moveArgs(el))
+        frame = requestAnimationFrame(scroll)
+      },
+      onMove: (at) => {
+        last = at
+        drag.move(at)
+      },
+      onEnd: (at) => {
+        cancelAnimationFrame(frame)
+        setHeldId(null)
+        void drag.drop(at)
+      },
+    })
+  }
+
+  /** From the shelf to the board, or to another place on the shelf. */
+  function holdShelved(e: React.TouchEvent, el: BlackboardElementDto) {
+    if (!canManage(el) || !board) return
+    const size = { width: el.width, height: el.height }
+
+    function spotAt(at: Point): PlacementRect | null {
+      const stage = stageOf(gridRef.current)?.getBoundingClientRect()
+      const inside = stage && at.x > stage.left && at.x < stage.right && at.y > stage.top && at.y < stage.bottom
+      if (!board || !inside) return null
+      const cell = cellAt({ clientX: at.x, clientY: at.y })
+      return {
+        ...size,
+        row: clamp(cell.row - Math.floor((el.height - 1) / 2), board.minRow, board.maxRow - el.height + 1),
+        col: clamp(cell.col - Math.floor((el.width - 1) / 2), board.minCol, board.maxCol - el.width + 1),
+      }
+    }
+
+    holdToDrag(e, {
+      onStart: (at) => setCarried({ el, overShelf: true, start: at, grab: { x: spanPx(el.width) / 2, y: spanPx(el.height) / 2 } }),
+      onMove: (at) => {
+        const overShelf = isOverShelf(at)
+        setCarried((prev) => (prev && prev.overShelf !== overShelf ? { ...prev, overShelf } : prev))
+        setDropRect(spotAt(at))
+      },
+      onEnd: (at) => {
+        setCarried(null)
+        setDropRect(null)
+        if (!at) return
+        const spot = spotAt(at)
+        if (spot) {
+          void placeElement(el, spot.row, spot.col)
+          return
+        }
+        if (!isOverShelf(at)) return
+        const ids = shelvedElements.map((x) => x.id)
+        const from = ids.indexOf(el.id)
+        const middles = ids.filter((id) => id !== el.id).map((id) => {
+          const { left, width } = document.querySelector(`[data-shelf] [data-reorder="${id}"]`)!.getBoundingClientRect()
+          return left + width / 2
+        })
+        const to = middles.filter((middle) => middle < at.x).length
+        if (to !== from) void handleReorderShelf(reordered(ids, from, to))
+      },
+    })
+  }
+
+  function moveArgs(el: PlacedBlackboardElement): DragArgs {
+    return [
       el,
       (rows, cols) => ({
-        row: clamp(el.row + rows, board.minRow, board.maxRow - el.height + 1),
-        col: clamp(el.col + cols, board.minCol, board.maxCol - el.width + 1),
+        row: clamp(el.row + rows, board!.minRow, board!.maxRow - el.height + 1),
+        col: clamp(el.col + cols, board!.minCol, board!.maxCol - el.width + 1),
         width: el.width,
         height: el.height,
       }),
       'Failed to move element',
-      true
-    )
+      true,
+    ]
+  }
+
+  function startMove(e: React.MouseEvent, el: PlacedBlackboardElement) {
+    if (board) startDrag(e, ...moveArgs(el))
   }
 
   function startResize(e: React.MouseEvent, el: PlacedBlackboardElement) {
@@ -593,6 +732,22 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
       )
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not place element there')
+    }
+  }
+
+  /** Without choosing the place, from the sheet of a phone. */
+  function placeAnywhere(el: BlackboardElementDto) {
+    if (!board) return
+    const rect = firstFreeSpot(board, board.elements, el.width, el.height)
+    if (rect) void placeElement(el, rect.row, rect.col)
+    else toast.error('There is no room for it on the board')
+  }
+
+  async function handleResize(el: PlacedBlackboardElement, width: number, height: number) {
+    try {
+      saveElement(await updateGeometry(project.id, el.id, { row: el.row, col: el.col, width, height }))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to resize element')
     }
   }
 
@@ -698,10 +853,14 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
   const sidebar = (
     <BlackboardSidebar
       readOnly={!editing}
+      inSheet={phone}
       boards={boards}
       activeId={activeId}
       peers={live.peers}
-      onOpen={(id) => showBoard(id, [id])}
+      onOpen={(id) => {
+        setBoardsOpen(false)
+        showBoard(id, [id])
+      }}
       onCreate={handleCreateBoard}
       onRename={async (id, name) => void (await changeBoards(() => renameBlackboard(project.id, id, name), 'Failed to rename'))}
       onMakeMain={async (id) => void (await changeBoards(() => makeMainBlackboard(project.id, id), 'Failed to change the main blackboard'))}
@@ -726,16 +885,20 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
       onDrop={handleShelfDrop}
       onAddClick={() => setShelfFormOpen(true)}
       onReorder={handleReorderShelf}
+      onOpen={phone ? (el) => setOpenedId(el.id) : undefined}
+      onHold={phone ? holdShelved : undefined}
     />
   )
 
+  const opened = openedId === null ? undefined : elements.find((el) => el.id === openedId)
+
   return (
     // On wide screens the view takes exactly the height left on the page, so board and shelf are both in sight.
-    <div className={`relative flex-1 ${inPane ? 'overflow-clip' : 'md:min-h-[30rem]'}`} data-testid="blackboard-view" data-part="blackboard">
-      <div className="flex flex-col gap-4 md:absolute md:inset-0 md:flex-row">
-        {editing && sidebar}
+    <div className={`relative flex-1 max-md:min-h-0 ${inPane ? 'overflow-clip' : 'md:min-h-[30rem]'}`} data-testid="blackboard-view" data-part="blackboard">
+      <div className="absolute inset-0 flex flex-col gap-4 md:flex-row">
+        {editing && !phone && sidebar}
 
-        <div ref={viewRef} className="relative flex min-w-0 flex-1 flex-col">
+        <div ref={viewRef} className="relative flex min-w-0 flex-1 flex-col max-md:min-h-0">
           {path.length > 1 && path[path.length - 1].id === activeId && (
             <nav className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto text-xs" aria-label="Open blackboards" data-testid="board-trail">
               {path.map((info, i) => (
@@ -757,7 +920,7 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
             </nav>
           )}
 
-          {editing && (
+          {editing && !phone && (
             <BlackboardToolbar
               zoom={zoom}
               onZoomIn={zoomIn}
@@ -772,7 +935,7 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
             />
           )}
 
-          {editing && resizePanelOpen && (
+          {editing && !phone && resizePanelOpen && (
             <BlackboardResizePanel
               shrinking={shrinking}
               onShrinkToFit={handleShrinkToFit}
@@ -783,16 +946,17 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
 
           <div
             ref={areaRef}
-            className={`flex min-h-0 flex-1 gap-4 ${shelfSide === 'right' ? 'flex-row' : 'flex-col'}`}
+            className={`flex min-h-0 flex-1 gap-4 max-md:gap-2 ${shelfSide === 'right' ? 'flex-row' : 'flex-col'}`}
             data-testid="blackboard-area"
           >
             {/* m-auto centres the board while it fits, and keeps every edge reachable when it does not. */}
             <div
               ref={stageRef}
-              className="flex max-h-[65dvh] min-h-0 min-w-0 overflow-auto md:max-h-none md:flex-1"
+              className="flex min-h-0 min-w-0 flex-1 overflow-auto max-md:-mx-4 max-md:touch-pan-x max-md:touch-pan-y max-md:overscroll-contain"
+              data-stage
               data-testid="blackboard-stage"
             >
-              <div className="m-auto shrink-0" style={{ padding: STAGE_PADDING }}>
+              <div className="m-auto shrink-0" style={{ padding: STAGE_PADDING, paddingBottom: phone && pendingRect ? 'var(--app-height, 100dvh)' : undefined }}>
                 {board ? (
                   <BlackboardGrid
                     board={board}
@@ -820,6 +984,9 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
                     onStartMove={startMove}
                     onStartResize={startResize}
                     onSendToShelf={handleUnstage}
+                    onOpen={phone && !placingActive ? (el) => setOpenedId(el.id) : undefined}
+                    onHold={phone ? holdElement : undefined}
+                    heldId={heldId}
                     handlers={elementHandlers}
                   />
                 ) : (
@@ -828,8 +995,33 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
               </div>
             </div>
 
-            {editing && shelf}
+            {editing && (!phone || shelfOpen) && shelf}
           </div>
+
+          {phone && resizePanelOpen && !placingActive && (
+            <BlackboardResizePanel
+              shrinking={shrinking}
+              onShrinkToFit={handleShrinkToFit}
+              onGrow={handleGrow}
+              onClose={() => setResizePanelOpen(false)}
+            />
+          )}
+
+          {phone && (
+            <PhoneBoardBar
+              boardName={board?.name ?? 'Blackboard'}
+              onOpenBoards={() => setBoardsOpen(true)}
+              shelfOpen={shelfOpen}
+              shelfCount={shelvedElements.length}
+              onToggleShelf={() => setShelfOpen(!shelfOpen)}
+              onFit={zoomToFit}
+              resizing={resizePanelOpen}
+              onToggleResizing={() => setResizePanelOpen(!resizePanelOpen)}
+              placing={!placingActive ? 'no' : placeAnchor ? 'second' : 'first'}
+              onStartPlacing={() => setPlacingActive(true)}
+              onCancelPlacing={stopPlacing}
+            />
+          )}
 
           {editing && shelfFormOpen && (
             <BlackboardElementForm
@@ -873,6 +1065,32 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
           )}
         </div>
       </div>
+
+      {phone && boardsOpen && (
+        <Sheet label="Blackboards" onClose={() => setBoardsOpen(false)}>
+          {sidebar}
+        </Sheet>
+      )}
+
+      {phone && opened && board && (
+        <PhoneElementSheet
+          key={opened.id}
+          element={opened}
+          linkedBoard={boards.find((b) => b.info.id === opened.linkedBlackboardId)}
+          canManage={canManage(opened)}
+          typing={live.activity[opened.id]?.text !== undefined ? live.activity[opened.id].username : undefined}
+          handlers={elementHandlers}
+          room={
+            opened.row !== null && opened.col !== null
+              ? { width: board.maxCol - opened.col + 1, height: board.maxRow - opened.row + 1 }
+              : undefined
+          }
+          onResize={(width, height) => void handleResize(opened as PlacedBlackboardElement, width, height)}
+          onToShelf={() => void handleUnstage(opened.id)}
+          onToBoard={() => placeAnywhere(opened)}
+          onClose={() => setOpenedId(null)}
+        />
+      )}
 
       {carried && (
         <CarriedElement

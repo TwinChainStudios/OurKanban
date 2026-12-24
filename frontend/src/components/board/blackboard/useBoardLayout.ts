@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { BlackboardInfo } from '@app-types/blackboard'
+import { PHONE_QUERY } from '@hooks/usePhone'
 import { GRID_PADDING, clamp, spanPx } from './geometry'
 
 export const ZOOM_MIN = 0.25
@@ -14,8 +15,6 @@ const AREA_GAP = 16
 /** Room each shelf takes from the board. Fixed, so shelving an element never moves the shelf. */
 export const SIDE_SHELF_WIDTH = 240
 const BOTTOM_SHELF_HEIGHT = 224
-/** Share of the screen height the board may use when everything is stacked in one column. */
-const STACKED_HEIGHT = 0.65
 
 export type ShelfSide = 'right' | 'bottom'
 
@@ -51,7 +50,7 @@ function pickShelfSide(grid: Size, area: Size): ShelfSide {
 export function useBoardLayout(board: BlackboardInfo | null, gridRef: RefObject<HTMLDivElement | null>) {
   const [area, setArea] = useState<HTMLDivElement | null>(null)
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
-  const [sizes, setSizes] = useState<{ area: Size; stage: Size; stacked: boolean } | null>(null)
+  const [sizes, setSizes] = useState<{ area: Size; stage: Size; phone: boolean } | null>(null)
   // Until the zoom is changed by hand, it follows the size of the board and of the window.
   const [chosen, setChosen] = useState<{ boardId: number; zoom: number | 'fit' } | null>(null)
 
@@ -60,11 +59,10 @@ export function useBoardLayout(board: BlackboardInfo | null, gridRef: RefObject<
     function measure() {
       const a = area!.getBoundingClientRect()
       const s = stage!.getBoundingClientRect()
-      const stacked = !window.matchMedia('(min-width: 768px)').matches
       setSizes({
         area: { width: a.width, height: a.height },
-        stage: { width: s.width, height: stacked ? window.innerHeight * STACKED_HEIGHT : s.height },
-        stacked,
+        stage: { width: s.width, height: s.height },
+        phone: window.matchMedia(PHONE_QUERY).matches,
       })
     }
     measure()
@@ -75,7 +73,7 @@ export function useBoardLayout(board: BlackboardInfo | null, gridRef: RefObject<
   }, [area, stage])
 
   const grid = board && gridSize(board)
-  const shelfSide: ShelfSide = grid && sizes && !sizes.stacked ? pickShelfSide(grid, sizes.area) : 'bottom'
+  const shelfSide: ShelfSide = grid && sizes && !sizes.phone ? pickShelfSide(grid, sizes.area) : 'bottom'
 
   const fit = grid && sizes ? Math.floor(fitScale(grid, sizes.stage.width, sizes.stage.height) * 100) / 100 : 1
   const manual = chosen && chosen.boardId === board?.id ? chosen.zoom : null
@@ -112,6 +110,32 @@ export function useBoardLayout(board: BlackboardInfo | null, gridRef: RefObject<
       g.top + point.y * zoom - (s.top + s.height / 2)
     )
   }, [zoom, stage, gridRef])
+
+  // Two fingers zoom the board instead of the whole page.
+  const latest = useRef({ zoom, changeZoom })
+  useEffect(() => {
+    latest.current = { zoom, changeZoom }
+  })
+  useEffect(() => {
+    if (!stage) return
+    let from: { distance: number; zoom: number } | null = null
+    const distance = ({ touches: [a, b] }: TouchEvent) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+    const onStart = (e: TouchEvent) => {
+      from = e.touches.length === 2 ? { distance: distance(e), zoom: latest.current.zoom } : null
+    }
+    const onMove = (e: TouchEvent) => {
+      if (!from || e.touches.length !== 2) return
+      e.preventDefault()
+      const next = clamp(Number(((from.zoom * distance(e)) / from.distance).toFixed(2)), ZOOM_MIN, ZOOM_MAX)
+      if (next !== latest.current.zoom) latest.current.changeZoom(next)
+    }
+    stage.addEventListener('touchstart', onStart, { passive: true })
+    stage.addEventListener('touchmove', onMove, { passive: false })
+    return () => {
+      stage.removeEventListener('touchstart', onStart)
+      stage.removeEventListener('touchmove', onMove)
+    }
+  }, [stage])
 
   // Another board starts at its top left corner.
   const boardId = board?.id

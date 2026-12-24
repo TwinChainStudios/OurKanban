@@ -21,6 +21,7 @@ import {
   type LanePlace,
   type PersonalBoard,
 } from '@lib/personalLanes'
+import { usePhone } from '@hooks/usePhone'
 import type { ProjectTags } from '@lib/projectTags'
 
 interface Props {
@@ -37,6 +38,8 @@ const HIDDEN = 'hidden'
 export function LaneOrganizer({ board, minLanes, projects, onChange }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const { lanes, hidden } = board
+  // One under another on phones, where the page of lanes only scrolls down.
+  const phone = usePhone()
 
   function handleDragEnd({ type, source, destination, draggableId }: DropResult) {
     if (!destination) return
@@ -50,13 +53,13 @@ export function LaneOrganizer({ board, minLanes, projects, onChange }: Props) {
   }
 
   return (
-    <div className="flex w-full min-w-0 flex-1 flex-col" data-testid="lane-organizer">
+    <div className="flex w-full min-w-0 flex-1 flex-col max-md:min-h-0" data-testid="lane-organizer">
       <p className="mb-3 text-sm text-muted-foreground">
         Drag each project column to where you want to see its tasks. This only changes your board, not the projects.
       </p>
-      <BoardScrollbar scrollerRef={scrollerRef} />
+      {!phone && <BoardScrollbar scrollerRef={scrollerRef} />}
       <DragDropContext onDragEnd={handleDragEnd}>
-        <Droppable droppableId="lanes" direction="horizontal" type="LANE">
+        <Droppable droppableId="lanes" direction={phone ? 'vertical' : 'horizontal'} type="LANE">
           {(provided) => (
             <div
               ref={(element) => {
@@ -64,7 +67,7 @@ export function LaneOrganizer({ board, minLanes, projects, onChange }: Props) {
                 scrollerRef.current = element
               }}
               {...provided.droppableProps}
-              className="scrollbar-none flex w-full flex-1 items-start gap-5 overflow-x-auto pb-4"
+              className="scrollbar-none flex w-full flex-1 items-start gap-5 overflow-x-auto pb-4 max-md:min-h-0 max-md:flex-col max-md:items-stretch max-md:gap-3 max-md:overflow-y-auto"
             >
               {lanes.map((lane, index) => (
                 <Draggable key={index} draggableId={`lane-${index}`} index={index}>
@@ -72,7 +75,7 @@ export function LaneOrganizer({ board, minLanes, projects, onChange }: Props) {
                     <section
                       ref={laneProvided.innerRef}
                       {...laneProvided.draggableProps}
-                      className="flex w-72 shrink-0 flex-col rounded-xl border border-border bg-card"
+                      className="flex w-72 shrink-0 flex-col rounded-xl border border-border bg-card max-md:w-full"
                       aria-label={laneTitle(lane, index)}
                       data-testid={`organize-lane-${index}`}
                     >
@@ -80,7 +83,8 @@ export function LaneOrganizer({ board, minLanes, projects, onChange }: Props) {
                         <span
                           {...laneProvided.dragHandleProps}
                           aria-label={`Move ${laneTitle(lane, index)}`}
-                          className="cursor-grab rounded p-1 text-muted-foreground hover:text-foreground active:cursor-grabbing"
+                          data-holdable
+                          className="cursor-grab rounded p-1 max-md:p-3 text-muted-foreground hover:text-foreground active:cursor-grabbing"
                         >
                           <GripVertical className="h-4 w-4" />
                         </span>
@@ -116,7 +120,7 @@ export function LaneOrganizer({ board, minLanes, projects, onChange }: Props) {
               <AddLane count={lanes.length} onAdd={() => onChange(addLane(board))} />
 
               <section
-                className="flex w-72 shrink-0 flex-col rounded-xl border border-dashed border-border"
+                className="flex w-72 shrink-0 flex-col rounded-xl border border-dashed border-border max-md:w-full"
                 aria-label="Not on the board"
                 data-testid="organize-hidden"
               >
@@ -150,6 +154,7 @@ function ColumnList({ id, columns, projects }: { id: string; columns: LaneColumn
                   ref={chip.innerRef}
                   {...chip.draggableProps}
                   {...chip.dragHandleProps}
+                  data-holdable
                   className={`mb-2 flex cursor-grab items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing ${
                     chipSnapshot.isDragging ? 'shadow-lg' : ''
                   }`}

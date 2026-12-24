@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
 import type { WorkGroup } from '@app-types/workgroup'
 import { Button } from '@components/shared/ui/button'
-import { Plus, Users, LogOut, ChevronDown, Upload } from 'lucide-react'
+import { Plus, Users, LogOut, ChevronDown, MoreHorizontal, Upload } from 'lucide-react'
+import { usePhone } from '@hooks/usePhone'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@components/shared/ui/dropdown-menu'
 import { ImportProjectDialog } from '@components/homeManagement/projects/ImportProjectDialog'
 import { ProjectCard } from '@components/homeManagement/projects/ProjectCard'
 import { ParticipantsDialog } from '@components/homeManagement/workgroups/ParticipantsDialog'
@@ -24,6 +26,7 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const { user } = useAuth()
+  const phone = usePhone()
   // The last member's group is deleted when they leave, so its projects have to go first.
   const onlyMember = group.members.length === 1
   const blocked = onlyMember && group.projects.length > 0
@@ -47,7 +50,7 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
 
   return (
     <section data-testid={`group-section-${group.id}`}>
-      <div className="mb-6 flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-6 flex flex-col gap-4 border-b max-md:mb-4 border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
         <button
           onClick={() => setCollapsed((c) => !c)}
           className="flex items-start gap-2 text-left"
@@ -78,12 +81,12 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
           </div>
         </button>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-md:flex-nowrap max-md:[&>*]:h-10">
           <Button variant="outline" size="sm" onClick={() => setParticipantsOpen(true)} className="border-border bg-transparent text-foreground-secondary hover:bg-accent hover:text-accent-foreground hover:text-foreground" data-testid={`view-participants-${group.id}`}>
             <Users className="mr-2 h-4 w-4" />
             {group.isLeader ? `Manage (${group.members.length})` : `Members (${group.members.length})`}
           </Button>
-          {group.isLeader && (
+          {group.isLeader && !phone && (
             <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} className="border-border bg-transparent text-foreground-secondary hover:bg-accent hover:text-accent-foreground hover:text-foreground" data-testid={`import-project-${group.id}`}>
               <Upload className="mr-2 h-4 w-4" />
               Import
@@ -95,10 +98,32 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
               New project
             </Button>
           )}
+          {phone ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={`More options for ${group.name}`}
+                className="ml-auto flex w-10 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground"
+                data-testid={`group-menu-${group.id}`}
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="[&_[role=menuitem]]:h-11">
+                {group.isLeader && (
+                  <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                    <Upload className="mr-2 h-4 w-4" /> Import a project
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => setLeaveOpen(true)} className="text-destructive">
+                  <LogOut className="mr-2 h-4 w-4" /> Leave the group
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
           <Button variant="ghost" size="sm" onClick={() => setLeaveOpen(true)} className="text-destructive hover:bg-destructive/10 hover:text-destructive" data-testid={`leave-group-${group.id}`}>
             <LogOut className="mr-2 h-4 w-4" />
             Leave
           </Button>
+          )}
         </div>
       </div>
 

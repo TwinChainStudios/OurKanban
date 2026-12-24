@@ -1,3 +1,4 @@
+import { PHONE_QUERY } from '@hooks/usePhone'
 import { lockStyle } from './sceneFrame'
 
 // What a theme could set on <html> to hide the button with it.
@@ -17,11 +18,16 @@ export function showExitButton(onExit: () => void) {
   lockStyle(host, {
     display: 'block',
     position: 'fixed',
-    inset: 'auto auto 10px 10px',
     margin: '0',
     'z-index': '2147483647',
     'pointer-events': 'auto',
   })
+
+  // On phones, above the bar with the views.
+  const phone = window.matchMedia(PHONE_QUERY)
+  const place = () => host.style.setProperty('inset', `auto auto ${phone.matches ? 70 : 10}px 10px`, 'important')
+  place()
+  phone.addEventListener('change', place)
 
   const button = document.createElement('button')
   button.type = 'button'
@@ -50,6 +56,7 @@ export function showExitButton(onExit: () => void) {
   }
 
   return () => {
+    phone.removeEventListener('change', place)
     host.remove()
     for (const name of Object.keys(ROOT_LOCK)) root.style.removeProperty(name)
   }

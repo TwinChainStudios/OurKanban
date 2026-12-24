@@ -5,6 +5,9 @@ import { Button } from '@components/shared/ui/button'
 import { Input } from '@components/shared/ui/input'
 import { memberLabel } from '@lib/memberLabel'
 import { priorityStyle } from '@lib/priorityStyles'
+import { usePhone } from '@hooks/usePhone'
+import { SHEET_ACTIONS } from '@components/shared/ui/sheet'
+import { SidePanel } from './SidePanel'
 import type { CalendarEvent } from './CalendarView'
 import type { Task } from './KanbanView'
 
@@ -46,6 +49,7 @@ export function ItemPanel({
   children,
   className = '',
 }: Props) {
+  const phone = usePhone()
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState('')
   const [editDesc, setEditDesc] = useState('')
@@ -79,7 +83,7 @@ export function ItemPanel({
   }
 
   return (
-    <div data-task-sidebar="true" data-part="panel" className={`w-80 shrink-0 h-full rounded-xl border border-border bg-background p-5 flex flex-col justify-between overflow-y-auto z-10 ${className}`}>
+    <SidePanel label={event ? 'Event Info' : 'Task Info'} onClose={onClose} className={`border-border ${className}`}>
       <div>
         <div className="flex items-center justify-between border-b border-border pb-3">
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -87,17 +91,17 @@ export function ItemPanel({
           </span>
           <div className="flex items-center gap-1">
             {canModify && !isEditing && (
-              <button onClick={() => setIsEditing(true)} className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground" title="Edit Item">
+              <button onClick={() => setIsEditing(true)} className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground max-md:p-3" title="Edit Item" aria-label="Edit">
                 <Pencil className="h-3.5 w-3.5" />
               </button>
             )}
-            <button onClick={onClose} className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground">
+            <button onClick={onClose} aria-label="Close" className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground max-md:p-3">
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {children}
+        {!phone && children}
 
         {isEditing ? (
           <div className="mt-4 space-y-4 text-xs">
@@ -119,7 +123,7 @@ export function ItemPanel({
                   <button
                     type="button"
                     onClick={() => setEditPriority('low')}
-                    className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
+                    className={`flex items-center justify-center gap-1.5 py-1.5 max-md:py-3 rounded-md border text-xs font-medium transition ${
                       editPriority === 'low'
                         ? `border ${priorityStyle('low').soft}`
                         : 'bg-card border-border text-muted-foreground hover:bg-accent'
@@ -130,7 +134,7 @@ export function ItemPanel({
                   <button
                     type="button"
                     onClick={() => setEditPriority('medium')}
-                    className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
+                    className={`flex items-center justify-center gap-1.5 py-1.5 max-md:py-3 rounded-md border text-xs font-medium transition ${
                       editPriority === 'medium'
                         ? `border ${priorityStyle('medium').soft}`
                         : 'bg-card border-border text-muted-foreground hover:bg-accent'
@@ -141,7 +145,7 @@ export function ItemPanel({
                   <button
                     type="button"
                     onClick={() => setEditPriority('high')}
-                    className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md border text-xs font-medium transition ${
+                    className={`flex items-center justify-center gap-1.5 py-1.5 max-md:py-3 rounded-md border text-xs font-medium transition ${
                       editPriority === 'high'
                         ? `border ${priorityStyle('high').soft}`
                         : 'bg-card border-border text-muted-foreground hover:bg-accent'
@@ -192,9 +196,9 @@ export function ItemPanel({
               )}
             </div>
 
-            <div className="mt-4 flex gap-2">
-              <Button size="sm" onClick={handleSave} className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90">Save</Button>
-              <Button size="sm" variant="ghost" onClick={() => setIsEditing(false)} className="text-muted-foreground hover:bg-accent hover:text-accent-foreground">Cancel</Button>
+            <div className={`mt-4 flex gap-2 ${SHEET_ACTIONS}`}>
+              <Button size="sm" onClick={handleSave} className="max-md:h-11 flex-1 bg-primary text-primary-foreground hover:bg-primary/90">Save</Button>
+              <Button size="sm" variant="ghost" onClick={() => setIsEditing(false)} className="max-md:h-11 text-muted-foreground hover:bg-accent hover:text-accent-foreground">Cancel</Button>
             </div>
           </div>
         ) : (
@@ -209,7 +213,7 @@ export function ItemPanel({
                   </span>
                 </div>
                 <h3 className="text-lg font-semibold text-foreground-secondary">{task.title}</h3>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap max-md:text-sm">
                   {task.description || <span className="italic text-muted-foreground-subtle">No description provided.</span>}
                 </p>
               </div>
@@ -257,20 +261,23 @@ export function ItemPanel({
         )}
       </div>
 
+      {/* The task itself comes first on phones. */}
+      {phone && !isEditing && children}
+
       {!isEditing && canModify && (
         <div className="pt-4 border-t border-border mt-4">
           {task && (
-            <Button variant="ghost" size="sm" onClick={onDelete} className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive">
+            <Button variant="ghost" size="sm" onClick={onDelete} className="w-full max-md:h-11 text-destructive hover:bg-destructive/10 hover:text-destructive">
               <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete Task
             </Button>
           )}
           {event && (
-            <Button variant="ghost" size="sm" onClick={onDelete} className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive">
+            <Button variant="ghost" size="sm" onClick={onDelete} className="w-full max-md:h-11 text-destructive hover:bg-destructive/10 hover:text-destructive">
               <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete Event
             </Button>
           )}
         </div>
       )}
-    </div>
+    </SidePanel>
   )
 }

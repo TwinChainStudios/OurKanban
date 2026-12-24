@@ -27,6 +27,7 @@ import { Tabs, TabsContent } from '@components/shared/ui/tabs'
 import stompService from '@components/webSockets/StompService'
 import type { EventMessage, TaskMessage } from '@components/webSockets/useStomp'
 import { useAuth } from '@context/AuthContext'
+import { usePhone } from '@hooks/usePhone'
 import { addLane, buildBoard, laneTitle, minLanes, renameLane, toLayout, type PersonalBoard as Board } from '@lib/personalLanes'
 import { projectTags } from '@lib/projectTags'
 import { NO_FILTERS, matchesTaskFilters, type TaskFilters } from '@lib/taskFilters'
@@ -80,6 +81,8 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
   const { selectedItemId, selectedItemType, selectItem } = useItemSelection()
   const [filters, setFilters] = useState<TaskFilters>({ ...NO_FILTERS, people: [userId] })
   const [taskSize, setTaskSize] = useState(loadTaskSize)
+  const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null)
+  const phone = usePhone()
   const [organizing, setOrganizing] = useState(false)
   const [eventDraft, setEventDraft] = useState<{ date: string; projectId: number } | null>(null)
 
@@ -190,8 +193,37 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
 
   function filterBar(shown: readonly BoardView[]) {
     const onlyDated = shown.every((v) => v === 'calendar')
+    const organizeButtons = shown.includes('kanban') && (
+      <>
+        {organizing && layout && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => saveLayout(null)}
+            className="h-8 rounded-full text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground max-md:px-2"
+            data-testid="reset-lanes"
+          >
+            <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+            Default order
+          </Button>
+        )}
+        <Button
+          size="sm"
+          onClick={() => setOrganizing(!organizing)}
+          className={`h-8 rounded-full text-xs ${
+            organizing
+              ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+              : 'border border-border bg-transparent text-foreground-secondary hover:bg-accent hover:text-accent-foreground'
+          }`}
+          data-testid="organize-lanes"
+        >
+          {!organizing && <Columns3 className="mr-1.5 h-3.5 w-3.5" />}
+          {organizing ? 'Done' : phone ? 'Organize' : 'Organize columns'}
+        </Button>
+      </>
+    )
     return (
-      <div className="flex shrink-0 flex-wrap items-start gap-x-3">
+      <div className="flex shrink-0 flex-wrap items-start gap-x-3 max-md:justify-between">
         <div className="mb-3">
           <Choice
             label="Show"
@@ -209,6 +241,7 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
             members={people}
             currentUserId={userId}
             projects={tags}
+            phoneSlot={phoneSlot}
           >
             {shown.includes('kanban') && (
               <>
@@ -221,35 +254,12 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
                     }}
                   />
                 )}
-                {organizing && layout && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => saveLayout(null)}
-                    className="h-8 rounded-full text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                    data-testid="reset-lanes"
-                  >
-                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                    Default order
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  onClick={() => setOrganizing(!organizing)}
-                  className={`h-8 rounded-full text-xs ${
-                    organizing
-                      ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                      : 'border border-border bg-transparent text-foreground-secondary hover:bg-accent hover:text-accent-foreground'
-                  }`}
-                  data-testid="organize-lanes"
-                >
-                  {!organizing && <Columns3 className="mr-1.5 h-3.5 w-3.5" />}
-                  {organizing ? 'Done' : 'Organize columns'}
-                </Button>
+                {!phone && organizeButtons}
               </>
             )}
           </TaskFilterBar>
         </div>
+        {phone && <div className="flex items-center">{organizeButtons}</div>}
       </div>
     )
   }
@@ -331,13 +341,13 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
   const panelClass = view === 'split' ? 'max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-50 max-xl:shadow-xl' : ''
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-background text-foreground">
-      <TopBar />
+    <div className="relative flex min-h-screen flex-col bg-background text-foreground max-md:h-[var(--app-height,100dvh)] max-md:min-h-0">
+      <TopBar title="Personal space" slotRef={setPhoneSlot} />
 
-      <div className="mx-auto flex w-full max-w-[1800px] flex-1 flex-col overflow-clip px-6 py-6 md:px-10">
-        <Tabs value={view} onValueChange={openView} className="flex flex-1 flex-col overflow-clip">
-          <div className="mb-6 flex shrink-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+      <div className="mx-auto flex w-full max-w-[1800px] flex-1 flex-col overflow-clip px-6 py-6 md:px-10 max-md:min-h-0 max-md:px-0 max-md:pb-[var(--phone-nav)] max-md:pt-3">
+        <Tabs value={view} onValueChange={openView} className="flex flex-1 flex-col overflow-clip max-md:min-h-0">
+          <div className="mb-6 flex shrink-0 flex-col gap-4 max-md:contents sm:flex-row sm:items-center sm:justify-between">
+            <div className="max-md:hidden">
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
                 {projects.length} {projects.length === 1 ? 'project' : 'projects'}
               </p>
@@ -357,7 +367,7 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
             </div>
           ) : (
             <div className="relative flex min-h-0 flex-1 gap-6 overflow-clip">
-              <div className="flex min-w-0 flex-1 flex-col overflow-clip">
+              <div className="flex min-w-0 flex-1 flex-col overflow-clip max-md:px-4">
                 {PERSONAL_VIEWS.map(({ id }) => (
                   <TabsContent key={id} value={id} className="m-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
                     {filterBar([id])}

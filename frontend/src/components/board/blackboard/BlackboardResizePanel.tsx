@@ -11,7 +11,7 @@ interface Props {
 
 export function BlackboardResizePanel({ shrinking, onShrinkToFit, onGrow, onClose }: Props) {
   return (
-    <div className="mb-4 flex w-fit items-center gap-2 rounded-xl border border-border bg-card/20 p-2 shrink-0 mx-auto">
+    <div className="mb-4 flex max-w-full flex-wrap justify-center max-md:mb-0 w-fit items-center gap-2 rounded-xl border border-border bg-card/20 p-2 shrink-0 mx-auto">
       <Button
         size="sm"
         variant="outline"
@@ -22,7 +22,7 @@ export function BlackboardResizePanel({ shrinking, onShrinkToFit, onGrow, onClos
         <Shrink className="mr-2 h-4 w-4" />
         {shrinking ? 'Fitting...' : 'Shrink to fit'}
       </Button>
-      <span className="text-[10px] uppercase tracking-[0.15em] text-muted-foreground-subtle">Grow edge:</span>
+      <span className="text-[10px] max-md:hidden uppercase tracking-[0.15em] text-muted-foreground-subtle">Grow edge:</span>
       <EdgeButton icon={ArrowUp} label="Add row (top)" onClick={() => onGrow('row', 'TOP')} />
       <EdgeButton icon={ArrowDown} label="Add row (bottom)" onClick={() => onGrow('row', 'BOTTOM')} />
       <EdgeButton icon={ArrowLeft} label="Add column (left)" onClick={() => onGrow('col', 'LEFT')} />
@@ -31,7 +31,7 @@ export function BlackboardResizePanel({ shrinking, onShrinkToFit, onGrow, onClos
         type="button"
         onClick={onClose}
         title="Close"
-        className="ml-auto rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
+        className="ml-auto rounded-full p-1.5 max-md:hidden text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
       >
         <X className="h-4 w-4" />
       </button>

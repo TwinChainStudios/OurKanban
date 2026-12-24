@@ -32,6 +32,7 @@ export const TaskCard = forwardRef<HTMLDivElement, Props>(function TaskCard(
       ref={ref}
       {...outer}
       data-task-item="true"
+      data-holdable
       data-part="task"
       data-priority={task.priority}
       data-mine={mine || undefined}

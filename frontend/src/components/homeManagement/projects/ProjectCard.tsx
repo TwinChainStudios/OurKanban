@@ -58,14 +58,14 @@ export const ProjectCard: React.FC<Props> = ({ project, canManage, onChanged }) 
   return (
     <>
       <div
-        className="group relative flex h-40 flex-col justify-between rounded-xl border border-border bg-card/40 p-5 transition-transform transition-colors duration-200 ease-out hover:-translate-y-1 hover:border-border-hover"
+        className="group relative flex h-40 flex-col justify-between max-md:h-auto max-md:active:bg-accent rounded-xl border border-border bg-card/40 p-5 transition-transform transition-colors duration-200 ease-out md:hover:-translate-y-1 hover:border-border-hover"
         data-testid={`project-card-${project.id}`}
       >
-        <div className="absolute right-3 top-3 opacity-70 transition-opacity group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
+        <div className="absolute right-3 top-3 opacity-70 max-md:inset-y-0 max-md:z-10 max-md:flex max-md:items-center transition-opacity group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/70 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
+                className="flex h-8 w-8 max-md:h-11 max-md:w-11 items-center justify-center rounded-md border border-border bg-background/70 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
                 data-testid={`project-menu-${project.id}`}
                 aria-label="Project actions"
               >
@@ -95,12 +95,12 @@ export const ProjectCard: React.FC<Props> = ({ project, canManage, onChanged }) 
           </DropdownMenu>
         </div>
 
-        <button type="button" onClick={() => handleOpen()} className="text-left" data-testid={`project-open-${project.id}`}>
+        <button type="button" onClick={() => handleOpen()} className="text-left max-md:pr-14 max-md:after:absolute max-md:after:inset-0" data-testid={`project-open-${project.id}`}>
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Project</p>
           <h3 className="mt-2 font-heading text-xl font-medium tracking-tight text-foreground">{project.name}</h3>
         </button>
 
-        <button onClick={() => handleOpen()} className="flex items-center gap-1 self-end text-xs text-muted-foreground hover:text-foreground" data-testid={`project-open-arrow-${project.id}`}>
+        <button onClick={() => handleOpen()} className="flex items-center gap-1 self-end max-md:hidden text-xs text-muted-foreground hover:text-foreground" data-testid={`project-open-arrow-${project.id}`}>
           Open
           <ArrowUpRight className="h-3.5 w-3.5" />
         </button>

@@ -9,7 +9,7 @@ export function AddLane({ count, onAdd }: { count: number; onAdd: () => void }) 
     <button
       type="button"
       onClick={onAdd}
-      className="flex h-12 w-44 shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition hover:border-border-hover hover:text-foreground-secondary"
+      className="flex h-12 w-44 max-md:snap-center shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition hover:border-border-hover hover:text-foreground-secondary"
       data-testid="add-lane"
     >
       <Plus className="h-4 w-4" />

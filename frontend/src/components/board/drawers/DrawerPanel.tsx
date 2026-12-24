@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@components/shared/ui/dropdown-menu'
 import { ConfirmActionDialog } from '@components/homeManagement/ConfirmActionDialog'
+import { usePhone } from '@hooks/usePhone'
 import { drawerDates, loadDrawersOpen, nextDrawer, saveDrawersOpen } from '@lib/drawers'
 import { NO_DRAWER, drawerOf, type DrawerFilter } from '@lib/taskFilters'
 import { DropLine } from '../blackboard/DropLine'
@@ -50,6 +51,7 @@ export function DrawerPanel({
   onDelete,
   onReorder,
 }: Props) {
+  const phone = usePhone()
   const [open, setOpen] = useState(loadDrawersOpen)
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Drawer | null>(null)
@@ -84,18 +86,18 @@ export function DrawerPanel({
     </button>
   )
 
-  if (!open) return <div className="shrink-0">{toggleButton}</div>
+  if (!open && !phone) return <div className="shrink-0">{toggleButton}</div>
 
   return (
     <aside
-      className={`flex min-w-0 shrink-0 flex-col gap-2 rounded-xl border border-border bg-card/20 p-2 ${
+      className={`flex min-w-0 shrink-0 flex-col gap-2 rounded-xl border border-border bg-card/20 p-2 max-md:-mx-4 max-md:border-0 max-md:bg-transparent max-md:p-0 ${
         row ? '' : 'md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] md:w-52 md:self-start'
       }`}
       aria-label="Drawers"
       data-testid="drawer-panel"
       data-part="drawers"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between max-md:hidden">
         <span className="pl-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">Drawers</span>
         {toggleButton}
       </div>
@@ -113,17 +115,19 @@ export function DrawerPanel({
           reorder.drop()
         }}
         // The padding gives the drop line and the outlines room.
-        className={`-m-1.5 flex gap-2 overflow-auto p-1.5 ${row ? '' : 'md:min-h-0 md:flex-col'}`}
+        className={`-m-1.5 flex gap-2 overflow-auto p-1.5 max-md:[scrollbar-width:none] max-md:m-0 max-md:px-4 max-md:py-0.5 ${row ? '' : 'md:min-h-0 md:flex-col'}`}
       >
-        <Item
-          row={row}
-          icon={<Layers className="h-3.5 w-3.5 shrink-0" />}
-          name="All tasks"
-          count={String(tasks.length)}
-          active={selected.length === 0}
-          onOpen={() => onSelect([])}
-          testId="drawer-all"
-        />
+        {!(phone && drawers.length === 0) && (
+          <Item
+            row={row}
+            icon={<Layers className="h-3.5 w-3.5 shrink-0" />}
+            name="All tasks"
+            count={String(tasks.length)}
+            active={selected.length === 0}
+            onOpen={() => onSelect([])}
+            testId="drawer-all"
+          />
+        )}
         {drawers.length > 0 && (
           <Item
             row={row}
@@ -150,14 +154,19 @@ export function DrawerPanel({
               active={selected.includes(drawer.id)}
               onOpen={() => onSelect([drawer.id])}
               drop={{ id: drawer.id, over: dropTarget === drawer.id }}
-              reorder={{
-                id: drawer.id,
-                onStart: (e) => {
-                  e.dataTransfer.setData(DRAG_TYPE, String(drawer.id))
-                  reorder.start(drawer.id)
-                },
-                onEnd: reorder.stop,
-              }}
+              // With a finger it would get in the way of scrolling the row: its menu moves it.
+              reorder={
+                phone
+                  ? undefined
+                  : {
+                      id: drawer.id,
+                      onStart: (e) => {
+                        e.dataTransfer.setData(DRAG_TYPE, String(drawer.id))
+                        reorder.start(drawer.id)
+                      },
+                      onEnd: reorder.stop,
+                    }
+              }
               testId={`drawer-${drawer.id}`}
             >
               {reorder.at === index && <DropLine side="before" row={listIsRow} />}
@@ -167,7 +176,10 @@ export function DrawerPanel({
                   <button
                     type="button"
                     aria-label={`Options for ${drawer.name}`}
-                    className="absolute right-1 top-1.5 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    className={`absolute right-1 top-1.5 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground max-md:inset-y-0 max-md:right-0 max-md:w-8 max-md:justify-center ${
+                      // Only on the open one, to leave room for the names.
+                      selected.includes(drawer.id) ? 'max-md:flex' : 'max-md:hidden'
+                    }`}
                   >
                     <MoreVertical className="h-3.5 w-3.5" />
                   </button>
@@ -177,13 +189,13 @@ export function DrawerPanel({
                     <Pencil className="mr-2 h-4 w-4" /> Name and dates
                   </DropdownMenuItem>
                   <DropdownMenuItem disabled={index === 0} onSelect={() => onReorder(moved(ids, index, index - 1))}>
-                    <ArrowUp className="mr-2 h-4 w-4" /> Move up
+                    <ArrowUp className="mr-2 h-4 w-4" /> {phone ? 'Move left' : 'Move up'}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     disabled={index === drawers.length - 1}
                     onSelect={() => onReorder(moved(ids, index, index + 1))}
                   >
-                    <ArrowDown className="mr-2 h-4 w-4" /> Move down
+                    <ArrowDown className="mr-2 h-4 w-4" /> {phone ? 'Move right' : 'Move down'}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setDeleting(drawer)} className="text-destructive">
@@ -194,11 +206,11 @@ export function DrawerPanel({
             </Item>
           )
         })}
-        <li className={`flex w-36 shrink-0 ${row ? '' : 'md:w-auto'}`}>
+        <li className={`flex w-36 shrink-0 max-md:w-auto ${row ? '' : 'md:w-auto'}`}>
           <button
             type="button"
             onClick={() => setCreating(true)}
-            className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border text-xs text-muted-foreground transition hover:border-border-hover hover:text-foreground-secondary"
+            className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border text-xs max-md:rounded-full max-md:px-4 text-muted-foreground transition hover:border-border-hover hover:text-foreground-secondary"
             data-testid="new-drawer-btn"
           >
             <Plus className="h-4 w-4" />
@@ -275,7 +287,7 @@ function Item({ row, icon, name, count, dates, progress, active, onOpen, drop, r
       draggable={reorder !== undefined}
       onDragStart={reorder?.onStart}
       onDragEnd={reorder?.onEnd}
-      className={`relative w-40 shrink-0 rounded-lg border text-xs transition ${row ? '' : 'md:w-auto'} ${
+      className={`relative w-40 shrink-0 rounded-lg border text-xs transition max-md:w-auto max-md:rounded-full ${row ? '' : 'md:w-auto'} ${
         active ? 'border-primary bg-accent' : 'border-border hover:border-border-hover'
       } ${drop?.over ? 'bg-accent ring-2 ring-primary' : ''}`}
       data-testid={testId}
@@ -286,18 +298,18 @@ function Item({ row, icon, name, count, dates, progress, active, onOpen, drop, r
         onClick={onOpen}
         aria-current={active ? 'true' : undefined}
         title={name}
-        className={`block w-full rounded-lg p-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${
-          reorder ? 'pr-6' : ''
+        className={`block w-full rounded-lg p-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring max-md:flex max-md:h-10 max-md:items-center max-md:rounded-full max-md:px-4 ${
+          reorder ? 'pr-6' : active && children ? 'max-md:pr-8' : ''
         }`}
       >
         <span className="flex items-center gap-1.5 text-foreground-secondary">
           {icon}
-          <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+          <span className="min-w-0 flex-1 truncate font-medium max-md:max-w-36">{name}</span>
           <span className="tabular-nums text-muted-foreground">{count}</span>
         </span>
-        {dates && <span className="mt-1 block text-[11px] tabular-nums text-muted-foreground">{dates}</span>}
+        {dates && <span className="mt-1 block text-[11px] tabular-nums max-md:hidden text-muted-foreground">{dates}</span>}
         {progress !== undefined && (
-          <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted">
+          <span aria-hidden className="mt-1.5 block h-1 overflow-hidden max-md:hidden rounded-full bg-muted">
             <span className="block h-full rounded-full bg-primary" style={{ width: `${progress * 100}%` }} />
           </span>
         )}
