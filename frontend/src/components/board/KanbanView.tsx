@@ -1,3 +1,4 @@
+import { memberLabel } from '@lib/memberLabel'
 import { priorityStyle } from '@lib/priorityStyles'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import {
@@ -660,7 +661,7 @@ function BoardColumnView({
                       </option>
                       {groupMembers.map((member) => (
                         <option key={member.id} value={member.id}>
-                          {member.username}{member.id === currentUser.id ? ' (You)' : ''}
+                          {memberLabel(member, currentUser.id)}
                         </option>
                       ))}
                     </select>

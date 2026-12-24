@@ -9,12 +9,14 @@ import com.twinchainstudios.ourkanban.model.auth.User;
 import com.twinchainstudios.ourkanban.model.domain.WorkGroup;
 import com.twinchainstudios.ourkanban.repository.auth.UserRepository;
 import com.twinchainstudios.ourkanban.repository.auth.WorkGroupJoinRequestRepository;
+import com.twinchainstudios.ourkanban.repository.domain.ProjectMemberRepository;
 import com.twinchainstudios.ourkanban.repository.domain.WorkGroupRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class WorkGroupService {
@@ -23,13 +25,15 @@ public class WorkGroupService {
     private final UserRepository userRepository;
     private final ProjectMemberService projectMemberService;
     private final WorkGroupJoinRequestRepository joinRequestRepository;
+    private final ProjectMemberRepository projectMembers;
 
     public WorkGroupService(WorkGroupRepository workGroupRepository, UserRepository userRepository, ProjectMemberService projectMemberService,
-            WorkGroupJoinRequestRepository joinRequestRepository) {
+            WorkGroupJoinRequestRepository joinRequestRepository, ProjectMemberRepository projectMembers) {
         this.workGroupRepository = workGroupRepository;
         this.userRepository = userRepository;
         this.projectMemberService = projectMemberService;
         this.joinRequestRepository = joinRequestRepository;
+        this.projectMembers = projectMembers;
     }
 
     @Transactional(readOnly = true)
@@ -135,8 +139,9 @@ public class WorkGroupService {
     }
 
     private WorkGroupResponse toResponse(WorkGroup wg, User currentUser) {
+        Set<Long> withTemporaryNames = projectMembers.findProjectIdsWithTemporaryNames(wg.getId());
         List<ProjectCapsuleResponse> projects = wg.getProjects().stream()
-                .map(p -> new ProjectCapsuleResponse(p.getId(), p.getName(), p.getWorkGroup().getId(), true))
+                .map(p -> new ProjectCapsuleResponse(p.getId(), p.getName(), wg.getId(), true, withTemporaryNames.contains(p.getId())))
                 .toList();
 
         List<MemberResponse> members = wg.getUsers().stream()

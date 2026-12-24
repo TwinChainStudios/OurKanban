@@ -4,6 +4,7 @@ import type { Member } from '@app-types/workgroup'
 import type { ProjectTags } from '@lib/projectTags'
 import { UserAvatar } from '@components/shared/UserAvatar'
 import { usernameToColor } from '@lib/avatarColor'
+import { memberLabel } from '@lib/memberLabel'
 import {
   NO_FILTERS,
   PRIORITIES,
@@ -44,7 +45,7 @@ export function TaskFilterBar({ filters, onChange, items, members, currentUserId
       )
       .map((member) => ({
         id: member.id,
-        label: member.id === currentUserId ? `${member.username} (You)` : member.username,
+        label: memberLabel(member, currentUserId),
         icon: (
           <UserAvatar
             username={member.username}

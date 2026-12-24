@@ -174,7 +174,7 @@ export default function BoardPage() {
       const members = projData.members || []
       setGroupMembers(members)
 
-      const currentMember = meData ? members.find((me: { username: any }) => me.username === meData.username) : null
+      const currentMember = meData ? members.find((m: Member) => !m.placeholder && m.username === meData.username) : null
 
       setCurrentUser({
         id: currentMember?.id || 0,
@@ -182,6 +182,7 @@ export default function BoardPage() {
         username: meData?.username || 'Usuario',
         displayName: meData?.username || 'Usuario',
         profilePicture: meData?.profilePicture || null,
+        placeholder: false,
       })
     } catch (err: any) {
       console.error('Error al cargar datos del proyecto:', err)

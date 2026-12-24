@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 import type { WorkGroup } from '@app-types/workgroup'
 import { Button } from '@components/shared/ui/button'
-import { Plus, Users, LogOut, ChevronDown } from 'lucide-react'
+import { Plus, Users, LogOut, ChevronDown, Upload } from 'lucide-react'
+import { ImportProjectDialog } from '@components/homeManagement/projects/ImportProjectDialog'
 import { ProjectCard } from '@components/homeManagement/projects/ProjectCard'
 import { ParticipantsDialog } from '@components/homeManagement/workgroups/ParticipantsDialog'
 import { leaveWorkGroup } from '@api/homeManagement/workGroupAPI'
@@ -21,6 +22,7 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
   const [participantsOpen, setParticipantsOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(initiallyCollapsed)
   const [leaveOpen, setLeaveOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const { user } = useAuth()
   // The last member's group is deleted when they leave, so its projects have to go first.
   const onlyMember = group.members.length === 1
@@ -82,6 +84,12 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
             {group.isLeader ? `Manage (${group.members.length})` : `Members (${group.members.length})`}
           </Button>
           {group.isLeader && (
+            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} className="border-border bg-transparent text-foreground-secondary hover:bg-accent hover:text-accent-foreground hover:text-foreground" data-testid={`import-project-${group.id}`}>
+              <Upload className="mr-2 h-4 w-4" />
+              Import
+            </Button>
+          )}
+          {group.isLeader && (
             <Button size="sm" onClick={handleCreateProject} className="rounded-md bg-primary text-primary-foreground hover:bg-primary/90" data-testid={`create-project-${group.id}`}>
               <Plus className="mr-2 h-4 w-4" />
               New project
@@ -107,6 +115,17 @@ export const WorkingGroupSection: React.FC<Props> = ({ group, onChanged, onCreat
       )
       )}
 
+      {group.isLeader && (
+        <ImportProjectDialog
+          group={group}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={() => {
+            setCollapsed(false)
+            onChanged()
+          }}
+        />
+      )}
       <ParticipantsDialog open={participantsOpen} onOpenChange={setParticipantsOpen} group={group} onChanged={onChanged} />
       <ConfirmActionDialog
         open={leaveOpen}

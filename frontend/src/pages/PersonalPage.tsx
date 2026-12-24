@@ -19,7 +19,7 @@ import { useBoardViews } from '@components/board/useBoardViews'
 import { useItemSelection } from '@components/board/useItemSelection'
 import { LaneOrganizer } from '@components/personal/LaneOrganizer'
 import { PersonalBoard } from '@components/personal/PersonalBoard'
-import { usePersonalSpace, type PersonalSpace } from '@components/personal/usePersonalSpace'
+import { personIdOf, usePersonalSpace, type PersonalSpace } from '@components/personal/usePersonalSpace'
 import { TopBar } from '@components/shared/TopBar'
 import { Button } from '@components/shared/ui/button'
 import { Tabs, TabsContent } from '@components/shared/ui/tabs'
@@ -88,7 +88,9 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
   const people = useMemo(() => {
     const byId = new Map<number, Member>()
     for (const { members } of projects) {
-      for (const m of members) byId.set(m.userId, { id: m.userId, username: m.username, profilePicture: m.profilePicture })
+      for (const m of members) {
+        byId.set(personIdOf(m), { id: personIdOf(m), username: m.username, profilePicture: m.profilePicture, placeholder: m.placeholder })
+      }
     }
     return [...byId.values()]
   }, [projects])
@@ -166,7 +168,7 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
           description: changes.description,
           priority: changes.priority.toUpperCase(),
           // The server knows people by their member id in the project.
-          assigneeId: selectedProject?.members.find((m) => m.userId === changes.assigneeId)?.id,
+          assigneeId: selectedProject?.members.find((m) => personIdOf(m) === changes.assigneeId)?.id,
           dateStart: changes.startDate || undefined,
           dateEnd: changes.endDate || undefined,
         },
@@ -392,7 +394,7 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
                 <ItemPanel
                   task={selectedTask}
                   event={selectedEvent}
-                  members={people.filter((person) => selectedProject.members.some((m) => m.userId === person.id))}
+                  members={people.filter((person) => selectedProject.members.some((m) => personIdOf(m) === person.id))}
                   currentUserId={userId}
                   canModify
                   onSave={saveItem}
