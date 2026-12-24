@@ -74,6 +74,8 @@ public class TemporaryNames {
         int written = replace("update Comment c set c.authorMemberId = :to where c.authorMemberId = :from", fromId, toId);
         replace("update ChecklistItem i set i.assigneeMemberId = :to where i.assigneeMemberId = :from", fromId, toId);
         replace("update Announcement a set a.authorMemberId = :to where a.authorMemberId = :from", fromId, toId);
+        em.createQuery("update ProjectTheme t set t.uploadedByMemberId = :to, t.uploadedByName = :name where t.uploadedByMemberId = :from")
+                .setParameter("to", toId).setParameter("name", to.getDisplayName()).setParameter("from", fromId).executeUpdate();
         em.createQuery("update TaskAttachment a set a.addedByUserId = :user, a.addedByMemberId = :member where a.addedByMemberId = :from")
                 .setParameter("user", to.accountId()).setParameter("member", to.isPlaceholder() ? toId : null).setParameter("from", fromId).executeUpdate();
         em.clear();

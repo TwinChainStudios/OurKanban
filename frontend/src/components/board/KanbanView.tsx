@@ -69,6 +69,8 @@ interface Props {
   renderDrawers?: (dropTarget: DrawerFilter | null) => ReactNode
   drawersAbove?: boolean
   onPutInDrawer?: (taskId: string, drawerId: number | null) => void
+  /** The columns for finished tasks. Until it is known, the last one. */
+  doneColumnIds?: Set<number> | null
   /** Size of the tasks, where 1 is the normal one. */
   taskSize?: number
   currentUser: Member
@@ -101,6 +103,7 @@ export function KanbanView({
   renderDrawers,
   drawersAbove = false,
   onPutInDrawer,
+  doneColumnIds,
   taskSize = 1,
   currentUser,
   groupMembers = [],
@@ -292,7 +295,7 @@ export function KanbanView({
     {renderDrawers?.(drawerDrop.over)}
     <div className="flex min-w-0 flex-1 flex-col">
     <BoardScrollbar scrollerRef={scrollerRef} />
-    <div className="relative flex h-full w-full flex-1 overflow-hidden" data-testid="kanban-view" ref={boardRef}>
+    <div className="relative flex h-full w-full flex-1 overflow-hidden" data-testid="kanban-view" data-part="kanban" ref={boardRef}>
       <DragDropContext onDragStart={onDragStart} onDragEnd={onDragEnd}>
         <Droppable droppableId="board" direction="horizontal" type="COLUMN">
           {(provided: DroppableProvided) => (
@@ -320,6 +323,7 @@ export function KanbanView({
                     >
                       <BoardColumnView
                         column={column}
+                        done={doneColumnIds?.has(column.id) ?? index === boardColumns.length - 1}
                         //project={project}
                         currentUser={currentUser}
                         groupMembers={groupMembers}
@@ -383,6 +387,7 @@ export function KanbanView({
                       onClick={() => setAdding(true)}
                       className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground-secondary"
                       data-testid="add-column-btn"
+                      data-part="add-column"
                     >
                       <Plus className="h-4 w-4" />
                       Add column
@@ -428,6 +433,7 @@ export function KanbanView({
 
 function BoardColumnView({
   column,
+  done,
  // project,
   currentUser,
   groupMembers = [],
@@ -443,6 +449,8 @@ function BoardColumnView({
   dragHandleProps,
 }: {
   column: BoardColumn
+  /** For finished tasks. */
+  done: boolean
  // project: ProjectSummary
   currentUser: Member
   groupMembers: Member[]
@@ -522,8 +530,11 @@ function BoardColumnView({
       // The cards, the 12px gaps between them, and the column's own padding and border.
       style={wide ? { width: tracks * cardWidth + (tracks - 1) * 12 + 26, maxWidth: 'none' } : undefined}
       data-testid={`column-${column.id}`}
+      data-part="column"
+      data-name={column.name}
+      data-done={done || undefined}
     >
-      <div className="flex items-center justify-between border-b border-border px-4 py-3 shrink-0">
+      <div data-part="column-header" className="flex items-center justify-between border-b border-border px-4 py-3 shrink-0">
         {/* Click to change the layout, drag to move the column (leaders only). */}
         <div
           role="button"
@@ -545,7 +556,7 @@ function BoardColumnView({
           {(wide || dragHandleProps) && (
             <LayoutIcon className="h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition group-focus-within/column:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100" />
           )}
-          <span className="truncate font-heading text-sm font-medium uppercase tracking-[0.15em] text-foreground-secondary">
+          <span className="truncate font-heading text-sm font-medium uppercase tracking-[0.15em] text-foreground-secondary" data-part="column-title">
             {column.name}
           </span>
         </div>
@@ -567,6 +578,7 @@ function BoardColumnView({
           <div
             ref={provided.innerRef}
             {...provided.droppableProps}
+            data-part="column-body"
             style={tracks > 1 ? { gridTemplateColumns: `repeat(${tracks}, minmax(0, 1fr))` } : undefined}
             className={`flex-1 p-3 overflow-y-auto transition-colors ${tracks > 1 ? 'grid content-start gap-3' : 'space-y-3'} ${
               snapshot.isDraggingOver ? 'rounded-b-xl bg-accent/60' : ''
@@ -759,6 +771,7 @@ function BoardColumnView({
                 className="col-span-full flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground-secondary opacity-0 transition focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={() => setAddingTask(true)}
                 data-testid={`add-task-${column.id}`}
+                data-part="add-task"
               >
                 <Plus className="h-4 w-4" />
                 Add task

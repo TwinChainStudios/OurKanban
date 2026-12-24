@@ -1,0 +1,31 @@
+<!doctype html>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: linear-gradient(#0b1026, #1e1b4b); }
+  canvas { display: block; }
+</style>
+<canvas></canvas>
+<script>
+  const canvas = document.querySelector('canvas')
+  const pen = canvas.getContext('2d')
+  const stars = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), size: Math.random() * 1.4 + 0.3, phase: Math.random() * 6 }))
+  let shift = 0
+
+  function draw(time) {
+    if (canvas.width !== innerWidth || canvas.height !== innerHeight) {
+      canvas.width = innerWidth
+      canvas.height = innerHeight
+    }
+    pen.clearRect(0, 0, canvas.width, canvas.height)
+    pen.fillStyle = '#fff'
+    for (const star of stars) {
+      pen.globalAlpha = 0.35 + 0.35 * Math.sin(time / 900 + star.phase)
+      pen.beginPath()
+      pen.arc(star.x * canvas.width + shift * star.size, star.y * canvas.height, star.size, 0, 7)
+      pen.fill()
+    }
+    // People who asked their system for less motion get a still picture.
+    if (!theme.state.reducedMotion) requestAnimationFrame(draw)
+  }
+  requestAnimationFrame(draw)
+  theme.on('pointer', ({ x }) => { shift = (innerWidth / 2 - x) / 60 })
+</script>

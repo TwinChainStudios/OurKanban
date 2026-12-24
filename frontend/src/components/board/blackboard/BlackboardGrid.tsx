@@ -69,6 +69,7 @@ export function BlackboardGrid({
     <div style={{ width: size.width * zoom, height: size.height * zoom }}>
       <div
         ref={gridRef}
+        data-part="blackboard-grid"
         className="relative grid rounded-xl border border-border bg-card/20 p-2"
         style={{
           width: size.width,

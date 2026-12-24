@@ -32,6 +32,11 @@ export const TaskCard = forwardRef<HTMLDivElement, Props>(function TaskCard(
       ref={ref}
       {...outer}
       data-task-item="true"
+      data-part="task"
+      data-priority={task.priority}
+      data-mine={mine || undefined}
+      data-selected={selected || undefined}
+      data-dragging={dragging || undefined}
       onClick={() => !movedBy && onSelect()}
       className={`group relative rounded-2xl border bg-background transition ${priorityStyle(task.priority).edge} ${
         movedBy
@@ -55,9 +60,9 @@ export const TaskCard = forwardRef<HTMLDivElement, Props>(function TaskCard(
             <span className="truncate">{project.name}</span>
           </p>
         )}
-        <p className="break-words font-semibold text-foreground-secondary">{task.title}</p>
+        <p className="break-words font-semibold text-foreground-secondary" data-part="task-title">{task.title}</p>
         {appearance.showDescription && (
-          <p className="mt-1 text-xs leading-5 text-muted-foreground line-clamp-2">
+          <p className="mt-1 text-xs leading-5 text-muted-foreground line-clamp-2" data-part="task-description">
             {task.description || <span className="italic text-muted-foreground-subtle">No description</span>}
           </p>
         )}
@@ -70,14 +75,14 @@ export const TaskCard = forwardRef<HTMLDivElement, Props>(function TaskCard(
         )}
 
         {task.assignee && (
-          <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-assignee-text bg-assignee/10 px-2 py-0.5 rounded-full w-max max-w-full border border-assignee/40">
+          <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-assignee-text bg-assignee/10 px-2 py-0.5 rounded-full w-max max-w-full border border-assignee/40" data-part="task-assignee">
             <UserIcon className="h-3 w-3 shrink-0 text-assignee-text" />
             <span className="truncate">{task.assignee.username}</span>
           </div>
         )}
 
         {appearance.showDates && (
-          <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground border-t border-border pt-2">
+          <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground border-t border-border pt-2" data-part="task-dates">
             <span>
               <span className="font-medium text-muted-foreground">Start:</span> {task.startDate || '-'}
             </span>

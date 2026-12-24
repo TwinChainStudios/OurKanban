@@ -79,7 +79,7 @@ export function TaskFilterBar({ filters, onChange, items, members, currentUserId
   })).filter((o) => o.id !== 'critical' || o.count > 0 || filters.priorities.includes(o.id))
 
   return (
-    <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2" data-testid="task-filter-bar">
+    <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2" data-testid="task-filter-bar" data-part="filters">
       <FilterMenu
         label="Person"
         icon={<UserIcon className="h-3.5 w-3.5 shrink-0" />}

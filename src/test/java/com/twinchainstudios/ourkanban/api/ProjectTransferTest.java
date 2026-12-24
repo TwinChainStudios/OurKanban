@@ -187,6 +187,9 @@ class ProjectTransferTest extends ApiTestSupport {
         post(anaKey, prj, on, Map.of("attachmentType", "IMAGE", "fileId", uploadFile(anaKey, "pic.png", "image/png", png()), "row", 1, "col", 0));
         post(anaKey, prj, on, Map.of("attachmentType", "PDF", "fileId", uploadFile(anaKey, "manual.pdf", "application/pdf", pdf())));
         post(anaKey, prj, "/announcements", Map.of("text", "Welcome aboard"));
+        for (String css : List.of("a{color:red}", "a{color:blue}")) {
+            post(benKey, prj, "/themes", Map.of("name", "Theme " + css, "files", List.of(Map.of("path", "theme.css", "content", css))));
+        }
         long id = Long.parseLong(t1.substring(4));
         jdbc.update("update tasks set created_at = ?, updated_at = ? where id = ?", java.sql.Timestamp.from(Instant.parse("2025-05-01T08:00:00Z")),
                 java.sql.Timestamp.from(Instant.parse("2025-06-01T08:00:00Z")), id);
@@ -235,6 +238,11 @@ class ProjectTransferTest extends ApiTestSupport {
         String fileId = null;
         for (JsonNode a : attachments) if (a.hasNonNull("file")) fileId = a.at("/file/id").asText();
         assertThat(new String(download(cleoKey, fileId))).isEqualTo("the plan");
+        // Themes keep their order and author, but a member has to look at them before everyone gets one.
+        JsonNode themes = get(cleoKey, copy, "/themes").body().get("data");
+        assertThat(List.of(themes.at("/0/name").asText(), themes.at("/1/name").asText())).containsExactly("Theme a{color:blue}", "Theme a{color:red}");
+        assertThat(themes.at("/0/uploadedById")).isEqualTo(benT.get("id"));
+        assertThat(get(cleoKey, copy, "/theme").body().get("activeThemeId").isNull()).isTrue();
         // The next task does not repeat a number.
         assertThat(post(cleoKey, copy, "/tasks", Map.of("title", "New")).body().get("number").asInt()).isEqualTo(3);
         // The web app reads the same project.
@@ -263,7 +271,7 @@ class ProjectTransferTest extends ApiTestSupport {
         out.set("description", export.at("/project/description"));
         out.set("color", export.at("/project/color"));
         out.set("structure", export.at("/project/structure"));
-        for (String section : List.of("columns", "drawers", "labels", "tasks", "events", "blackboards", "announcements")) out.set(section, clean(export.get(section), meaning));
+        for (String section : List.of("columns", "drawers", "labels", "tasks", "events", "blackboards", "announcements", "themes")) out.set(section, clean(export.get(section), meaning));
         ArrayNode people = out.putArray("people");
         for (JsonNode m : export.get("members")) if (!m.get("displayName").asText().equals(importer.getUsername())) people.add(m.get("displayName"));
         return json.writerWithDefaultPrettyPrinter().writeValueAsString(out);
@@ -281,7 +289,7 @@ class ProjectTransferTest extends ApiTestSupport {
         }
         if (!n.isObject()) return n;
         ObjectNode out = json.createObjectNode();
-        Set<String> changes = Set.of("projectId", "revision", "version", "imageUrl", "pdfUrl", "pdfThumbnailUrl", "pdf", "url", "completedAt",
+        Set<String> changes = Set.of("projectId", "revision", "version", "imageUrl", "pdfUrl", "pdfThumbnailUrl", "pdf", "url", "completedAt", "active",
                 "watcherIds"); // watching is being notified, which a name without account cannot be
         n.fields().forEachRemaining(f -> {
             boolean ownLink = f.getKey().equals("url") && f.getValue().asText().startsWith("https://example.com");
@@ -401,6 +409,7 @@ class ProjectTransferTest extends ApiTestSupport {
                {"attachmentType":"IMAGE","imageUrl":"/uploads/blackboard/1.png"},{"attachmentType":"IMAGE","imageFileId":"f"},
                {"attachmentType":"TASK_REFERENCE","reference":{"type":"TASK","id":"%s"}},
                {"attachmentType":"BLACKBOARD_REFERENCE","reference":{"id":"b"}},{"attachmentType":"OTHER_A"}]}],
+             "themes":[{"name":"Fake","packageFileId":"f"},{"name":"Gone","packageFileId":"thm_1"},null],
              "files":[{"id":"f","name":"../../etc/passwd","mimeType":"text/html\\r\\nX: y","size":3,"data":"PGI+"},7]}
             """.formatted("N".repeat(5000), foreignTask, "T".repeat(4000), foreignTask));
         JsonNode done = importFile(anaKey, group, file, Map.of());
@@ -414,6 +423,7 @@ class ProjectTransferTest extends ApiTestSupport {
         assertThat(back.at("/tasks/0/blockedBy")).hasSize(1);
         assertThat(List.of(back.at("/tasks/0/number").asInt(), back.at("/tasks/1/number").asInt(), back.at("/tasks/2/number").asInt())).doesNotHaveDuplicates().contains(7);
         assertThat(back.get("events")).hasSize(1);
+        assertThat(back.get("themes")).isEmpty();
         assertThat(back.at("/blackboards/0/elements")).hasSize(4);
         assertThat(member(anaKey, copy, "Unknown").get("roleIds")).isEmpty();
         for (JsonNode f : back.get("files")) assertThat(f.get("name").asText()).doesNotContain("/");
@@ -468,7 +478,7 @@ class ProjectTransferTest extends ApiTestSupport {
         JsonNode task = named(get(anaKey, mine, "/tasks").body().get("data"), "title", "Build rocket");
         assertThat(task.get("authorId").asText()).isEqualTo(memberId(anaKey, mine, ana.getUsername()));
         assertThat(task.get("assigneeIds")).isEmpty();
-        assertThat(export(anaKey, mine).get("files")).hasSize(3);
+        assertThat(export(anaKey, mine).get("files")).hasSize(5); // an attachment, an image, a PDF and two themes
 
         String ours = result(anaKey, post(anaKey, prj, "/duplicate", Map.of("name", "Ours", "include", List.of("tasks", "members")))).get("projectId").asText();
         task = named(get(anaKey, ours, "/tasks").body().get("data"), "title", "Build rocket");

@@ -105,21 +105,10 @@ public class FilesController {
         return ResponseEntity.status(201).body(store.view(f));
     }
 
-    /** Owner, or a member of the file's project, can see a file. */
-    private StoredFile visible(String fileId) {
-        StoredFile f = files.findById(Ids.dec(Ids.FILE, fileId)).orElseThrow(() -> ApiException.notFound("File"));
-        if (f.projectId != null) {
-            access.projectById(f.projectId, "PROJECT_VIEW");
-        } else if (!f.ownerUserId.equals(access.ctx().userId)) {
-            throw ApiException.notFound("File");
-        }
-        return f;
-    }
-
     @GetMapping("/files/{fileId}")
     @RequireScope("files:read")
     public Map<String, Object> get(@PathVariable String fileId) {
-        StoredFile f = visible(fileId);
+        StoredFile f = access.file(fileId);
         Map<String, Object> m = store.view(f);
         m.put("attachedTo", attachments.findByFileId(f.id).stream().map(a -> Ids.enc(Ids.TASK, a.taskId)).toList());
         return m;
@@ -138,7 +127,7 @@ public class FilesController {
             ApiContext c = ApiContext.current();
             if (c == null) throw new ApiException(401, "unauthenticated", "Pass a signed link or an Authorization header");
             c.requireScope("files:read");
-            f = visible(fileId);
+            f = access.file(fileId);
         }
         String etag = "\"" + f.sha256 + "\"";
         if (etag.equals(req.getHeader("If-None-Match"))) return ResponseEntity.status(304).eTag(etag).build();
@@ -158,7 +147,7 @@ public class FilesController {
     @DeleteMapping("/files/{fileId}")
     @RequireScope("files:write")
     public ResponseEntity<Void> delete(@PathVariable String fileId) {
-        StoredFile f = visible(fileId);
+        StoredFile f = access.file(fileId);
         boolean own = f.ownerUserId.equals(access.ctx().userId);
         Project p = f.projectId == null ? null : access.projectById(f.projectId, "PROJECT_VIEW");
         if (!own && p != null && !p.getWorkGroup().isLeader(access.ctx().userId) && !access.has(p, "PROJECT_EDIT")) {

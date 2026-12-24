@@ -49,6 +49,7 @@ public class ActivityService {
             "event.created", "event.updated", "event.deleted", "event.restored", "event.rsvp",
             "blackboard.created", "blackboard.updated", "blackboard.deleted", "blackboard.restored",
             "element.created", "element.updated", "element.deleted", "element.restored",
+            "theme.created", "theme.updated", "theme.activated", "theme.deactivated", "theme.deleted",
             "file.uploaded", "file.deleted", "announcement.created", "announcement.deleted",
             "user.updated", "apikey.created", "apikey.updated", "apikey.rotated", "apikey.revoked", "app.authorized", "app.revoked",
             "webhook.created", "webhook.updated", "webhook.deleted", "ping");

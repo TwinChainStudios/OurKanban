@@ -14,6 +14,7 @@ import com.twinchainstudios.ourkanban.service.domain.BlackboardImageStorageServi
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -55,12 +56,14 @@ public class ProjectExporter {
     private final AnnouncementRepo announcements;
     private final StoredFileRepo files;
     private final ActivityRepo activityRepo;
+    private final ThemeOps themes;
 
     public ProjectExporter(ObjectMapper mapper, Views views, ProjectOps ops, ActivityService activity, FileStore fileStore,
                            BlackboardOps blackboards, BlackboardImageStorageService blackboardFiles,
                            DashboardColumnRepository columns, EventRepository events, LabelRepo labels, ChecklistRepo checklist,
                            CommentRepo comments, CommentReactionRepo reactions, AttachmentRepo attachments,
-                           WatcherRepo watchers, AnnouncementRepo announcements, StoredFileRepo files, ActivityRepo activityRepo) {
+                           WatcherRepo watchers, AnnouncementRepo announcements, StoredFileRepo files, ActivityRepo activityRepo,
+                           ThemeOps themes) {
         this.mapper = mapper;
         this.views = views;
         this.ops = ops;
@@ -79,12 +82,17 @@ public class ProjectExporter {
         this.announcements = announcements;
         this.files = files;
         this.activityRepo = activityRepo;
+        this.themes = themes;
     }
 
     /** What was written, and the names of the files that did not fit or are gone from the disk. */
     public record Result(Map<String, Object> counts, List<String> omittedFiles) {}
 
-    private record Attached(String id, String name, String mimeType, Path path, long size) {}
+    private interface Source {
+        InputStream open() throws IOException;
+    }
+
+    private record Attached(String id, String name, String mimeType, Source source, long size) {}
 
     /** The files the exported objects mention, by their id in the export. */
     private static final class Attachments {
@@ -96,21 +104,27 @@ public class ProjectExporter {
         String add(String id, String name, String mimeType, Path path) {
             if (found.containsKey(id)) return id;
             try {
-                long size = Files.size(path);
-                if (total + size > MAX_EMBEDDED_BYTES) throw new IOException("does not fit");
-                total += size;
-                found.put(id, new Attached(id, name, mimeType, path, size));
-                return id;
+                return add(id, name, mimeType, () -> Files.newInputStream(path), Files.size(path));
             } catch (IOException e) {
                 omitted.add(name);
                 return null;
             }
         }
+
+        String add(String id, String name, String mimeType, Source source, long size) {
+            if (total + size > MAX_EMBEDDED_BYTES) {
+                omitted.add(name);
+                return null;
+            }
+            total += size;
+            found.put(id, new Attached(id, name, mimeType, source, size));
+            return id;
+        }
     }
 
     /**
      * @param include sections to write ({@code tasks, events, blackboard, files, announcements,
-     *                activity}); empty means all of them except the activity log
+     *                themes, activity}); empty means all of them except the activity log
      */
     public Result write(Project p, Set<String> include, OutputStream out) throws IOException {
         Attachments attached = new Attachments();
@@ -127,7 +141,7 @@ public class ProjectExporter {
             g.writeStringField("mimeType", f.mimeType());
             g.writeNumberField("size", f.size());
             g.writeFieldName("data");
-            try (InputStream in = Files.newInputStream(f.path())) {
+            try (InputStream in = f.source().open()) {
                 g.writeBinary(in, (int) f.size());
             }
             g.writeEndObject();
@@ -137,7 +151,7 @@ public class ProjectExporter {
         g.flush();
 
         Map<String, Object> counts = new LinkedHashMap<>();
-        for (String section : List.of("columns", "labels", "drawers", "tasks", "events", "blackboards")) {
+        for (String section : List.of("columns", "labels", "drawers", "tasks", "events", "blackboards", "themes")) {
             if (data.get(section) instanceof List<?> l) counts.put(section, l.size());
         }
         counts.put("files", attached.found.size());
@@ -171,6 +185,7 @@ public class ProjectExporter {
                     .filter(a -> a.roleIds == null && a.memberIds == null)
                     .map(a -> J.obj("authorId", Ids.enc(Ids.MEMBER, a.authorMemberId), "text", a.text, "createdAt", a.createdAt)).toList());
         }
+        if (all || include.contains("themes")) out.put("themes", themes(p, attached));
         if (include.contains("activity")) {
             out.put("activity", activityRepo.search(p.getId(), null, null, null, null, null, null, null, null,
                     PageRequest.of(0, 10000)).stream().map(a -> activity.toJson(a, false)).toList());
@@ -218,6 +233,21 @@ public class ProjectExporter {
             out.add(m);
         }
         return out;
+    }
+
+    /** Newest first, as they are listed. When not all of them fit, the active one goes before the others. */
+    private List<Map<String, Object>> themes(Project p, Attachments attached) {
+        ProjectTheme active = themes.active(p);
+        if (active != null) attach(active, attached);
+        return themes.list(p).stream().filter(t -> attach(t, attached)).map(t -> J.obj(
+                "name", t.name, "description", t.description, "uploadedById", Ids.enc(Ids.MEMBER, t.uploadedByMemberId), "uploadedBy", t.uploadedByName,
+                "active", active != null && t.id.equals(active.id), "createdAt", t.createdAt, "packageFileId", Ids.enc(Ids.THEME, t.id))).toList();
+    }
+
+    private boolean attach(ProjectTheme t, Attachments attached) {
+        String id = Ids.enc(Ids.THEME, t.id);
+        return attached.found.containsKey(id)
+                || attached.add(id, t.name + ".zip", "application/zip", () -> new ByteArrayInputStream(themes.zip(t)), t.size) != null;
     }
 
     /** A flat list: elements that show another board carry its id, so nesting (even in cycles) is written once. */

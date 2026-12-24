@@ -241,9 +241,9 @@ public class ProjectsController {
         String name = b.requireStr("name");
         WorkGroup target = b.str("workGroupId") != null ? access.leaderGroup(b.str("workGroupId")) : p.getWorkGroup();
         if (!target.isLeader(access.ctx().userId)) throw ApiException.forbidden("Only the target working group's leader can create projects");
-        Set<String> include = new HashSet<>(Optional.ofNullable(b.strList("include")).orElse(List.of("tasks", "events", "blackboard", "labels")));
+        Set<String> include = new HashSet<>(Optional.ofNullable(b.strList("include")).orElse(List.of("tasks", "events", "blackboard", "labels", "themes")));
         for (String i : include) {
-            if (!Set.of("tasks", "events", "blackboard", "members", "labels").contains(i)) throw ApiException.invalid("include", "enum", "contains an unknown section: " + i);
+            if (!Set.of("tasks", "events", "blackboard", "members", "labels", "themes").contains(i)) throw ApiException.invalid("include", "enum", "contains an unknown section: " + i);
         }
         Long sourceId = p.getId();
         Long targetId = target.getId();

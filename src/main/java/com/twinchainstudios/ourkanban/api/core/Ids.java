@@ -11,7 +11,7 @@ public final class Ids {
             EVENT = "evt", MEMBER = "mem", ROLE = "rol", LABEL = "lbl", COMMENT = "cmt", BLACKBOARD = "bb",
             ELEMENT = "el", FILE = "fil", WEBHOOK = "whk", KEY = "key", ACTIVITY = "act", JOB = "job",
             NOTIFICATION = "ntf", INVITATION = "inv", CHECKLIST = "chk", ATTACHMENT = "att", DELIVERY = "dlv",
-            ANNOUNCEMENT = "ann", TEMPLATE = "tpl", GRANT = "gnt", SESSION = "ses", FEED = "feed", DRAWER = "drw";
+            ANNOUNCEMENT = "ann", TEMPLATE = "tpl", GRANT = "gnt", SESSION = "ses", FEED = "feed", THEME = "thm", DRAWER = "drw";
 
     public static String enc(String prefix, Long id) {
         return id == null ? null : prefix + "_" + id;
@@ -60,6 +60,7 @@ public final class Ids {
             case DELIVERY -> "Delivery";
             case ANNOUNCEMENT -> "Announcement";
             case TEMPLATE -> "Template";
+            case THEME -> "Theme";
             case GRANT -> "Grant";
             default -> "Object";
         };

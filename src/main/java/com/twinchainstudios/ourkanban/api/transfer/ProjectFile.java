@@ -26,7 +26,7 @@ import java.util.*;
  */
 public record ProjectFile(String format, Info project, List<Column> columns, List<Drawer> drawers, List<Tag> labels, List<Person> members,
                           List<TaskItem> tasks, List<EventItem> events, List<Board> blackboards, Board blackboard,
-                          List<Notice> announcements) {
+                          List<Notice> announcements, List<ThemeItem> themes) {
 
     public static final String FORMAT = "ourkanban/v2";
     /** v1 had no files, reactions or watchers, and at first only one "blackboard". */
@@ -65,6 +65,7 @@ public record ProjectFile(String format, Info project, List<Column> columns, Lis
                           Integer shelfPosition, String creatorId, String createdAt) {}
     public record WebLink(String url) {}
     public record Reference(String type, String id) {}
+    public record ThemeItem(String name, String description, String uploadedById, String createdAt, String packageFileId) {}
     public record Notice(String authorId, String text, String createdAt) {}
 
     /** Lists and their items are never null after this. */
@@ -78,6 +79,7 @@ public record ProjectFile(String format, Info project, List<Column> columns, Lis
         blackboards = blackboards == null && blackboard != null ? List.of(blackboard) : clean(blackboards);
         blackboard = null;
         announcements = clean(announcements);
+        themes = clean(themes);
     }
 
     static <T> List<T> clean(List<T> list) {

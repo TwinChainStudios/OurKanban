@@ -11,6 +11,7 @@ import { useAuth } from '@context/AuthContext'
 import type { MeResponse } from '@app-types/auth'
 import { UserAvatar } from '@components/shared/UserAvatar'
 import GoogleSignInButton from '@components/account/auth/GoogleSignInButton'
+import { suspendThemes } from '@lib/themePreferences'
 import { ApiKeysSection } from './ApiKeysSection'
 import { ConnectedAppsSection } from './ConnectedAppsSection'
 
@@ -45,6 +46,8 @@ export const AccountSettingsDialog: React.FC<Props> = ({ open, onOpenChange }) =
       setNewPassword('')
     }
   }, [open])
+
+  useEffect(() => (open ? suspendThemes() : undefined), [open])
 
   async function handleGoogleCredential(idToken: string) {
     setPictureBusy(true)

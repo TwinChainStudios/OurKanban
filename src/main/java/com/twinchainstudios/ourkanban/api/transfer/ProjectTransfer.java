@@ -25,7 +25,7 @@ import java.util.*;
 @Service
 public class ProjectTransfer {
 
-    private static final Set<String> SECTIONS = Set.of("tasks", "events", "blackboard", "files", "announcements", "activity");
+    private static final Set<String> SECTIONS = Set.of("tasks", "events", "blackboard", "files", "announcements", "themes", "activity");
 
     private final ProjectExporter exporter;
     private final ProjectImporter importer;
@@ -110,9 +110,7 @@ public class ProjectTransfer {
 
     /** Checks the request against the group and the file, before anything is created. */
     public Request request(WorkGroup g, String fileId, String source, Map<String, Object> mapping, String name, Map<String, Object> people) {
-        StoredFile f = files.findById(Ids.dec(Ids.FILE, fileId)).orElseThrow(() -> ApiException.notFound("File"));
-        if (f.projectId != null) access.projectById(f.projectId, "PROJECT_VIEW");
-        else if (!f.ownerUserId.equals(access.ctx().userId)) throw ApiException.notFound("File");
+        StoredFile f = access.file(fileId);
         Set<Long> inGroup = new HashSet<>();
         for (User u : g.getUsers()) inGroup.add(u.getId());
         Map<String, Long> users = new HashMap<>();
@@ -168,7 +166,7 @@ public class ProjectTransfer {
 
     // ---------- copy ----------
 
-    /** @param include {@code tasks, events, blackboard, labels, members}; without members everything becomes the caller's */
+    /** @param include {@code tasks, events, blackboard, labels, themes, members}; without members everything becomes the caller's */
     public Project duplicate(Project source, WorkGroup target, String name, Set<String> include) {
         Set<String> sections = new HashSet<>(include);
         boolean keepPeople = sections.remove("members");

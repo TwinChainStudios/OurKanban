@@ -1,0 +1,8 @@
+{
+  "name": "Night sky",
+  "description": "An example of everything a theme can do: colours, shapes, images, a moving background and confetti when a task is done.",
+  "mode": "dark",
+  "styles": ["theme.css"],
+  "background": "background.html",
+  "overlay": "overlay.html"
+}

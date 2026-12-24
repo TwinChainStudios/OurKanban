@@ -58,11 +58,12 @@ public class ProjectImporter {
     private final ProjectRepository projects;
     private final ProjectMemberRepository members;
     private final DashboardColumnRepository columns;
+    private final ThemeOps themes;
 
     public ProjectImporter(EntityManager em, Access access, Views views, ProjectOps ops, RoleOps roles, CustomFields customFields,
                            BlackboardOps blackboards, FileStore fileStore, BlackboardImageStorageService images,
                            PdfStorageService pdfs, ActivityService activity, ProjectRepository projects,
-                           ProjectMemberRepository members, DashboardColumnRepository columns) {
+                           ProjectMemberRepository members, DashboardColumnRepository columns, ThemeOps themes) {
         this.em = em;
         this.access = access;
         this.views = views;
@@ -77,11 +78,12 @@ public class ProjectImporter {
         this.projects = projects;
         this.members = members;
         this.columns = columns;
+        this.themes = themes;
     }
 
     /**
      * @param name       overrides the name in the file
-     * @param sections   {@code tasks, events, blackboard, labels}; empty means everything
+     * @param sections   {@code tasks, events, blackboard, labels, themes}; empty means everything
      * @param keepPeople false makes everything the importer's own, with nobody assigned
      * @param userFor    the member of the group each person in the file is, or null for a temporary name
      */
@@ -98,7 +100,7 @@ public class ProjectImporter {
     public Map<String, Object> summary(ProjectFile f) {
         return J.obj("name", f.project() == null ? null : f.project().name(),
                 "columns", f.columns().size(), "labels", f.labels().size(), "tasks", f.tasks().size(), "drawers", f.drawers().size(),
-                "events", f.events().size(), "blackboards", f.blackboards().size(),
+                "events", f.events().size(), "blackboards", f.blackboards().size(), "themes", f.themes().size(),
                 "blackboardElements", f.blackboards().stream().mapToInt(b -> ProjectFile.clean(b.elements()).size()).sum());
     }
 
@@ -136,6 +138,7 @@ public class ProjectImporter {
         }
         for (Board b : f.blackboards()) for (Element el : ProjectFile.clean(b.elements())) ids.add(el.creatorId());
         for (Notice n : f.announcements()) ids.add(n.authorId());
+        for (ThemeItem t : f.themes()) ids.add(t.uploadedById());
         return f.members().stream().filter(p -> p.id() != null && ids.contains(p.id())).toList();
     }
 
@@ -146,6 +149,7 @@ public class ProjectImporter {
         limit("tasks", f.tasks().size(), MAX_TASKS);
         limit("events", f.events().size(), MAX_EVENTS);
         limit("blackboards", f.blackboards().size(), BlackboardOps.MAX_BOARDS);
+        limit("themes", f.themes().size(), ThemeOps.MAX_THEMES);
         for (Board b : f.blackboards()) limit("elements on a blackboard", ProjectFile.clean(b.elements()).size(), MAX_ELEMENTS);
         for (TaskItem t : f.tasks()) limit("comments on a task", ProjectFile.clean(t.comments()).size(), MAX_COMMENTS);
         limit("people", mentioned(f).size(), MAX_PEOPLE);
@@ -186,7 +190,7 @@ public class ProjectImporter {
         final Map<String, Event> eventOf = new HashMap<>();
         final Map<String, StoredFile> storedOf = new HashMap<>();
         final List<Long> elementsWithFiles = new ArrayList<>();
-        int temporary = 0;
+        int temporary = 0, themesCreated = 0;
 
         record Dates(String table, Long id, Instant created, Instant updated) {}
         final List<Dates> dates = new ArrayList<>();
@@ -233,11 +237,12 @@ public class ProjectImporter {
             if (options.has("events")) createEvents();
             if (options.has("blackboard")) createBlackboards();
             createAnnouncements();
+            if (options.has("themes")) createThemes();
             em.flush();
             restoreDates();
 
             Map<String, Object> created = J.obj("columns", columnOf.size(), "labels", labelOf.size(), "tasks", taskOf.size(), "drawers", drawerOf.size(),
-                    "events", eventOf.size(), "blackboards", options.has("blackboard") ? file.blackboards().size() : 0,
+                    "events", eventOf.size(), "blackboards", options.has("blackboard") ? file.blackboards().size() : 0, "themes", themesCreated,
                     "files", storedOf.size() + elementsWithFiles.size(), "temporaryNames", temporary);
             List<String> warnings = skipped.entrySet().stream().map(e -> e.getValue() + " " + e.getKey()).toList();
             activity.event("project.imported").project(p.getWorkGroup().getId(), id).subject("PROJECT", Ids.enc(Ids.PROJECT, id), p.getName())
@@ -775,6 +780,23 @@ public class ProjectImporter {
                 a.channels = "IN_APP";
                 a.createdAt = Objects.requireNonNullElseGet(Lenient.past(n.createdAt()), Instant::now);
                 em.persist(a);
+            }
+        }
+
+        /** The oldest first, because they are listed by when they were added. */
+        void createThemes() {
+            List<ThemeItem> items = new ArrayList<>(file.themes());
+            Collections.reverse(items);
+            for (ThemeItem item : items) {
+                Embedded f = embedded.get(item.packageFileId());
+                try {
+                    if (f == null || Files.size(f.path()) > ThemePackage.MAX_BYTES) throw new IOException("missing or too big");
+                    themes.restore(p, Files.readAllBytes(f.path()), Lenient.text(item.name(), 100), Lenient.text(item.description(), 1000),
+                            author(item.uploadedById()), Lenient.past(item.createdAt()));
+                    themesCreated++;
+                } catch (IOException | ApiException e) {
+                    skip("themes that are missing or not valid");
+                }
             }
         }
 

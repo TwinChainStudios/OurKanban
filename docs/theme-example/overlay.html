@@ -1,0 +1,24 @@
+<!doctype html>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  i { position: absolute; width: 8px; height: 12px; }
+</style>
+<script>
+  // Confetti from the last column each time a task gets there, whoever moves it.
+  theme.on('task-moved', async ({ done }) => {
+    if (!done || theme.state.reducedMotion) return
+    const columns = await theme.rects('column')
+    const from = columns[columns.length - 1] ?? { x: innerWidth / 2, y: 100, width: 0 }
+    for (let n = 0; n < 60; n++) {
+      const piece = document.createElement('i')
+      piece.style.background = `hsl(${Math.random() * 360} 90% 65%)`
+      piece.style.left = `${from.x + from.width / 2}px`
+      piece.style.top = `${from.y}px`
+      document.body.append(piece)
+      piece.animate(
+        [{ transform: 'none' }, { transform: `translate(${(Math.random() - 0.5) * 500}px, ${200 + Math.random() * 400}px) rotate(${Math.random() * 900}deg)`, opacity: 0 }],
+        { duration: 1500 + Math.random() * 900, easing: 'cubic-bezier(.1,.6,.4,1)' },
+      ).onfinish = () => piece.remove()
+    }
+  })
+</script>

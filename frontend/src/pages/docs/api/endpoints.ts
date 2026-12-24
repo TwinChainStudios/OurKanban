@@ -42,7 +42,7 @@ export const resources: Resource[] = [
     description: 'Service information, the machine-readable spec and health. Useful as the first call of an agent.',
     endpoints: [
       ep('getApiInfo', 'GET', '/', 'API version, links and server capabilities', 'public', {
-        responseExample: { name: 'OurKanban API', version: '1.4.0', openapi: '/api/v1/openapi.json', mcp: '/api/v1/mcp', docs: '/docs/api' },
+        responseExample: { name: 'OurKanban API', version: '1.5.0', openapi: '/api/v1/openapi.json', mcp: '/api/v1/mcp', docs: '/docs/api' },
       }),
       ep('getOpenApi', 'GET', '/openapi.json', 'OpenAPI 3.1 document of this API', 'public'),
       ep('getHealth', 'GET', '/health', 'Liveness / readiness check', 'public', { responseExample: { status: 'ok' } }),
@@ -202,7 +202,7 @@ export const resources: Resource[] = [
       ep('unarchiveProject', 'POST', `${P}/unarchive`, 'Restore an archived project', 'projects:write', { returns: 'Project' }),
       ep('duplicateProject', 'POST', `${P}/duplicate`, 'Copy a project, optionally with tasks/events/blackboards', 'projects:write', {
         status: 202,
-        body: [f('name', 'string', '', true), f('workGroupId', 'string', 'Target group.'), f('include', 'string[]', '`tasks`, `events`, `blackboard` (all blackboards), `labels` and `members`. Default: all but `members`. With `members`, authors and assignees stay the same, under a temporary name if they are not in the target group; without it, everything becomes yours and unassigned.')],
+        body: [f('name', 'string', '', true), f('workGroupId', 'string', 'Target group.'), f('include', 'string[]', '`tasks`, `events`, `blackboard` (all blackboards), `labels`, `themes` (none is active in the copy) and `members`. Default: all but `members`. With `members`, authors and assignees stay the same, under a temporary name if they are not in the target group; without it, everything becomes yours and unassigned.')],
         returns: 'Job',
         flags: ['async', 'idempotent'],
       }),
@@ -228,7 +228,7 @@ export const resources: Resource[] = [
         status: 202,
         body: [
           f('format', 'string', '`JSON`, `CSV` (tasks), `ICS` (calendar).', true),
-          f('include', 'string[]', 'For `JSON`: `tasks`, `events`, `blackboard`, `files`, `announcements`, `activity`. Default: all but `activity`, which needs `ACTIVITY_VIEW`.'),
+          f('include', 'string[]', 'For `JSON`: `tasks`, `events`, `blackboard`, `files`, `announcements`, `themes`, `activity`. Default: all but `activity`, which needs `ACTIVITY_VIEW`.'),
         ],
         returns: 'Job',
         flags: ['async'],
@@ -568,6 +568,58 @@ export const resources: Resource[] = [
       ep('unstageElement', 'POST', `${P}/blackboard/elements/{elementId}/unstage`, 'Remove from the grid but keep it in the tray', 'blackboard:write', { returns: 'BlackboardElement' }),
       ep('deleteElement', 'DELETE', `${P}/blackboard/elements/{elementId}`, 'Delete an element', 'blackboard:write', { status: 204 }),
       ep('getLinkPreview', 'GET', '/link-preview', 'Fetch title, description and image for a URL', 'blackboard:read', { params: [q('url', 'string', '', true)] }),
+    ],
+  },
+  {
+    id: 'project-themes',
+    name: 'Project themes',
+    description:
+      'Themes change how the web app looks inside a project, for everyone in it. Every upload is kept, so the list is also the history to go back to. The "Themes" guide explains how to make one.',
+    endpoints: [
+      ep('listThemes', 'GET', `${P}/themes`, 'Every theme uploaded to the project, newest first', 'projects:read', list({ returns: 'Theme[]' })),
+      ep('createTheme', 'POST', `${P}/themes`, 'Upload a theme', 'projects:write', {
+        description:
+          'As multipart with `file` (a .zip, or a single .css) and optional `name`, `description` and `activate`, or as JSON with the files written out. It becomes the active theme unless `activate` is false. Needs the `THEME_MANAGE` permission. A problem in the theme returns 422 saying which file and line.',
+        status: 201,
+        body: [
+          f('files', 'object[]', '`{ path, content, encoding }`, with `encoding` `UTF8` (default) or `BASE64`.'),
+          f('fileId', 'string', 'Alternatively, a .zip or .css uploaded to `/files`.'),
+          f('name', 'string', 'Default: the one in theme.json.'),
+          f('description', 'string', ''),
+          f('activate', 'boolean', 'Default true.'),
+        ],
+        bodyExample: {
+          files: [
+            { path: 'theme.json', content: '{ "name": "Halloween", "mode": "dark" }' },
+            { path: 'theme.css', content: ":root { --background: 24 60% 6%; } [data-part='column'] { border-color: orange; }" },
+          ],
+        },
+        returns: 'Theme (with its files)',
+        flags: ['idempotent'],
+      }),
+      ep('getTheme', 'GET', `${P}/themes/{themeId}`, 'A theme and the list of its files', 'projects:read', { returns: 'Theme (with its files)' }),
+      ep('getThemeFile', 'GET', `${P}/themes/{themeId}/file`, 'Read one file of a theme', 'projects:read', {
+        params: [q('path', 'string', 'Path in the theme, e.g. `theme.css`.', true)],
+        responseExample: { path: 'theme.css', mimeType: 'text/css', encoding: 'UTF8', content: ':root { ... }' },
+      }),
+      ep('updateTheme', 'PATCH', `${P}/themes/{themeId}`, 'Change the name or description', 'projects:write', {
+        description: 'The files of a theme never change. To change them, upload it again.',
+        body: [f('name', 'string', ''), f('description', 'string | null', '')],
+        returns: 'Theme',
+      }),
+      ep('deleteTheme', 'DELETE', `${P}/themes/{themeId}`, 'Delete a theme from the history', 'projects:write', {
+        description: 'Only who uploaded it, the leader, or members with `PROJECT_EDIT`. If it was active, the project goes back to the normal look.',
+        status: 204,
+      }),
+      ep('downloadTheme', 'GET', `${P}/themes/{themeId}/download`, 'Download the .zip of a theme', 'projects:read'),
+      ep('getThemeContent', 'GET', `${P}/themes/{themeId}/content`, 'What the web app loads to show a theme: checked CSS and all the files in Base64', 'projects:read'),
+      ep('getActiveTheme', 'GET', `${P}/theme`, 'The theme the project shows now', 'projects:read', {
+        responseExample: { activeThemeId: null, theme: null },
+      }),
+      ep('setActiveTheme', 'PUT', `${P}/theme`, 'Choose the theme the project shows to everyone', 'projects:write', {
+        description: 'Open boards change at once. Members who turned themes off in their browser keep the normal look.',
+        body: [f('themeId', 'string | null', '`null` for the normal look.', true)],
+      }),
     ],
   },
   {

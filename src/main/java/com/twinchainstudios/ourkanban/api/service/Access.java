@@ -4,7 +4,9 @@ import com.twinchainstudios.ourkanban.api.core.ApiContext;
 import com.twinchainstudios.ourkanban.api.core.ApiException;
 import com.twinchainstudios.ourkanban.api.core.Ids;
 import com.twinchainstudios.ourkanban.api.model.ProjectExt;
+import com.twinchainstudios.ourkanban.api.model.StoredFile;
 import com.twinchainstudios.ourkanban.api.repo.ProjectExtRepo;
+import com.twinchainstudios.ourkanban.api.repo.StoredFileRepo;
 import com.twinchainstudios.ourkanban.model.auth.User;
 import com.twinchainstudios.ourkanban.model.domain.Permission;
 import com.twinchainstudios.ourkanban.model.domain.Project;
@@ -33,14 +35,16 @@ public class Access {
     private final ProjectRepository projects;
     private final ProjectMemberRepository members;
     private final ProjectExtRepo projectExt;
+    private final StoredFileRepo files;
 
     public Access(UserRepository users, WorkGroupRepository groups, ProjectRepository projects,
-                  ProjectMemberRepository members, ProjectExtRepo projectExt) {
+                  ProjectMemberRepository members, ProjectExtRepo projectExt, StoredFileRepo files) {
         this.users = users;
         this.groups = groups;
         this.projects = projects;
         this.members = members;
         this.projectExt = projectExt;
+        this.files = files;
     }
 
     public ApiContext ctx() {
@@ -62,6 +66,14 @@ public class Access {
         WorkGroup g = group(id);
         if (!g.isLeader(ctx().userId)) throw ApiException.forbidden("Only the working group leader can do this");
         return g;
+    }
+
+    /** A file the caller may read: one of their own, or of a project they are in. */
+    public StoredFile file(String id) {
+        StoredFile f = files.findById(Ids.dec(Ids.FILE, id)).orElseThrow(() -> ApiException.notFound("File"));
+        if (f.projectId != null) projectById(f.projectId, "PROJECT_VIEW");
+        else if (!f.ownerUserId.equals(ctx().userId)) throw ApiException.notFound("File");
+        return f;
     }
 
     /** Loads a project the caller can see and checks one permission (or none when null). */

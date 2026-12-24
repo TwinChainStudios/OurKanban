@@ -731,7 +731,7 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
 
   return (
     // On wide screens the view takes exactly the height left on the page, so board and shelf are both in sight.
-    <div className={`relative flex-1 ${inPane ? 'overflow-clip' : 'md:min-h-[30rem]'}`} data-testid="blackboard-view">
+    <div className={`relative flex-1 ${inPane ? 'overflow-clip' : 'md:min-h-[30rem]'}`} data-testid="blackboard-view" data-part="blackboard">
       <div className="flex flex-col gap-4 md:absolute md:inset-0 md:flex-row">
         {editing && sidebar}
 
