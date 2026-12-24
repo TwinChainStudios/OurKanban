@@ -145,7 +145,7 @@ export function PhoneCalendar({
               aria-pressed={chosen}
               aria-label={`${dayName(cell.dateStr)}, ${items.length} ${items.length === 1 ? 'item' : 'items'}`}
               onClick={() => onDayChange(cell.dateStr)}
-              className={`flex h-[clamp(2.5rem,6.2dvh,3.5rem)] flex-col items-center justify-center gap-1 rounded-lg transition-colors ${
+              className={`flex h-[clamp(2.5rem,calc(var(--app-height,100dvh)*0.062),3.5rem)] flex-col items-center justify-center gap-1 rounded-lg transition-colors ${
                 drag?.over === cell.dateStr ? 'bg-primary/20 ring-2 ring-primary' : chosen ? 'bg-accent ring-1 ring-border-hover' : ''
               } ${cell.isCurrentMonth ? '' : 'opacity-40'}`}
             >

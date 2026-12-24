@@ -11,6 +11,9 @@ interface Props extends HTMLAttributes<HTMLDivElement> {
   label: string
 }
 
+/** For the buttons of a form in a sheet: always in sight, also above the keyboard. */
+export const SHEET_ACTIONS = 'max-md:sticky max-md:-bottom-6 max-md:z-10 max-md:-mx-5 max-md:-mb-6 max-md:border-t max-md:border-border max-md:bg-background max-md:px-5 max-md:py-3'
+
 /** A panel that slides up from the bottom of a phone. Mount it to open it. */
 export function Sheet({ onClose, label, className, children, ...props }: Props) {
   const contentRef = useRef<HTMLDivElement>(null)
@@ -41,7 +44,7 @@ export function Sheet({ onClose, label, className, children, ...props }: Props) 
             e.preventDefault()
             contentRef.current?.focus()
           }}
-          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-border bg-background text-foreground shadow-2xl outline-none duration-200 animate-in slide-in-from-bottom"
+          className="fixed inset-x-0 bottom-[var(--keyboard,0px)] z-50 flex max-h-[calc(90dvh-var(--keyboard,0px))] flex-col rounded-t-2xl border-t border-border bg-background text-foreground shadow-2xl outline-none duration-200 animate-in slide-in-from-bottom"
           data-testid="sheet"
           data-part="sheet"
         >
@@ -56,7 +59,7 @@ export function Sheet({ onClose, label, className, children, ...props }: Props) 
           >
             <span className="h-1 w-10 rounded-full bg-foreground/20" />
           </div>
-          <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6', className)} {...props}>
+          <div className={cn('min-h-0 flex-1 scroll-pb-24 scroll-pt-8 overflow-y-auto overscroll-contain px-5 pb-6', className)} {...props}>
             {children}
           </div>
         </DialogPrimitive.Content>

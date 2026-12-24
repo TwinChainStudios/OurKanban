@@ -45,7 +45,7 @@ export function NewEventPanel({ date, onDateChange, onCreate, onClose, children,
           {children}
         </div>
       </div>
-      <Button onClick={() => onCreate(title.trim())} disabled={!title.trim() || !date} className="mt-4 w-full bg-event text-event-foreground hover:bg-event/90">
+      <Button onClick={() => onCreate(title.trim())} disabled={!title.trim() || !date} className="mt-4 w-full max-md:h-11 bg-event text-event-foreground hover:bg-event/90">
         Create event
       </Button>
     </SidePanel>

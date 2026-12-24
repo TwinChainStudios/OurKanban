@@ -127,7 +127,7 @@ export function BlackboardSidebar({ readOnly, inSheet = false, boards, activeId,
                 <BoardPreview board={summary} className="h-20 w-full" />
               </button>
 
-              <div className="mt-1 flex h-6 items-center gap-1">
+              <div className="mt-1 flex h-6 max-md:h-10 items-center gap-1">
                 {info.main && (
                   <span title="Main blackboard" className="shrink-0">
                     <Star className="h-3 w-3 fill-warning text-warning" aria-label="Main blackboard" />
@@ -145,7 +145,7 @@ export function BlackboardSidebar({ readOnly, inSheet = false, boards, activeId,
                       if (e.key === 'Enter') submitRename()
                       if (e.key === 'Escape') setRenaming(null)
                     }}
-                    className="h-6 px-1 text-xs"
+                    className="h-6 max-md:h-10 px-1 text-xs"
                   />
                 ) : (
                   <span className="min-w-0 flex-1 truncate text-xs text-foreground-secondary" title={info.name}>

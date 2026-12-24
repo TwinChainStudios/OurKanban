@@ -36,7 +36,7 @@ import { ColumnDots } from './ColumnDots'
 import { ColumnMenu } from './ColumnMenu'
 import { DropDock } from './DropDock'
 import { useTaskDrop, type TaskTarget } from './useTaskDrop'
-import { Sheet } from '@components/shared/ui/sheet'
+import { SHEET_ACTIONS, Sheet } from '@components/shared/ui/sheet'
 import type { Drawer } from '@app-types/drawer'
 import { NO_DRAWER, drawerOf, type DrawerFilter } from '@lib/taskFilters'
 
@@ -409,7 +409,7 @@ export function KanbanView({
                           size="sm"
                           onClick={handleAddColumn}
                           disabled={busy || !newColumnName.trim()}
-                          className="bg-primary text-primary-foreground hover:bg-primary/90"
+                          className="max-md:h-11 max-md:flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
                           data-testid="new-column-confirm"
                         >
                           {busy ? 'Adding...' : 'Add'}
@@ -418,7 +418,7 @@ export function KanbanView({
                           size="sm"
                           variant="ghost"
                           onClick={() => setAdding(false)}
-                          className="text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                          className="max-md:h-11 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                         >
                           Cancel
                         </Button>
@@ -703,7 +703,7 @@ function BoardColumnView({
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className={`mt-3 flex flex-wrap items-center gap-2 ${SHEET_ACTIONS}`}>
         <Button
           size="sm"
           onClick={handleSaveTask}

@@ -63,7 +63,8 @@ export function BlackboardElementForm({
 }: Props) {
   return (
     <div
-      className={`fixed inset-x-0 bottom-0 z-20 max-md:z-50 border-t border-border bg-background/95 p-4 backdrop-blur-sm sm:absolute sm:inset-x-auto sm:w-full sm:max-w-md sm:rounded-2xl sm:border ${SPOT_CLASS[spot]}`}
+      className={`fixed inset-x-0 bottom-[var(--keyboard,0px)] z-20 max-md:z-50 border-t border-border bg-background/95 p-4 backdrop-blur-sm sm:absolute sm:inset-x-auto sm:w-full sm:max-w-md sm:rounded-2xl sm:border ${SPOT_CLASS[spot]}`}
+      data-over-page
       data-testid="element-form"
     >
       <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">{titleText}</p>
@@ -99,7 +100,7 @@ export function BlackboardElementForm({
             key={t}
             type="button"
             onClick={() => onAttachmentTypeChange(t)}
-            className={`rounded-md border py-1.5 text-xs font-medium transition ${
+            className={`rounded-md border py-1.5 max-md:py-2.5 text-xs font-medium transition ${
               attachmentType === t
                 ? 'border-primary bg-primary/10 text-foreground-secondary'
                 : 'border-border text-muted-foreground hover:border-border-hover'
@@ -149,11 +150,11 @@ export function BlackboardElementForm({
           size="sm"
           onClick={onSubmit}
           disabled={submitting}
-          className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
+          className="max-md:h-11 flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
         >
           {submitting ? 'Adding...' : submitLabel}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel} className="text-muted-foreground">
+        <Button size="sm" variant="ghost" onClick={onCancel} className="max-md:h-11 text-muted-foreground">
           Cancel
         </Button>
       </div>

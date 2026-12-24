@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import type { ProjectSummary, Member } from '@app-types/workgroup'
@@ -50,7 +50,7 @@ import { CarriedElement } from './CarriedElement'
 import { useBlackboards } from './useBlackboards'
 import { useBlackboardLive } from './useBlackboardLive'
 import { STAGE_PADDING, useBoardLayout } from './useBoardLayout'
-import { BOARD_DRAG_TYPE, CELL_PITCH, FORM_HEIGHT, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot, firstFreeSpot, formSpotAwayFrom, spanPx, type FormSpot } from './geometry'
+import { BOARD_DRAG_TYPE, CELL_PITCH, GRID_PADDING, boardSpotAt, clamp, firstBoardSpot, firstFreeSpot, formSpotAwayFrom, spanPx, type FormSpot } from './geometry'
 
 interface Props {
   project: ProjectSummary
@@ -293,11 +293,21 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
     const top = grid.top + (GRID_PADDING + (rect.row - board.minRow) * CELL_PITCH) * zoom
     const spot = { left, top, right: left + spanPx(rect.width) * zoom, bottom: top + spanPx(rect.height) * zoom }
     setFormSpot(formSpotAwayFrom(spot, viewRef.current.getBoundingClientRect()))
-
-    // On phones the form is at the bottom of the screen: scroll the spot above it.
-    const hidden = spot.bottom - (window.innerHeight - FORM_HEIGHT)
-    if (phone && hidden > 0) stageOf(gridRef.current)?.scrollBy({ top: hidden, behavior: 'smooth' })
   }
+
+  // On phones the form and the keyboard leave little room, so the spot goes to the top of it.
+  useLayoutEffect(() => {
+    const stage = stageOf(gridRef.current)
+    if (!phone || !pendingRect || !stage || !board) return
+    const grid = gridRef.current.getBoundingClientRect()
+    const view = stage.getBoundingClientRect()
+    stage.scrollBy({
+      left: grid.left + (GRID_PADDING + (pendingRect.col - board.minCol) * CELL_PITCH) * zoom - view.left - STAGE_PADDING,
+      top: grid.top + (GRID_PADDING + (pendingRect.row - board.minRow) * CELL_PITCH) * zoom - view.top - STAGE_PADDING,
+    })
+    // Only when a spot is chosen: after that the board can be moved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRect, phone])
 
   function stopPlacing() {
     setPlacingActive(false)
@@ -946,7 +956,7 @@ export function BlackboardView({ project, currentUser, headerSlot, inPane = fals
               data-stage
               data-testid="blackboard-stage"
             >
-              <div className="m-auto shrink-0" style={{ padding: STAGE_PADDING }}>
+              <div className="m-auto shrink-0" style={{ padding: STAGE_PADDING, paddingBottom: phone && pendingRect ? 'var(--app-height, 100dvh)' : undefined }}>
                 {board ? (
                   <BlackboardGrid
                     board={board}

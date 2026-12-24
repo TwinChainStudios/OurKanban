@@ -85,9 +85,12 @@ export function PhoneElementSheet({
         </label>
       )}
       {changed && canManage && (
-        <Button onClick={() => void save()} disabled={saving || typing !== undefined} className="h-11 w-full bg-primary text-primary-foreground">
-          {saving ? 'Saving...' : 'Save'}
-        </Button>
+        // Over the rest of the sheet, which can wait until the text is saved.
+        <div className="sticky bottom-0 z-10 bg-background py-2">
+          <Button onClick={() => void save()} disabled={saving || typing !== undefined} className="h-11 w-full bg-primary text-primary-foreground">
+            {saving ? 'Saving...' : 'Save'}
+          </Button>
+        </div>
       )}
 
       {canManage && room && (

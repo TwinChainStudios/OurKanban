@@ -174,4 +174,29 @@ html[data-theme-background] [data-part='page'] {
     -webkit-user-select: none;
     user-select: none;
   }
+
+  /* While writing in the page, the bar at the bottom gives its room to it. */
+  html[data-typing='page'] {
+    --phone-nav: 0px;
+  }
+  html[data-typing] [data-part='tabs'] {
+    visibility: hidden;
+  }
+  html[data-typing='over'] {
+    overflow: hidden;
+  }
+
+  /* From the top, so that the field stays in place when the dialog grows. */
+  html[data-typing] [data-part='dialog'] {
+    --tw-translate-y: 0px;
+    top: 0.75rem;
+    max-height: calc(100dvh - var(--keyboard, 0px) - 1.5rem);
+  }
+
+  /* Grows with the text, so that all of it can be seen while writing. */
+  textarea {
+    field-sizing: content;
+    line-height: 1.5 !important;
+    max-height: 12rem;
+  }
 }

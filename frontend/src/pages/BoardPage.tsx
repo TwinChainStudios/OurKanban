@@ -586,7 +586,7 @@ export default function BoardPage() {
 
   return (
     // On phones the page itself doesn't scroll: each view does, between the top bar and the tabs.
-    <div className="flex min-h-screen flex-col bg-background text-foreground relative max-md:h-dvh max-md:min-h-0" data-part="page">
+    <div className="flex min-h-screen flex-col bg-background text-foreground relative max-md:h-[var(--app-height,100dvh)] max-md:min-h-0" data-part="page">
       <TopBar title={project.name} slotRef={setPhoneSlot} />
 
       <div ref={mainBoardRef} className="flex flex-1 flex-col mx-auto w-full max-w-[1800px] px-6 py-6 md:px-10 overflow-clip max-md:min-h-0 max-md:px-0 max-md:pb-[var(--phone-nav)] max-md:pt-3" data-part="main">

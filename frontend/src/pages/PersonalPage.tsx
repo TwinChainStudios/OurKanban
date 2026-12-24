@@ -341,7 +341,7 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
   const panelClass = view === 'split' ? 'max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-50 max-xl:shadow-xl' : ''
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-background text-foreground max-md:h-dvh max-md:min-h-0">
+    <div className="relative flex min-h-screen flex-col bg-background text-foreground max-md:h-[var(--app-height,100dvh)] max-md:min-h-0">
       <TopBar title="Personal space" slotRef={setPhoneSlot} />
 
       <div className="mx-auto flex w-full max-w-[1800px] flex-1 flex-col overflow-clip px-6 py-6 md:px-10 max-md:min-h-0 max-md:px-0 max-md:pb-[var(--phone-nav)] max-md:pt-3">

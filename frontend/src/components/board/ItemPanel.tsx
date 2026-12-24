@@ -6,6 +6,7 @@ import { Input } from '@components/shared/ui/input'
 import { memberLabel } from '@lib/memberLabel'
 import { priorityStyle } from '@lib/priorityStyles'
 import { usePhone } from '@hooks/usePhone'
+import { SHEET_ACTIONS } from '@components/shared/ui/sheet'
 import { SidePanel } from './SidePanel'
 import type { CalendarEvent } from './CalendarView'
 import type { Task } from './KanbanView'
@@ -195,7 +196,7 @@ export function ItemPanel({
               )}
             </div>
 
-            <div className="mt-4 flex gap-2">
+            <div className={`mt-4 flex gap-2 ${SHEET_ACTIONS}`}>
               <Button size="sm" onClick={handleSave} className="max-md:h-11 flex-1 bg-primary text-primary-foreground hover:bg-primary/90">Save</Button>
               <Button size="sm" variant="ghost" onClick={() => setIsEditing(false)} className="max-md:h-11 text-muted-foreground hover:bg-accent hover:text-accent-foreground">Cancel</Button>
             </div>
@@ -261,7 +262,7 @@ export function ItemPanel({
       </div>
 
       {/* The task itself comes first on phones. */}
-      {phone && children}
+      {phone && !isEditing && children}
 
       {!isEditing && canModify && (
         <div className="pt-4 border-t border-border mt-4">

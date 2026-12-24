@@ -71,7 +71,7 @@ type Box = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>
 
 /** Room the element form takes at most, in px, and its distance to the edges of the view. */
 const FORM_WIDTH = 448
-export const FORM_HEIGHT = 300
+const FORM_HEIGHT = 300
 const FORM_MARGIN = 16
 /** Leaves the toolbar free when the form is at the top. */
 const FORM_TOP = 48
