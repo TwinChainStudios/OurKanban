@@ -18,6 +18,15 @@ export function today(): number {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY_MS
 }
 
+/** The same day of an earlier month, or its last day when it is shorter. */
+export function monthsAgo(day: number, amount: number): number {
+  const date = new Date(day * DAY_MS)
+  const year = date.getUTCFullYear()
+  const month = date.getUTCMonth() - amount
+  const lastOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  return Date.UTC(year, month, Math.min(date.getUTCDate(), lastOfMonth)) / DAY_MS
+}
+
 /** First and last day of a task. With only one date it lasts that day; without any it is null. */
 export function taskSpan(task: { startDate: string; endDate: string }): { start: number; end: number } | null {
   const start = toDay(task.startDate) ?? toDay(task.endDate)

@@ -25,6 +25,8 @@ export function Choice<T extends string>({ label, options, value, onChange, test
           onChange={(e) => onChange(e.target.value as T)}
           className="h-full min-w-0 flex-1 appearance-none rounded-full bg-transparent pl-1.5 pr-7 font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
+          {/* Without it the first option would look chosen, and choosing it would do nothing. */}
+          {value === null && <option value="" disabled hidden />}
           {options.map((option) => (
             <option key={option.id} value={option.id} className="bg-background">
               {option.label}

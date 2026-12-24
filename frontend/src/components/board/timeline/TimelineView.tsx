@@ -23,8 +23,10 @@ import {
   toDay,
   today,
 } from '@lib/timeline'
+import { availableCutoff, cutoffDay, loadCutoff, saveCutoff, type Cutoff } from '@lib/timelineCutoff'
 import type { CalendarEvent } from '../CalendarView'
 import type { Task } from '../KanbanView'
+import { CutoffControls } from './CutoffControls'
 import { TimelineControls } from './TimelineControls'
 import { groupTasks, type ProgressStep } from './groupTasks'
 import { useTimelineDetails } from './useTimelineDetails'
@@ -34,7 +36,7 @@ interface Props {
   loadDetails: () => Promise<TimelineDetails>
   /** Given when there are several, to tell them apart and to group by them. */
   projects?: ProjectTags
-  /** Every task there is. The range of dates comes from all of them, so filtering doesn't move it. */
+  /** Every task there is. The range of dates ignores the filters, so filtering doesn't move it. */
   tasks: Task[]
   isTaskVisible: (task: Task) => boolean
   events: CalendarEvent[]
@@ -52,6 +54,8 @@ const MONTH_ROW = 24
 const WEEK_ROW = 24
 const EVENT_ROW = 22
 const EVENT_LABEL_MAX = 150
+/** Space at its left when the timeline is shown from an event. */
+const EVENT_MARGIN = 24
 /** Narrower bars have no room for their progress text. */
 const BAR_TEXT_MIN = 44
 
@@ -72,6 +76,7 @@ export function TimelineView({
   const personal = projects !== undefined
   const [grouping, setGrouping] = useState(() => loadGrouping(personal))
   const [zoom, setZoom] = useState(loadZoom)
+  const [savedCutoff, setSavedCutoff] = useState(loadCutoff)
   const { details, failed } = useTimelineDetails(loadDetails, tasks)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
@@ -85,20 +90,38 @@ export function TimelineView({
   const now = today()
   const dayWidth = ZOOMS.find((z) => z.id === zoom)!.dayWidth
 
+  const cutoff = availableCutoff(savedCutoff, events)
+  /** The first day shown, or null to show everything. */
+  const from = cutoffDay(cutoff, events, now)
+
+  function changeCutoff(next: Cutoff) {
+    setSavedCutoff(next)
+    saveCutoff(next)
+  }
+
   const datedEvents = useMemo(
     () =>
       events
         .map((event) => ({ event, day: toDay(event.startDate) }))
         .filter((e): e is { event: CalendarEvent; day: number } => e.day !== null)
+        .filter((e) => from === null || e.day >= from)
         .sort((a, b) => a.day - b.day),
-    [events],
+    [events, from],
+  )
+  const recentTasks = useMemo(
+    () =>
+      tasks.filter((task) => {
+        const span = taskSpan(task)
+        return from === null || span === null || span.end >= from
+      }),
+    [tasks, from],
   )
   const range = useMemo(() => {
-    const spans = tasks.map(taskSpan).filter((span) => span !== null)
+    const spans = recentTasks.map(taskSpan).filter((span) => span !== null)
     const days = [...spans.flatMap((span) => [span.start, span.end]), ...datedEvents.map((e) => e.day)]
     // At least as many days as fit on screen, so there is no gap at the right.
     return timelineRange(days, now, Math.ceil(viewportWidth / dayWidth))
-  }, [tasks, datedEvents, now, viewportWidth, dayWidth])
+  }, [recentTasks, datedEvents, now, viewportWidth, dayWidth])
 
   const width = (range.end - range.start + 1) * dayWidth
   /** Left edge of a day. */
@@ -118,7 +141,8 @@ export function TimelineView({
   const datesHeight = MONTH_ROW + (zoom === 'month' ? 0 : WEEK_ROW)
   const headerHeight = datesHeight + eventRows * EVENT_ROW + 4
 
-  const groups = groupTasks(tasks.filter(isTaskVisible), grouping, { members, steps, drawers, projects, details })
+  const hidden = tasks.filter(isTaskVisible).length - recentTasks.filter(isTaskVisible).length
+  const groups = groupTasks(recentTasks.filter(isTaskVisible), grouping, { members, steps, drawers, projects, details })
 
   const isDone = (task: Task) => details?.doneColumnIds.has(task.columnId) ?? false
 
@@ -129,11 +153,15 @@ export function TimelineView({
     scroller.scrollTo({ left: middle(now) - scroller.clientWidth / 3, behavior })
   }
 
+  const eventDay = cutoff.kind === 'event' ? from : null
+
   // Keeps today in sight when the scale changes, or when an earlier date moves everything.
+  // Showing from an event starts at the event instead.
   useLayoutEffect(() => {
-    scrollToToday('instant')
+    if (eventDay === null) scrollToToday('instant')
+    else scrollerRef.current?.scrollTo({ left: middle(eventDay) - EVENT_MARGIN, behavior: 'instant' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoom, range.start])
+  }, [zoom, range.start, eventDay])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col [container-type:inline-size]" data-testid="timeline-view" data-part="timeline">
@@ -151,6 +179,8 @@ export function TimelineView({
         }}
         onToday={() => scrollToToday('smooth')}
       />
+
+      <CutoffControls cutoff={cutoff} onChange={changeCutoff} events={events} now={now} />
 
       {failed && (
         <p className="mb-3 text-xs text-destructive">
@@ -183,7 +213,7 @@ export function TimelineView({
           </div>
 
           <div className="sticky top-0 z-40 flex border-b border-border bg-card" style={{ height: headerHeight }}>
-            <div className="sticky left-0 z-10 flex w-[var(--names)] shrink-0 items-end border-r border-border bg-card px-3 pb-1.5 text-xs font-medium text-muted-foreground">
+            <div className="sticky left-0 z-20 flex w-[var(--names)] shrink-0 items-end border-r border-border bg-card px-3 pb-1.5 text-xs font-medium text-muted-foreground">
               Tasks
             </div>
             {/* Not overflow-hidden: that would stop the month names from sticking. */}
@@ -286,7 +316,24 @@ export function TimelineView({
 
           {groups.length === 0 && (
             <p className="sticky left-0 w-fit p-6 text-sm text-muted-foreground">
-              {tasks.length === 0 ? 'There are no tasks yet.' : 'No task matches the filters.'}
+              {tasks.length === 0
+                ? 'There are no tasks yet.'
+                : hidden > 0
+                  ? 'Every task ended before the chosen date.'
+                  : 'No task matches the filters.'}
+            </p>
+          )}
+
+          {hidden > 0 && from !== null && (
+            <p className="sticky left-0 z-30 flex w-fit items-center gap-2 px-3 py-2.5 text-xs text-muted-foreground" data-testid="timeline-hidden">
+              {hidden} {hidden === 1 ? 'task' : 'tasks'} ended before {shortDate(from)}
+              <button
+                type="button"
+                onClick={() => changeCutoff({ kind: 'start' })}
+                className="font-medium text-foreground underline-offset-2 hover:underline"
+              >
+                Show all
+              </button>
             </p>
           )}
 
