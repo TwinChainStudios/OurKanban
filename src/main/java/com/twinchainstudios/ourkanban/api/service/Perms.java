@@ -17,7 +17,7 @@ public final class Perms {
         CATALOG.put("TASK_CREATE", "Create tasks");
         CATALOG.put("TASK_EDIT", "Edit and move tasks, checklists, attachments and dependencies");
         CATALOG.put("TASK_DELETE", "Delete and restore tasks");
-        CATALOG.put("COLUMN_MANAGE", "Create, edit, reorder and delete columns");
+        CATALOG.put("COLUMN_MANAGE", "Create, edit, reorder and delete columns and drawers");
         CATALOG.put("LABEL_MANAGE", "Create, edit and delete labels");
         CATALOG.put("COMMENT_CREATE", "Comment on tasks and react to comments");
         CATALOG.put("EVENT_CREATE", "Create calendar events");

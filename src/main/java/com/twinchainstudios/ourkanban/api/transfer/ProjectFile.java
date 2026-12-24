@@ -24,7 +24,7 @@ import java.util.*;
  * been checked beyond its shape, and any value may be missing. {@link ProjectImporter} decides
  * what is acceptable. Ids only mean something inside the file.
  */
-public record ProjectFile(String format, Info project, List<Column> columns, List<Tag> labels, List<Person> members,
+public record ProjectFile(String format, Info project, List<Column> columns, List<Drawer> drawers, List<Tag> labels, List<Person> members,
                           List<TaskItem> tasks, List<EventItem> events, List<Board> blackboards, Board blackboard,
                           List<Notice> announcements) {
 
@@ -36,6 +36,7 @@ public record ProjectFile(String format, Info project, List<Column> columns, Lis
     public record Structure(List<RoleItem> roles, List<Map<String, Object>> customFields, Map<String, Object> settings) {}
     public record RoleItem(String name, List<String> permissions) {}
     public record Column(String id, String name, String color, Integer wipLimit, Boolean isDone) {}
+    public record Drawer(String id, String name, String startDate, String endDate) {}
     public record Tag(String id, String name, String color) {}
     public record Person(String id, String displayName, String username, Account user) {
         public record Account(String username) {}
@@ -45,7 +46,7 @@ public record ProjectFile(String format, Info project, List<Column> columns, Lis
             return username != null ? username : user == null ? null : user.username();
         }
     }
-    public record TaskItem(String id, Long number, String columnId, Double position, String title, String description, String priority,
+    public record TaskItem(String id, Long number, String columnId, String drawerId, Double position, String title, String description, String priority,
                            String startDate, String endDate, List<String> assigneeIds, String authorId, List<String> labelIds,
                            Double estimate, List<String> blockedBy, Map<String, Object> customFields, String completedAt,
                            Boolean archived, String createdAt, String updatedAt, List<CheckItem> checklistItems,
@@ -69,6 +70,7 @@ public record ProjectFile(String format, Info project, List<Column> columns, Lis
     /** Lists and their items are never null after this. */
     public ProjectFile {
         columns = clean(columns);
+        drawers = clean(drawers);
         labels = clean(labels);
         members = clean(members);
         tasks = clean(tasks);

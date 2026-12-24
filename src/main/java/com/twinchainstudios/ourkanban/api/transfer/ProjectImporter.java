@@ -11,6 +11,7 @@ import com.twinchainstudios.ourkanban.model.domain.EventType;
 import com.twinchainstudios.ourkanban.repository.domain.*;
 import com.twinchainstudios.ourkanban.service.domain.BlackboardImageStorageService;
 import com.twinchainstudios.ourkanban.service.domain.PdfStorageService;
+import com.twinchainstudios.ourkanban.service.domain.TaskDrawerService;
 import jakarta.persistence.EntityManager;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
@@ -96,7 +97,7 @@ public class ProjectImporter {
 
     public Map<String, Object> summary(ProjectFile f) {
         return J.obj("name", f.project() == null ? null : f.project().name(),
-                "columns", f.columns().size(), "labels", f.labels().size(), "tasks", f.tasks().size(),
+                "columns", f.columns().size(), "labels", f.labels().size(), "tasks", f.tasks().size(), "drawers", f.drawers().size(),
                 "events", f.events().size(), "blackboards", f.blackboards().size(),
                 "blackboardElements", f.blackboards().stream().mapToInt(b -> ProjectFile.clean(b.elements()).size()).sum());
     }
@@ -140,6 +141,7 @@ public class ProjectImporter {
 
     public void check(ProjectFile f) {
         limit("columns", f.columns().size(), MAX_COLUMNS);
+        limit("drawers", f.drawers().size(), TaskDrawerService.MAX_DRAWERS);
         limit("labels", f.labels().size(), MAX_LABELS);
         limit("tasks", f.tasks().size(), MAX_TASKS);
         limit("events", f.events().size(), MAX_EVENTS);
@@ -178,6 +180,7 @@ public class ProjectImporter {
         ProjectMember me;
         final Map<String, ProjectMember> people = new HashMap<>();
         final Map<String, DashboardColumn> columnOf = new HashMap<>();
+        final Map<String, TaskDrawer> drawerOf = new HashMap<>();
         final Map<String, Long> labelOf = new HashMap<>();
         final Map<String, Task> taskOf = new HashMap<>();
         final Map<String, Event> eventOf = new HashMap<>();
@@ -223,14 +226,17 @@ public class ProjectImporter {
             createColumns();
             if (options.has("labels")) createLabels();
             if (info.structure() != null) createStructure(info.structure());
-            if (options.has("tasks")) createTasks();
+            if (options.has("tasks")) {
+                createDrawers();
+                createTasks();
+            }
             if (options.has("events")) createEvents();
             if (options.has("blackboard")) createBlackboards();
             createAnnouncements();
             em.flush();
             restoreDates();
 
-            Map<String, Object> created = J.obj("columns", columnOf.size(), "labels", labelOf.size(), "tasks", taskOf.size(),
+            Map<String, Object> created = J.obj("columns", columnOf.size(), "labels", labelOf.size(), "tasks", taskOf.size(), "drawers", drawerOf.size(),
                     "events", eventOf.size(), "blackboards", options.has("blackboard") ? file.blackboards().size() : 0,
                     "files", storedOf.size() + elementsWithFiles.size(), "temporaryNames", temporary);
             List<String> warnings = skipped.entrySet().stream().map(e -> e.getValue() + " " + e.getKey()).toList();
@@ -348,6 +354,21 @@ public class ProjectImporter {
 
         // ----- tasks -----
 
+        void createDrawers() {
+            for (Drawer item : file.drawers()) {
+                TaskDrawer d = new TaskDrawer();
+                d.setProject(p);
+                d.setName(Lenient.text(item.name(), TaskDrawer.MAX_NAME_LENGTH, "Drawer"));
+                d.setStartDate(Lenient.date(item.startDate()));
+                d.setEndDate(Lenient.date(item.endDate()));
+                if (d.getStartDate() != null && d.getEndDate() != null && d.getEndDate().isBefore(d.getStartDate())) d.setEndDate(null);
+                d.setPosition(drawerOf.size());
+                em.persist(d);
+                p.getDrawers().add(d);
+                drawerOf.put(item.id() == null ? "#" + d.getId() : item.id(), d);
+            }
+        }
+
         void createTasks() {
             DashboardColumn first = p.getColumns().stream().min(Comparator.comparingInt(DashboardColumn::getPosition)).orElseThrow();
             Set<Long> done = views.doneColumnIds(p);
@@ -367,6 +388,7 @@ public class ProjectImporter {
                 t.setDescription(Objects.requireNonNullElse(Lenient.text(item.description(), 5000), ""));
                 t.setPriority(oneOf(TaskPriority.class, item.priority(), TaskPriority.MEDIUM));
                 t.setColumn(columnOf.getOrDefault(item.columnId(), first));
+                t.setDrawer(drawerOf.get(item.drawerId()));
                 t.setStartDate(Lenient.date(item.startDate()));
                 t.setEndDate(Lenient.date(item.endDate()));
                 if (t.getStartDate() != null && t.getEndDate() != null && t.getEndDate().isBefore(t.getStartDate())) t.setStartDate(null);

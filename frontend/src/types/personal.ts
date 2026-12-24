@@ -1,5 +1,6 @@
 import type { EventDto, TaskDto } from '@/components/webSockets/useStomp'
 import type { BoardColumn } from './board'
+import type { Drawer } from './drawer'
 import type { ProjectMember } from './projectMember'
 
 export interface PersonalProject {
@@ -8,6 +9,7 @@ export interface PersonalProject {
   color: string | null
   workGroupName: string
   columns: BoardColumn[]
+  drawers: Drawer[]
   members: ProjectMember[]
 }
 

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
-import { Flag, Folder, User as UserIcon, X } from 'lucide-react'
+import { Archive, Flag, Inbox, Folder, User as UserIcon, X } from 'lucide-react'
 import type { Member } from '@app-types/workgroup'
+import type { Drawer } from '@app-types/drawer'
 import type { ProjectTags } from '@lib/projectTags'
 import { UserAvatar } from '@components/shared/UserAvatar'
 import { usernameToColor } from '@lib/avatarColor'
@@ -8,10 +9,13 @@ import { memberLabel } from '@lib/memberLabel'
 import {
   NO_FILTERS,
   PRIORITIES,
+  NO_DRAWER,
   UNASSIGNED,
+  drawerOf,
   hasActiveFilters,
   matchesTaskFilters,
   personOf,
+  type DrawerFilter,
   type FilterableTask,
   type PersonFilter,
   type TaskFilters,
@@ -27,12 +31,14 @@ interface Props {
   currentUserId: number
   /** Adds a filter by project. */
   projects?: ProjectTags
+  /** Adds a filter by drawer, when there are any. */
+  drawers?: Drawer[]
   /** Other controls of the view, shown after the filters. */
   children?: ReactNode
 }
 
 /** Person and priority filters. Usable above any view whose items have an assignee and a priority. */
-export function TaskFilterBar({ filters, onChange, items, members, currentUserId, projects, children }: Props) {
+export function TaskFilterBar({ filters, onChange, items, members, currentUserId, projects, drawers = [], children }: Props) {
   const active = hasActiveFilters(filters)
   const shown = active ? items.filter((item) => matchesTaskFilters(item, filters)).length : items.length
 
@@ -103,6 +109,19 @@ export function TaskFilterBar({ filters, onChange, items, members, currentUserId
           selected={filters.projects}
           onChange={(selected) => onChange({ ...filters, projects: selected })}
           testId="filter-project"
+        />
+      )}
+      {drawers.length > 0 && (
+        <FilterMenu<DrawerFilter>
+          label="Drawer"
+          icon={<Archive className="h-3.5 w-3.5 shrink-0" />}
+          options={[
+            ...drawers.map((drawer) => ({ id: drawer.id, label: drawer.name, icon: <Archive className="h-3.5 w-3.5 shrink-0" /> })),
+            { id: NO_DRAWER, label: 'No drawer', icon: <Inbox className="h-3.5 w-3.5 shrink-0" /> } as const,
+          ].map((option) => ({ ...option, count: items.filter((item) => drawerOf(item) === option.id).length }))}
+          selected={filters.drawers}
+          onChange={(selected) => onChange({ ...filters, drawers: selected })}
+          testId="filter-drawer"
         />
       )}
       {active && (

@@ -301,6 +301,7 @@ public class ProjectsController {
                         "priority", t.get("priority"), "assignee", task.getAssignee() == null ? null : task.getAssignee().getDisplayName(),
                         "endDate", t.get("endDate"), "labels", ((List<String>) t.get("labelIds")).stream().map(labelNames::get).toList(),
                         "position", t.get("position"));
+                if (t.get("drawerId") != null) row.put("drawerId", t.get("drawerId"));
                 if (!((List<?>) t.get("blockedBy")).isEmpty()) row.put("blockedBy", t.get("blockedBy"));
                 if (full) {
                     row.put("description", t.get("description"));
@@ -326,6 +327,7 @@ public class ProjectsController {
         return J.obj(
                 "project", J.obj("id", pid(p), "name", p.getName(), "description", views.ext(p).description, "archived", views.ext(p).archived),
                 "columns", cols,
+                "drawers", views.drawers(p),
                 "members", p.getMembers().stream().map(m -> J.obj("id", Ids.enc(Ids.MEMBER, m.getId()), "displayName", m.getDisplayName(),
                         "placeholder", m.isPlaceholder(), "roles", m.getRoles().stream().map(Role::getName).sorted().toList())).toList(),
                 "labels", labels.findByProjectIdOrderByName(p.getId()).stream().map(views::label).toList(),

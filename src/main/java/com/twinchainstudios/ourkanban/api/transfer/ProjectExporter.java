@@ -137,7 +137,7 @@ public class ProjectExporter {
         g.flush();
 
         Map<String, Object> counts = new LinkedHashMap<>();
-        for (String section : List.of("columns", "labels", "tasks", "events", "blackboards")) {
+        for (String section : List.of("columns", "labels", "drawers", "tasks", "events", "blackboards")) {
             if (data.get(section) instanceof List<?> l) counts.put(section, l.size());
         }
         counts.put("files", attached.found.size());
@@ -153,6 +153,7 @@ public class ProjectExporter {
         out.put("project", project);
         Set<Long> done = views.doneColumnIds(p);
         out.put("columns", columns.findByProjectIdOrderByPositionAscIdAsc(p.getId()).stream().map(c -> views.column(c, done)).toList());
+        out.put("drawers", views.drawers(p));
         out.put("labels", labels.findByProjectIdOrderByName(p.getId()).stream().map(views::label).toList());
         out.put("members", p.getMembers().stream().map(ProjectExporter::person).toList());
         if (all || include.contains("tasks")) out.put("tasks", tasks(p, withFiles, attached));

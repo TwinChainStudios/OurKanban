@@ -1,6 +1,7 @@
 import type { EventDto, EventMessage, TaskDto, TaskMessage } from "@/components/webSockets/useStomp";
 import type { BlackboardLiveMessage, BlackboardUpdate } from "@/types/blackboard";
 import type { BoardColumn } from "@/types/board";
+import type { Drawer } from "@/types/drawer";
 import type { PersonalUpdate } from "@/types/personal";
 import { getMe } from "@/api/account/authAPI";
 import { TOKEN_STORAGE_KEY } from "@/constants";
@@ -10,6 +11,8 @@ import SockJS from "sockjs-client";
 export type TaskListener = (message: TaskDto) => void;
 /** The complete list in order, without tasks. */
 export type ColumnsListener = (columns: BoardColumn[], projectId: number) => void;
+/** The complete list in order. Tasks of a drawer that is gone are in none. */
+export type DrawersListener = (drawers: Drawer[], projectId: number) => void;
 export type EventListener = (message: EventDto) => void;
 export type BlackboardUpdateListener = (message: BlackboardUpdate) => void;
 export type BlackboardLiveListener = (message: BlackboardLiveMessage) => void;
@@ -24,6 +27,7 @@ class StompService {
     private connectionListeners = new Set<(connected: boolean) => void>();
     private taskListeners = new Set<TaskListener>();
     private columnsListeners = new Set<ColumnsListener>();
+    private drawersListeners = new Set<DrawersListener>();
     private eventListeners = new Set<EventListener>();
     private blackboardUpdateListeners = new Set<BlackboardUpdateListener>();
     private blackboardLiveListeners = new Set<BlackboardLiveListener>();
@@ -49,7 +53,7 @@ class StompService {
     }
 
     /**
-     * Listens to the tasks, columns and events of several projects, and to what is sent to the user
+     * Listens to the tasks, columns, drawers and events of several projects, and to what is sent to the user
      * themself. With a different list of projects it connects again.
      */
     connectPersonal(token: string | null, userId: number, projectIds: number[]) {
@@ -71,6 +75,10 @@ class StompService {
         client.subscribe(`/topic/projects/${projectId}/columns`, (msg) => {
             const columns = JSON.parse(msg.body);
             this.columnsListeners.forEach((listener) => listener(columns, projectId));
+        });
+        client.subscribe(`/topic/projects/${projectId}/drawers`, (msg) => {
+            const drawers = JSON.parse(msg.body);
+            this.drawersListeners.forEach((listener) => listener(drawers, projectId));
         });
         client.subscribe(`/topic/projects/${projectId}/events`, (msg) => {
             const dto = JSON.parse(msg.body);
@@ -196,6 +204,13 @@ class StompService {
         this.columnsListeners.add(listener);
         return () => {
             this.columnsListeners.delete(listener);
+        };
+    }
+
+    subscribeDrawers(listener: DrawersListener) {
+        this.drawersListeners.add(listener);
+        return () => {
+            this.drawersListeners.delete(listener);
         };
     }
 

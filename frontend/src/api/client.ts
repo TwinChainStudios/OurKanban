@@ -10,7 +10,7 @@ function getToken(): string | null {
 
 async function request<TResponse>(
   path: string,
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body?: unknown
 ): Promise<TResponse> {
   const token = getToken()
@@ -55,6 +55,10 @@ export function apiGet<TResponse>(path: string): Promise<TResponse> {
 
 export function apiPost<TResponse>(path: string, body: unknown): Promise<TResponse> {
   return request<TResponse>(path, 'POST', body)
+}
+
+export function apiPut<TResponse>(path: string, body: unknown): Promise<TResponse> {
+  return request<TResponse>(path, 'PUT', body)
 }
 
 export function apiPatch<TResponse>(path: string, body: unknown): Promise<TResponse> {

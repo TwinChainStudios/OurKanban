@@ -4,6 +4,7 @@ import com.twinchainstudios.ourkanban.dto.domain.personal.PersonalLayout;
 import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardElementDto;
 import com.twinchainstudios.ourkanban.dto.domain.projects.Blackboard.BlackboardInfoDto;
 import com.twinchainstudios.ourkanban.dto.domain.projects.ColumnInfo;
+import com.twinchainstudios.ourkanban.dto.domain.projects.DrawerInfo;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.BlackboardUpdate;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Evets.EventDto;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.PersonalUpdate;
@@ -13,6 +14,7 @@ import com.twinchainstudios.ourkanban.model.domain.DashboardColumn;
 import com.twinchainstudios.ourkanban.model.domain.Event;
 import com.twinchainstudios.ourkanban.model.domain.Project;
 import com.twinchainstudios.ourkanban.model.domain.Task;
+import com.twinchainstudios.ourkanban.model.domain.TaskDrawer;
 import com.twinchainstudios.ourkanban.service.domain.websockets.TaskService;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -26,8 +28,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Pushes changes to the web app's STOMP topics, so open boards update live. Task and event
- * changes come from the API (the browser's own go through WebSocketController); column and
- * blackboard changes come from both.
+ * changes come from the API (the browser's own go through WebSocketController); column, drawer
+ * and blackboard changes come from both.
  */
 @Service
 public class LiveSync {
@@ -54,6 +56,11 @@ public class LiveSync {
     /** The project's complete list of columns in order, after one is added, renamed, moved or deleted. */
     public void columnsChanged(Long projectId, List<DashboardColumn> ordered) {
         send("/topic/projects/" + projectId + "/columns", ordered.stream().map(ColumnInfo::from).toList());
+    }
+
+    /** The project's complete list of drawers in order. Tasks of a drawer that is gone are in none. */
+    public void drawersChanged(Long projectId, List<TaskDrawer> ordered) {
+        send("/topic/projects/" + projectId + "/drawers", ordered.stream().map(DrawerInfo::from).toList());
     }
 
     public void event(Event e, String action) {

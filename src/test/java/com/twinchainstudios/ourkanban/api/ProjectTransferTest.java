@@ -162,8 +162,10 @@ class ProjectTransferTest extends ApiTestSupport {
                 Map.of("key", "reviewer", "name", "Reviewer", "type", "user"), Map.of("key", "size", "name", "Size", "type", "number")))));
         String label = post(anaKey, prj, "/labels", Map.of("name", "urgent", "color", "#FF0000")).str("/id");
         String done = named(get(anaKey, prj, "/columns").body().get("data"), "name", "DONE").get("id").asText();
+        post(anaKey, prj, "/drawers", Map.of("name", "Sprint 1", "startDate", "2026-01-01", "endDate", "2026-01-15"));
+        String drawer = post(anaKey, prj, "/drawers", Map.of("name", "Sprint 2")).str("/id");
         String t1 = post(benKey, prj, "/tasks", Map.of("title", "Build rocket", "description", "Big **one**", "priority", "HIGH",
-                "startDate", "2026-01-02", "endDate", "2026-02-03", "assigneeIds", List.of(anaM), "labelIds", List.of(label), "estimate", 5,
+                "startDate", "2026-01-02", "endDate", "2026-02-03", "assigneeIds", List.of(anaM), "labelIds", List.of(label), "estimate", 5, "drawerId", drawer,
                 "customFields", Map.of("reviewer", benM, "size", 3))).str("/id");
         String t2 = post(anaKey, prj, "/tasks", Map.of("title", "Launch", "columnId", done, "assigneeIds", List.of(benM))).str("/id");
         post(anaKey, prj, "/tasks/" + t2 + "/dependencies", Map.of("blockedByTaskId", t1));
@@ -248,6 +250,7 @@ class ProjectTransferTest extends ApiTestSupport {
         Map<String, String> meaning = new HashMap<>();
         for (JsonNode m : export.get("members")) meaning.put(m.get("id").asText(), "person " + m.get("displayName").asText());
         for (JsonNode c : export.get("columns")) meaning.put(c.get("id").asText(), "column " + c.get("name").asText());
+        for (JsonNode d : export.get("drawers")) meaning.put(d.get("id").asText(), "drawer " + d.get("name").asText());
         for (JsonNode l : export.get("labels")) meaning.put(l.get("id").asText(), "label " + l.get("name").asText());
         for (JsonNode t : export.get("tasks")) {
             meaning.put(t.get("id").asText(), "task " + t.get("title").asText());
@@ -260,7 +263,7 @@ class ProjectTransferTest extends ApiTestSupport {
         out.set("description", export.at("/project/description"));
         out.set("color", export.at("/project/color"));
         out.set("structure", export.at("/project/structure"));
-        for (String section : List.of("columns", "labels", "tasks", "events", "blackboards", "announcements")) out.set(section, clean(export.get(section), meaning));
+        for (String section : List.of("columns", "drawers", "labels", "tasks", "events", "blackboards", "announcements")) out.set(section, clean(export.get(section), meaning));
         ArrayNode people = out.putArray("people");
         for (JsonNode m : export.get("members")) if (!m.get("displayName").asText().equals(importer.getUsername())) people.add(m.get("displayName"));
         return json.writerWithDefaultPrettyPrinter().writeValueAsString(out);
@@ -380,9 +383,10 @@ class ProjectTransferTest extends ApiTestSupport {
                 "customFields":[{"key":"!!","type":"nope"}],"settings":{"defaultColumnId":"col_1","estimateUnit":7,"evil":true}}},
              "columns":[{"id":"c","name":"A","color":"javascript:1","wipLimit":-4},{"id":"d","name":"a"},null],
              "labels":[{"id":"l","name":null,"color":"x"}],
+             "drawers":[{"id":"w","name":"","startDate":"2026-02-02","endDate":"2026-01-01"},null],
              "members":[{"id":"m","displayName":"","username":null,"roles":["Admin"],"placeholder":false}],
              "tasks":[
-               {"id":"t","number":-1,"columnId":"nowhere","title":null,"priority":"SOON","startDate":"2026-13-45","endDate":"tomorrow","assigneeIds":["m","mem_1",null],
+               {"id":"t","drawerId":"drw_1","number":-1,"columnId":"nowhere","title":null,"priority":"SOON","startDate":"2026-13-45","endDate":"tomorrow","assigneeIds":["m","mem_1",null],
                 "labelIds":["l","l","lbl_1"],"blockedBy":["t","%s","u"],"createdAt":"+999999999-12-31T23:59:59Z","customFields":{"x":"y"},"watcherIds":["m"],
                 "attachments":[{"url":"javascript:alert(1)"},{"fileId":"file_1"},{"fileId":"f"}],
                 "comments":[{"id":"a","authorId":"mem_1","body":"hi","parentId":"zz","mentions":["mem_1"],"reactions":{"👍":["m","m","mem_1"],"":["m"]}},{"body":" "}],

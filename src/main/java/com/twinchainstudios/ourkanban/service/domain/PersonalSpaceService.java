@@ -19,6 +19,7 @@ import com.twinchainstudios.ourkanban.dto.domain.personal.PersonalLayout;
 import com.twinchainstudios.ourkanban.dto.domain.personal.PersonalProject;
 import com.twinchainstudios.ourkanban.dto.domain.personal.PersonalSpaceResponse;
 import com.twinchainstudios.ourkanban.dto.domain.projects.ColumnInfo;
+import com.twinchainstudios.ourkanban.dto.domain.projects.DrawerInfo;
 import com.twinchainstudios.ourkanban.exception.NotFoundException;
 import com.twinchainstudios.ourkanban.model.auth.User;
 import com.twinchainstudios.ourkanban.model.domain.DashboardColumn;
@@ -28,6 +29,7 @@ import com.twinchainstudios.ourkanban.repository.auth.UserRepository;
 import com.twinchainstudios.ourkanban.repository.domain.DashboardColumnRepository;
 import com.twinchainstudios.ourkanban.repository.domain.EventRepository;
 import com.twinchainstudios.ourkanban.repository.domain.PersonalBoardLayoutRepository;
+import com.twinchainstudios.ourkanban.repository.domain.TaskDrawerRepository;
 import com.twinchainstudios.ourkanban.repository.domain.TaskRepository;
 import com.twinchainstudios.ourkanban.repository.domain.WorkGroupRepository;
 import com.twinchainstudios.ourkanban.service.domain.websockets.EventService;
@@ -56,6 +58,7 @@ public class PersonalSpaceService {
     private final WorkGroupRepository workGroups;
     private final ProjectExtRepo projectExt;
     private final DashboardColumnRepository columns;
+    private final TaskDrawerRepository drawers;
     private final TaskRepository tasks;
     private final EventRepository events;
     private final LabelRepo labels;
@@ -70,7 +73,7 @@ public class PersonalSpaceService {
     private final ObjectMapper mapper;
 
     public PersonalSpaceService(UserRepository users, WorkGroupRepository workGroups, ProjectExtRepo projectExt,
-                                DashboardColumnRepository columns, TaskRepository tasks, EventRepository events,
+                                DashboardColumnRepository columns, TaskDrawerRepository drawers, TaskRepository tasks, EventRepository events,
                                 LabelRepo labels, TaskLabelRepo taskLabels, ChecklistRepo checklists,
                                 PersonalBoardLayoutRepository layouts, ProjectMemberService projectMemberService,
                                 TaskService taskService, EventService eventService, Views views, LiveSync live,
@@ -79,6 +82,7 @@ public class PersonalSpaceService {
         this.workGroups = workGroups;
         this.projectExt = projectExt;
         this.columns = columns;
+        this.drawers = drawers;
         this.tasks = tasks;
         this.events = events;
         this.labels = labels;
@@ -104,6 +108,8 @@ public class PersonalSpaceService {
         Map<Long, List<ColumnInfo>> columnsOf = columns.findByProjectIdInOrderByPositionAscIdAsc(ids).stream()
                 .collect(Collectors.groupingBy(c -> c.getProject().getId(),
                         Collectors.mapping(ColumnInfo::from, Collectors.toList())));
+        Map<Long, List<DrawerInfo>> drawersOf = drawers.findByProjectIdInOrderByPositionAscIdAsc(ids).stream()
+                .map(DrawerInfo::from).collect(Collectors.groupingBy(DrawerInfo::projectId));
 
         return new PersonalSpaceResponse(
                 userId,
@@ -112,6 +118,7 @@ public class PersonalSpaceService {
                                 ext.containsKey(p.getId()) ? ext.get(p.getId()).color : null,
                                 p.getWorkGroup().getName(),
                                 columnsOf.getOrDefault(p.getId(), List.of()),
+                                drawersOf.getOrDefault(p.getId(), List.of()),
                                 projectMemberService.getMembers(p.getId())))
                         .toList(),
                 tasks.findWithPeopleByProjectIdIn(ids).stream().map(taskService::toDto).toList(),

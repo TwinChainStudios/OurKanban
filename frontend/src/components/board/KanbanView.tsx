@@ -1,6 +1,6 @@
 import { memberLabel } from '@lib/memberLabel'
 import { priorityStyle } from '@lib/priorityStyles'
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useState, useRef, useCallback, type ReactNode } from 'react'
 import {
   DragDropContext,
   Droppable,
@@ -31,6 +31,8 @@ import { getInitials } from '@lib/initials'
 import { LAYOUT_LABELS, layoutTracks, loadLayouts, nextLayout, saveLayout, type ColumnLayout } from '@lib/columnLayout'
 import { BoardScrollbar } from './BoardScrollbar'
 import { TaskCard } from './TaskCard'
+import { useDrawerDrop } from './drawers/useDrawerDrop'
+import { NO_DRAWER, drawerOf, type DrawerFilter } from '@lib/taskFilters'
 
 export type Priority = 'low' | 'medium' | 'high'
 
@@ -38,6 +40,8 @@ export interface Task {
   id: string
   projectId?: number
   columnId: number
+  /** Null when it is in no drawer. */
+  drawerId?: number | null
   title: string
   description: string
   startDate: string
@@ -57,6 +61,14 @@ interface Props {
   tasks: Task[]
   /** Which tasks to show. `tasks` must stay complete, because changes are applied to the whole list. */
   isTaskVisible?: (task: Task) => boolean
+  /** The tasks this board is about. The empty columns only mention the hidden tasks among these. */
+  isTaskInScope?: (task: Task) => boolean
+  /** Given to show on each task the drawer it is in. */
+  drawerNames?: Map<number, string>
+  /** The project's drawers, next to the board or above it. Its elements with `data-drawer` take tasks. */
+  renderDrawers?: (dropTarget: DrawerFilter | null) => ReactNode
+  drawersAbove?: boolean
+  onPutInDrawer?: (taskId: string, drawerId: number | null) => void
   /** Size of the tasks, where 1 is the normal one. */
   taskSize?: number
   currentUser: Member
@@ -84,6 +96,11 @@ export function KanbanView({
   columns,
   tasks,
   isTaskVisible = () => true,
+  isTaskInScope = () => true,
+  drawerNames,
+  renderDrawers,
+  drawersAbove = false,
+  onPutInDrawer,
   taskSize = 1,
   currentUser,
   groupMembers = [],
@@ -107,6 +124,8 @@ export function KanbanView({
   const lastEmitTimeRef = useRef<number>(0)
   const boardRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
+
+  const drawerDrop = useDrawerDrop()
 
   // Changes by others wait until the drag ends, because it needs a list that stays still.
   const [dragging, setDragging] = useState(false)
@@ -141,6 +160,7 @@ export function KanbanView({
   function onDragStart(start: DragStart) {
     setDragging(true)
     if (start.type === 'TASK') {
+      if (renderDrawers) drawerDrop.start()
       const task = tasks.find((t) => t.id === start.draggableId)
       activeDraggingTaskIdRef.current = start.draggableId
       activeDraggingColumnIdRef.current = task ? task.columnId : Number(start.source.droppableId)
@@ -164,9 +184,17 @@ export function KanbanView({
 
     const { destination, source, draggableId, type } = result
 
+    const drawer = drawerDrop.end()
+    const dragged = tasks.find((t) => t.id === draggingId)
+    if (dragged && drawer !== null && result.reason === 'DROP') {
+      onMoveTask?.(dragged.id, dragged.columnId, 0, 0)
+      if (drawer !== drawerOf(dragged)) onPutInDrawer?.(dragged.id, drawer === NO_DRAWER ? null : drawer)
+      return
+    }
+
     if (!destination) {
-      if (draggingId && onMoveTask) {
-        onMoveTask(draggingId, 0, 0, 0)
+      if (dragged && onMoveTask) {
+        onMoveTask(dragged.id, dragged.columnId, 0, 0)
       }
       onTasksChange([...tasks])
       return
@@ -260,7 +288,9 @@ export function KanbanView({
   )
 
   return (
-    <div className="flex w-full min-w-0 flex-1 flex-col">
+    <div className={`flex w-full min-w-0 flex-1 flex-col gap-4 ${drawersAbove ? '' : 'md:flex-row'}`}>
+    {renderDrawers?.(drawerDrop.over)}
+    <div className="flex min-w-0 flex-1 flex-col">
     <BoardScrollbar scrollerRef={scrollerRef} />
     <div className="relative flex h-full w-full flex-1 overflow-hidden" data-testid="kanban-view" ref={boardRef}>
       <DragDropContext onDragStart={onDragStart} onDragEnd={onDragEnd}>
@@ -297,8 +327,9 @@ export function KanbanView({
                           .filter((task) => task.columnId === column.id && task.type !== 'event' && isTaskVisible(task))
                           .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))}
                         taskSize={taskSize}
+                        drawerNames={drawerNames}
                         hiddenCount={
-                          tasks.filter((t) => t.columnId === column.id && t.type !== 'event' && !isTaskVisible(t)).length
+                          tasks.filter((t) => t.columnId === column.id && t.type !== 'event' && isTaskInScope(t) && !isTaskVisible(t)).length
                         }
                         selectedTaskId={selectedTaskId}
                         onAddTask={handleCreateTask}
@@ -391,6 +422,7 @@ export function KanbanView({
       ))}
     </div>
     </div>
+    </div>
   )
 }
 
@@ -401,6 +433,7 @@ function BoardColumnView({
   groupMembers = [],
   tasks,
   taskSize,
+  drawerNames,
   hiddenCount,
   selectedTaskId,
   onAddTask,
@@ -415,6 +448,7 @@ function BoardColumnView({
   groupMembers: Member[]
   tasks: Task[]
   taskSize: number
+  drawerNames?: Map<number, string>
   /** Tasks in this column that the filters leave out. */
   hiddenCount: number
   selectedTaskId: string | null
@@ -564,6 +598,7 @@ function BoardColumnView({
                         task={task}
                         appearance={appearance}
                         selected={task.id === selectedTaskId}
+                        drawer={drawerNames?.get(task.drawerId ?? 0)}
                         mine={task.assignee?.id === currentUser.id}
                         movedBy={isBeingMovedByOther ? task.moverName : undefined}
                         dragging={taskSnapshot.isDragging}

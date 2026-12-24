@@ -1,19 +1,23 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { getProjectDetails } from '@api/homeManagement/projectAPI'
 import { getColumns, reorderColumns } from '@api/board/columnAPI'
+import { createDrawer, deleteDrawer, getDrawers, reorderDrawers, updateDrawer } from '@api/board/drawerAPI'
 import { getEvents } from '@api/board/eventAPI'
 import { getMe } from '@/api/account/authAPI'
 import { useStomp, type EventDto, type TaskDto } from '../components/webSockets/useStomp'
 
 import type { Member, ProjectDetails } from '@app-types/workgroup'
 import type { BoardColumn } from '@app-types/board'
+import type { Drawer } from '@app-types/drawer'
+import { DrawerPanel } from '@components/board/drawers/DrawerPanel'
+import { DrawerSelect } from '@components/board/drawers/DrawerSelect'
 import { TopBar } from '@components/shared/TopBar'
 import { Button } from '@components/shared/ui/button'
 import { Tabs, TabsContent } from '@components/shared/ui/tabs'
 import { KanbanView, type Task } from '@components/board/KanbanView'
 import { TaskFilterBar } from '@components/board/filters/TaskFilterBar'
-import { NO_FILTERS, matchesTaskFilters, type TaskFilters } from '@lib/taskFilters'
+import { NO_DRAWER, NO_FILTERS, inShownDrawers, matchesTaskFilters, type DrawerFilter, type TaskFilters } from '@lib/taskFilters'
 import { TaskSizeSlider } from '@components/board/TaskSizeSlider'
 import { loadTaskSize, saveTaskSize } from '@lib/taskSize'
 import { BlackboardView } from '@components/board/blackboard/BlackboardView'
@@ -22,8 +26,8 @@ import { TimelineView } from '@components/board/timeline/TimelineView'
 import { SplitView } from '@components/board/SplitView'
 import { ItemPanel, type ItemChanges } from '@components/board/ItemPanel'
 import { NewEventPanel } from '@components/board/NewEventPanel'
-import { applyEventMessage, applyTaskMessage, eventFromDto, taskFromDto } from '@lib/boardItems'
-import { getTimelineDetails } from '@api/board/timelineAPI'
+import { applyEventMessage, applyTaskMessage, eventFromDto, releaseTasks, taskFromDto } from '@lib/boardItems'
+import { getDoneColumnIds, getTimelineDetails } from '@api/board/timelineAPI'
 import { BoardTabs } from '@components/board/BoardTabs'
 import { useBoardViews } from '@components/board/useBoardViews'
 import { useItemSelection } from '@components/board/useItemSelection'
@@ -38,6 +42,14 @@ if (typeof window !== 'undefined' && !(window as any).global) {
   ;(window as any).global = window
 }
 
+/** "3,none" as the drawers to show. */
+function readDrawers(value: string | null): DrawerFilter[] {
+  return (value ?? '')
+    .split(',')
+    .filter((id) => id === NO_DRAWER || Number(id) > 0)
+    .map((id) => (id === NO_DRAWER ? id : Number(id)))
+}
+
 export default function BoardPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -50,7 +62,10 @@ export default function BoardPage() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskSize, setTaskSize] = useState(loadTaskSize)
   // Kept here, not in a view, so that every view can share the same filters.
-  const [filters, setFilters] = useState<TaskFilters>(NO_FILTERS)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [filters, setFilters] = useState<TaskFilters>(() => ({ ...NO_FILTERS, drawers: readDrawers(searchParams.get('drawer')) }))
+  const [drawers, setDrawers] = useState<Drawer[]>([])
+  const [doneColumnIds, setDoneColumnIds] = useState<Set<number> | null>(null)
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const { selectedItemId, selectedItemType, selectItem } = useItemSelection()
   const [error, setError] = useState<string | null>(null)
@@ -128,6 +143,74 @@ export default function BoardPage() {
     []
   )
 
+  const receiveDrawers = useCallback(
+    (list: Drawer[]) => {
+      setDrawers(list)
+      setTasks((prev) => releaseTasks(prev, projectId, list))
+      // One that is deleted while it is open, or an old link, would leave the board empty.
+      const exists = (id: DrawerFilter) => (id === NO_DRAWER ? list.length > 0 : list.some((d) => d.id === id))
+      setFilters((prev) => (prev.drawers.every(exists) ? prev : { ...prev, drawers: prev.drawers.filter(exists) }))
+    },
+    [projectId]
+  )
+
+  // Drawers added, edited, moved or deleted by anyone.
+  useEffect(() => stompService.subscribeDrawers(receiveDrawers), [receiveDrawers])
+
+  // The drawers being shown are in the URL (?drawer=3), so they survive a reload.
+  const shownDrawers = filters.drawers.join(',')
+  useEffect(() => {
+    setSearchParams(
+      (prev) => {
+        if (shownDrawers) prev.set('drawer', shownDrawers)
+        else prev.delete('drawer')
+        return prev
+      },
+      { replace: true }
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownDrawers])
+
+  // The last column is the finished one unless another is marked, so the order matters too.
+  const columnKey = columns.map((col) => col.id).join()
+  useEffect(() => {
+    if (!columnKey) return
+    let current = true
+    getDoneColumnIds(projectId)
+      .then((ids) => current && setDoneColumnIds(ids))
+      .catch(() => {}) // The drawers show how many tasks they have, without how many are done.
+    return () => {
+      current = false
+    }
+  }, [projectId, columnKey])
+
+  /** Runs a change to the drawers. The live message brings the new list. */
+  async function changeDrawers(change: Promise<unknown>): Promise<boolean> {
+    try {
+      await change
+      // In case the live connection is down.
+      receiveDrawers(await getDrawers(projectId))
+      return true
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save the drawers')
+      return false
+    }
+  }
+
+  async function handleReorderDrawers(ids: number[]) {
+    const previous = drawers
+    setDrawers([...drawers].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)))
+    if (!(await changeDrawers(reorderDrawers(projectId, ids)))) setDrawers(previous)
+  }
+
+  function handlePutInDrawer(taskId: string, drawerId: number | null) {
+    if (!sendTaskMessage({ action: 'DRAWER', projectId, taskId: Number(taskId), drawerId })) {
+      toast.error('There is no connection with the server. The task was not moved.')
+      return
+    }
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, drawerId } : t)))
+  }
+
   async function handleReorderColumns(ids: number[]) {
     const place = (col: BoardColumn) => (ids.includes(col.id) ? ids.indexOf(col.id) : ids.length)
     setColumns((prev) => [...prev].sort((a, b) => place(a) - place(b)).map((col, position) => ({ ...col, position })))
@@ -145,11 +228,12 @@ export default function BoardPage() {
     setLoading(true)
     setError(null)
     try {
-      const [projData, colsData, meData, eventsData] = await Promise.all([
+      const [projData, colsData, meData, eventsData, drawersData] = await Promise.all([
         getProjectDetails(projectId).catch(() => null),
         getColumns(projectId).catch(() => []),
         getMe().catch(() => null),
         getEvents(projectId).catch(() => []),
+        getDrawers(projectId).catch(() => null),
       ])
 
       if (!projData) {
@@ -166,6 +250,8 @@ export default function BoardPage() {
           (col.tasks ?? []).filter((t) => t?.id != null).map((t) => taskFromDto({ ...t, columnId: t.columnId ?? col.id })),
         ),
       )
+
+      if (drawersData) receiveDrawers(drawersData)
 
       setEvents((Array.isArray(eventsData) ? eventsData : []).map(eventFromDto))
 
@@ -226,6 +312,9 @@ export default function BoardPage() {
     })
   }
 
+  const openDrawer = filters.drawers.length === 1 && filters.drawers[0] !== NO_DRAWER ? filters.drawers[0] : null
+  const drawerNames = new Map(drawers.map((drawer) => [drawer.id, drawer.name]))
+
   function handleCreateTask(
     columnId: number,
     taskData: Omit<Task, 'id' | 'columnId' | 'author'>
@@ -234,6 +323,8 @@ export default function BoardPage() {
       action: 'CREATE',
       projectId: projectId,
       columnId: columnId,
+      // In the drawer being shown, or the new task would not be seen.
+      drawerId: openDrawer,
       title: taskData.title,
       description: taskData.description,
       priority: taskData.priority.toUpperCase(),
@@ -369,6 +460,7 @@ export default function BoardPage() {
         items={onlyDated ? tasks.filter((task) => task.startDate || task.endDate) : tasks}
         members={groupMembers}
         currentUserId={currentUserAsMember.id}
+        drawers={drawers}
       >
         {shown.includes('kanban') && (
           <TaskSizeSlider
@@ -392,6 +484,27 @@ export default function BoardPage() {
             columns={columns}
             tasks={tasks}
             isTaskVisible={(task) => matchesTaskFilters(task, filters)}
+            isTaskInScope={(task) => inShownDrawers(task, filters)}
+            drawerNames={openDrawer === null ? drawerNames : undefined}
+            drawersAbove={view === 'split'}
+            renderDrawers={(dropTarget) => (
+              <DrawerPanel
+                drawers={drawers}
+                tasks={tasks}
+                doneColumnIds={doneColumnIds}
+                selected={filters.drawers}
+                onSelect={(selected) => setFilters({ ...filters, drawers: selected })}
+                dropTarget={dropTarget}
+                row={view === 'split'}
+                onCreate={(data) => changeDrawers(createDrawer(projectId, data))}
+                onUpdate={(drawerId, data) => changeDrawers(updateDrawer(projectId, drawerId, data))}
+                onDelete={async (drawerId) => {
+                  await changeDrawers(deleteDrawer(projectId, drawerId))
+                }}
+                onReorder={handleReorderDrawers}
+              />
+            )}
+            onPutInDrawer={handlePutInDrawer}
             taskSize={taskSize}
             currentUser={currentUserAsMember}
             groupMembers={groupMembers}
@@ -433,6 +546,7 @@ export default function BoardPage() {
             isTaskVisible={(task) => matchesTaskFilters(task, filters)}
             events={events}
             steps={columns}
+            drawers={drawers}
             members={groupMembers}
             selectedItemId={selectedItemId}
             selectedItemType={selectedItemType}
@@ -512,7 +626,17 @@ export default function BoardPage() {
                 }
                 onClose={() => selectItem(null, null)}
                 className={panelClass}
-              />
+              >
+                {selectedTask && drawers.length > 0 && (
+                  <div className="mt-4">
+                    <DrawerSelect
+                      drawers={drawers}
+                      value={selectedTask.drawerId ?? null}
+                      onChange={(drawerId) => handlePutInDrawer(selectedTask.id, drawerId)}
+                    />
+                  </div>
+                )}
+              </ItemPanel>
             )}
           </div>
         </Tabs>

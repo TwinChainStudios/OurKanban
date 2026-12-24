@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OurKanban API",
-    "version": "1.2.0",
+    "version": "1.4.0",
     "description": "Available: every endpoint below is served at /api/v1."
   },
   "servers": [
@@ -316,7 +316,7 @@
       },
       "Member": {
         "type": "object",
-        "description": "A user's membership in a project.",
+        "description": "A user's membership in a project, or a temporary name: someone an imported project mentions who has no account here.",
         "properties": {
           "id": {
             "type": "string",
@@ -324,7 +324,11 @@
           },
           "user": {
             "$ref": "#/components/schemas/PublicUser",
-            "description": ""
+            "description": "`null` for a temporary name."
+          },
+          "placeholder": {
+            "type": "boolean",
+            "description": "Whether it is a temporary name. It can be the author or assignee of things, but has no roles or permissions. The leader can give what it has to a member with `assignTemporaryName`."
           },
           "displayName": {
             "type": "string",
@@ -422,6 +426,68 @@
           }
         }
       },
+      "Drawer": {
+        "type": "object",
+        "description": "A named set of tasks, meant for a sprint. A task is in one drawer or in none, and keeps its column either way.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`drw_` id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Up to 80 characters. Can be repeated."
+          },
+          "position": {
+            "type": "integer",
+            "description": "Order in the list of drawers."
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date",
+            "description": "First day of the sprint."
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day of the sprint."
+          },
+          "taskCount": {
+            "type": "integer",
+            "description": "Tasks in the drawer."
+          },
+          "doneCount": {
+            "type": "integer",
+            "description": "How many of them are in a done column."
+          },
+          "version": {
+            "type": "integer",
+            "description": "Optimistic-locking version, also sent as ETag."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the object was created. `null` on old objects whose date was never recorded."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last modification. `null` if not known."
+          }
+        },
+        "example": {
+          "id": "drw_3",
+          "name": "Sprint 3",
+          "position": 2,
+          "startDate": "2027-01-04",
+          "endDate": "2027-01-17",
+          "taskCount": 12,
+          "doneCount": 5,
+          "version": 1,
+          "createdAt": "2026-12-24T09:12:00Z",
+          "updatedAt": "2026-12-24T09:12:00Z"
+        }
+      },
       "Task": {
         "type": "object",
         "description": "A card on the board.",
@@ -441,6 +507,10 @@
           "columnId": {
             "type": "string",
             "description": ""
+          },
+          "drawerId": {
+            "type": "string",
+            "description": "`drw_` id of its drawer, or null when it is in none."
           },
           "position": {
             "type": "number",
@@ -542,6 +612,7 @@
           "number": 42,
           "projectId": "prj_7Hq2",
           "columnId": "col_doing",
+          "drawerId": "drw_3",
           "position": 1024.5,
           "title": "Fix login bug",
           "description": "Google sign-in loops on Safari.",
@@ -892,6 +963,11 @@
             "type": "string",
             "format": "date-time",
             "description": "ISO 8601 UTC timestamp."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it will be deleted, for exports and files uploaded to import. Attaching it to a task keeps it. `null` for the rest."
           }
         }
       },
@@ -1087,7 +1163,7 @@
           },
           "result": {
             "type": "object",
-            "description": "e.g. `{ fileId }` or `{ projectId }`."
+            "description": "e.g. `{ fileId, file, omittedFiles }` or `{ projectId, warnings }`."
           },
           "error": {
             "$ref": "#/components/schemas/Problem",
@@ -1124,7 +1200,7 @@
               "application/json": {
                 "example": {
                   "name": "OurKanban API",
-                  "version": "1.2.0",
+                  "version": "1.4.0",
                   "openapi": "/api/v1/openapi.json",
                   "mcp": "/api/v1/mcp",
                   "docs": "/docs/api"
@@ -2094,6 +2170,155 @@
         "responses": {
           "200": {
             "description": "Task[]"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/me/personal-space": {
+      "get": {
+        "operationId": "getPersonalSpace",
+        "summary": "Your personal board: the columns of all your projects and how you arranged them",
+        "description": "Read the tasks themselves with `listTasks` or `listMyTasks`. `layout` is `null` until you arrange the board; columns in neither a lane nor `hiddenColumnIds`, such as new ones, are placed by the web app. Not available to API keys restricted to some projects or groups.",
+        "tags": [
+          "Me & users"
+        ],
+        "parameters": [],
+        "security": [
+          {
+            "bearer": [
+              "projects:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "example": {
+                  "projects": [
+                    {
+                      "id": "prj_7Hq2",
+                      "name": "Website relaunch",
+                      "color": "#3b82f6",
+                      "workGroupName": "Design",
+                      "columns": [
+                        {
+                          "id": "col_todo",
+                          "name": "To do",
+                          "position": 0
+                        }
+                      ]
+                    }
+                  ],
+                  "layout": {
+                    "lanes": [
+                      {
+                        "name": "Now",
+                        "columnIds": [
+                          "col_todo"
+                        ]
+                      }
+                    ],
+                    "hiddenColumnIds": []
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/me/personal-space/layout": {
+      "put": {
+        "operationId": "updatePersonalSpaceLayout",
+        "summary": "Arrange your personal board",
+        "description": "Replaces the whole layout and returns the personal space. Columns that are repeated or not in your projects are left out.",
+        "tags": [
+          "Me & users"
+        ],
+        "parameters": [],
+        "security": [
+          {
+            "bearer": [
+              "profile:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "lanes"
+                ],
+                "properties": {
+                  "lanes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "1-500 lanes, in order: `{ name, columnIds }`. `name` is at most 60 characters and can be `null`."
+                  },
+                  "hiddenColumnIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Columns to leave out."
+                  }
+                }
+              },
+              "example": {
+                "lanes": [
+                  {
+                    "name": "Now",
+                    "columnIds": [
+                      "col_todo",
+                      "col_doing"
+                    ]
+                  }
+                ],
+                "hiddenColumnIds": [
+                  "col_done"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "resetPersonalSpaceLayout",
+        "summary": "Go back to the default arrangement",
+        "tags": [
+          "Me & users"
+        ],
+        "parameters": [],
+        "security": [
+          {
+            "bearer": [
+              "profile:write"
+            ]
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OK"
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -3695,7 +3920,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "`tasks`, `events`, `blackboard` (all blackboards), `members`, `labels`."
+                    "description": "`tasks`, `events`, `blackboard` (all blackboards), `labels` and `members`. Default: all but `members`. With `members`, authors and assignees stay the same, under a temporary name if they are not in the target group; without it, everything becomes yours and unassigned."
                   }
                 }
               }
@@ -3760,7 +3985,7 @@
       "get": {
         "operationId": "getProjectSnapshot",
         "summary": "Compact full view of the board for agents",
-        "description": "Returns project, columns (with ordered task summaries), members, labels and the next 14 days of events in one call. Use `detail=full` to include descriptions.",
+        "description": "Returns project, columns (with ordered task summaries), drawers, members, labels and the next 14 days of events in one call. Use `detail=full` to include descriptions.",
         "tags": [
           "Projects"
         ],
@@ -3820,9 +4045,20 @@
                           "title": "Fix login bug",
                           "priority": "HIGH",
                           "assignee": "ana",
-                          "endDate": "2026-12-22"
+                          "endDate": "2026-12-22",
+                          "drawerId": "drw_3"
                         }
                       ]
+                    }
+                  ],
+                  "drawers": [
+                    {
+                      "id": "drw_3",
+                      "name": "Sprint 3",
+                      "startDate": "2027-01-04",
+                      "endDate": "2027-01-17",
+                      "taskCount": 12,
+                      "doneCount": 5
                     }
                   ],
                   "members": [
@@ -3924,6 +4160,7 @@
       "post": {
         "operationId": "exportProject",
         "summary": "Export as JSON, CSV or ICS (async)",
+        "description": "`JSON` is the whole project, and `importProject` can read it back here or on another server. The file is private to you and deleted after 24 hours. The job result is `{ fileId, file, exported, omittedFiles }`: `omittedFiles` names the images, PDFs and attachments that did not fit (68 MB in total). See \"Export & import\".",
         "tags": [
           "Projects"
         ],
@@ -3966,14 +4203,14 @@
                 "properties": {
                   "format": {
                     "type": "string",
-                    "description": "`JSON`, `CSV`, `ICS`."
+                    "description": "`JSON`, `CSV` (tasks), `ICS` (calendar)."
                   },
                   "include": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     },
-                    "description": "Sections, incl. `activity`."
+                    "description": "For `JSON`: `tasks`, `events`, `blackboard`, `files`, `announcements`, `activity`. Default: all but `activity`, which needs `ACTIVITY_VIEW`."
                   }
                 }
               }
@@ -3985,7 +4222,8 @@
     "/workgroups/{workGroupId}/imports": {
       "post": {
         "operationId": "importProject",
-        "summary": "Import from an OurKanban JSON export, CSV or Trello/Jira export file",
+        "summary": "Create a project from an OurKanban JSON export, CSV or Trello/Jira export file",
+        "description": "Only the group leader. With `dryRun=true` it answers `{ wouldCreate, people }`, where `people` lists everyone the file mentions as `{ id, name, username, suggestedUserId }`. The job result is `{ projectId, created, warnings }`: `warnings` says what was left out, such as links that are not web addresses.",
         "tags": [
           "Projects"
         ],
@@ -4030,16 +4268,31 @@
                 "properties": {
                   "fileId": {
                     "type": "string",
-                    "description": "Uploaded file."
+                    "description": "A file uploaded with `/files/import` or `/files`."
                   },
                   "source": {
                     "type": "string",
                     "description": "`OURKANBAN`, `CSV`, `TRELLO`, `JIRA`."
                   },
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the new project. Default: the one in the file."
+                  },
+                  "people": {
+                    "type": "object",
+                    "description": "Which user of the group each person in the file is: `{ \"mem_3\": \"usr_12\" }`. The rest become temporary names."
+                  },
                   "mapping": {
                     "type": "object",
                     "description": "Column/field mapping for CSV."
                   }
+                }
+              },
+              "example": {
+                "fileId": "fil_31",
+                "source": "OURKANBAN",
+                "people": {
+                  "mem_3": "usr_12"
                 }
               }
             }
@@ -4235,6 +4488,27 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fields"
+                ],
+                "properties": {
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "Definitions: `{ key, name, type, options }`."
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -4651,6 +4925,87 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/members/{memberId}/assign": {
+      "post": {
+        "operationId": "assignTemporaryName",
+        "summary": "Give everything under a temporary name to a member",
+        "description": "Only the group leader, and only for members with `placeholder: true`. Their tasks, authorship, comments, mentions, reactions, events, attendance, blackboard elements, attachments and custom fields pass to the other member, and the temporary name disappears. It cannot be undone: preview it with `dryRun=true`.",
+        "tags": [
+          "Members, roles & permissions"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "members:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "dry-run"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "example": {
+                  "member": {
+                    "id": "mem_5",
+                    "displayName": "ana"
+                  },
+                  "passedOn": {
+                    "tasksAssigned": 4,
+                    "tasksCreated": 7,
+                    "events": 1,
+                    "comments": 12,
+                    "blackboardElements": 3
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "toMemberId"
+                ],
+                "properties": {
+                  "toMemberId": {
+                    "type": "string",
+                    "description": "Another member of the project."
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -5185,6 +5540,346 @@
         }
       }
     },
+    "/projects/{projectId}/drawers": {
+      "get": {
+        "operationId": "listDrawers",
+        "summary": "List drawers in order",
+        "tags": [
+          "Drawers"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "tasks:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Drawer[]"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createDrawer",
+        "summary": "Add a drawer after the others",
+        "tags": [
+          "Drawers"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "idempotent"
+        ],
+        "responses": {
+          "201": {
+            "description": "Drawer"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Up to 80 characters."
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "format": "date",
+                    "description": ""
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Not before `startDate`."
+                  }
+                }
+              },
+              "example": {
+                "name": "Sprint 3",
+                "startDate": "2027-01-04",
+                "endDate": "2027-01-17"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/drawers/{drawerId}": {
+      "get": {
+        "operationId": "getDrawer",
+        "summary": "Get a drawer",
+        "tags": [
+          "Drawers"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "drawerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "tasks:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Drawer"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateDrawer",
+        "summary": "Rename a drawer or change its dates",
+        "tags": [
+          "Drawers"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "drawerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Current `version` (ETag) of the object. Mismatch returns 412.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "concurrency"
+        ],
+        "responses": {
+          "200": {
+            "description": "Drawer"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "format": "date",
+                    "description": ""
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "format": "date",
+                    "description": ""
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDrawer",
+        "summary": "Delete a drawer",
+        "description": "Its tasks are not deleted: they stay in the project, in no drawer.",
+        "tags": [
+          "Drawers"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "drawerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Current `version` (ETag) of the object. Mismatch returns 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "concurrency",
+          "dry-run"
+        ],
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/drawers/order": {
+      "put": {
+        "operationId": "reorderDrawers",
+        "summary": "Set the full drawer order",
+        "tags": [
+          "Drawers"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Drawer[]"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "drawerIds"
+                ],
+                "properties": {
+                  "drawerIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "All drawer ids in the new order."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{projectId}/tasks": {
       "get": {
         "operationId": "listTasks",
@@ -5206,6 +5901,15 @@
             "in": "query",
             "required": false,
             "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "drawerId",
+            "in": "query",
+            "required": false,
+            "description": "`drw_` id, or `none` for tasks in no drawer.",
             "schema": {
               "type": "string"
             }
@@ -5437,6 +6141,10 @@
                   "columnId": {
                     "type": "string",
                     "description": "Default: project default column."
+                  },
+                  "drawerId": {
+                    "type": "string",
+                    "description": "Default: no drawer."
                   },
                   "description": {
                     "type": "string",
@@ -6119,7 +6827,7 @@
                   },
                   "patch": {
                     "type": "object",
-                    "description": "Fields to set, incl. `columnId`."
+                    "description": "Fields to set, incl. `columnId` and `drawerId`."
                   }
                 }
               },
@@ -7178,6 +7886,7 @@
       "get": {
         "operationId": "listTaskAttachments",
         "summary": "Files and links attached to a task",
+        "description": "Each has `type` (`FILE` or `LINK`), `url`, `name`, `file` and who added it: `addedById`, a user, or `addedByMemberId` when it came in an import under a temporary name.",
         "tags": [
           "Task details"
         ],
@@ -7208,7 +7917,7 @@
         ],
         "responses": {
           "200": {
-            "description": "File[]"
+            "description": "OK"
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -9534,6 +10243,42 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/files/import": {
+      "post": {
+        "operationId": "uploadImportFile",
+        "summary": "Upload a big file to import (up to 95 MB)",
+        "description": "The request body is the file itself, not a form: `curl --data-binary @project.json -H \"Content-Type: application/octet-stream\"`. Only you can read it, and it is deleted after 24 hours. Of these and your exports, the newest 5 are kept.",
+        "tags": [
+          "Files"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "File name. Default `project.json`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": [
+              "files:write"
+            ]
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "File"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
           }
         }
       }

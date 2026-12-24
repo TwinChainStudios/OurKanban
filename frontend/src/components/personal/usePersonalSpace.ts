@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getPersonalSpace, savePersonalLayout } from '@api/personalSpaceAPI'
 import type { BoardColumn } from '@app-types/board'
+import type { Drawer } from '@app-types/drawer'
 import type { PersonalLayout, PersonalProject } from '@app-types/personal'
 import type { ProjectMember } from '@app-types/projectMember'
 import type { CalendarEvent } from '@components/board/CalendarView'
@@ -9,7 +10,7 @@ import type { Task } from '@components/board/KanbanView'
 import stompService from '@components/webSockets/StompService'
 import type { EventDto, TaskDto } from '@components/webSockets/useStomp'
 import { useAuth } from '@context/AuthContext'
-import { applyEventMessage, applyTaskMessage, eventFromDto, taskFromDto } from '@lib/boardItems'
+import { applyEventMessage, applyTaskMessage, eventFromDto, releaseTasks, taskFromDto } from '@lib/boardItems'
 
 /**
  * Everything in the user's projects. People are identified by their user id, not by their member id
@@ -93,6 +94,9 @@ export function usePersonalSpace() {
       stompService.subscribeEvent((dto) => apply((current) => receiveEvent(current, dto))),
       stompService.subscribeColumns((columns, projectId) =>
         apply((current) => receiveColumns(current, columns, projectId)),
+      ),
+      stompService.subscribeDrawers((drawers, projectId) =>
+        apply((current) => receiveDrawers(current, drawers, projectId)),
       ),
       stompService.subscribePersonalUpdates((update) => {
         if (update.type === 'PROJECTS') void load()
@@ -204,6 +208,14 @@ function receiveTask(space: PersonalSpace, dto: TaskDto): PersonalSpace {
 function receiveEvent(space: PersonalSpace, dto: EventDto): PersonalSpace {
   if (!space.projects.some((project) => project.id === dto.projectId)) return space
   return { ...space, events: applyEventMessage(space.events, withUserIds(dto, space.projects)) }
+}
+
+function receiveDrawers(space: PersonalSpace, drawers: Drawer[], projectId: number): PersonalSpace {
+  return {
+    ...space,
+    projects: space.projects.map((project) => (project.id === projectId ? { ...project, drawers } : project)),
+    tasks: releaseTasks(space.tasks, projectId, drawers),
+  }
 }
 
 function receiveColumns(space: PersonalSpace, columns: BoardColumn[], projectId: number): PersonalSpace {

@@ -8,6 +8,7 @@ import { BoardTabs } from '@components/board/BoardTabs'
 import { PERSONAL_VIEWS, type BoardView } from '@components/board/boardViews'
 import { CalendarView, type CalendarEvent } from '@components/board/CalendarView'
 import { Choice } from '@components/board/Choice'
+import { DrawerSelect } from '@components/board/drawers/DrawerSelect'
 import { TaskFilterBar } from '@components/board/filters/TaskFilterBar'
 import { ItemPanel, type ItemChanges } from '@components/board/ItemPanel'
 import type { Task } from '@components/board/KanbanView'
@@ -94,6 +95,9 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
     }
     return [...byId.values()]
   }, [projects])
+
+  const drawers = useMemo(() => projects.flatMap((project) => project.drawers), [projects])
+  const drawerNames = useMemo(() => new Map(drawers.map((drawer) => [drawer.id, drawer.name])), [drawers])
 
   const currentUser: Member = {
     id: userId,
@@ -261,6 +265,7 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
             tasks={tasks}
             isTaskVisible={isTaskVisible}
             projects={tags}
+            drawerNames={drawerNames}
             taskSize={taskSize}
             currentUser={currentUser}
             selectedTaskId={selectedTask?.id ?? null}
@@ -309,6 +314,7 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
               })),
               { id: -1, name: 'Not on the board', columnIds: board.hidden.map((column) => column.id) },
             ]}
+            drawers={drawers}
             members={people}
             selectedItemId={selectedItemId}
             selectedItemType={selectedItemType}
@@ -428,6 +434,17 @@ function PersonalViews({ space, saveLayout, moveTask, holdTask }: Props) {
                           ))}
                         </select>
                       </label>
+                    )}
+                    {selectedTask && selectedProject.drawers.length > 0 && (
+                      <DrawerSelect
+                        drawers={selectedProject.drawers}
+                        value={selectedTask.drawerId ?? null}
+                        onChange={(drawerId) =>
+                          send({
+                            task: { action: 'DRAWER', projectId: selectedProject.id, taskId: Number(selectedTask.id), drawerId },
+                          })
+                        }
+                      />
                     )}
                   </div>
                 </ItemPanel>

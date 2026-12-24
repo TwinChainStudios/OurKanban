@@ -41,6 +41,11 @@ public class Project extends Timestamped {
     @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<DashboardColumn> columns = new ArrayList<>();
 
+    /** After the tasks, which point at them, so that a project is deleted in the right order. */
+    @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("position ASC, id ASC")
+    private List<TaskDrawer> drawers = new ArrayList<>();
+
     @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("listPosition ASC, id ASC")
     private List<Blackboard> blackboards = new ArrayList<>();
@@ -115,6 +120,10 @@ public class Project extends Timestamped {
 
     public void setColumns(List<DashboardColumn> columns) {
         this.columns = columns;
+    }
+
+    public List<TaskDrawer> getDrawers() {
+        return drawers;
     }
 
     public List<Blackboard> getBlackboards() {
