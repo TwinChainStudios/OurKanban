@@ -45,11 +45,13 @@ public class Maintenance {
     private final BlackboardImageStorageService images;
     private final PdfStorageService pdfs;
     private final Views views;
+    private final FileStore files;
 
     public Maintenance(IdempotencyRepo idempotency, ApiRequestLogRepo requestLog, TrashRepo trash, ActivityRepo activity,
                        UserPreferencesRepo prefs, UserRepository users, WorkGroupRepository groups, WorkGroupJoinRequestRepository joins,
                        ApiKeyRepo keys, WebhookRepo webhooks, BlackboardImageStorageService images, PdfStorageService pdfs,
-                       Views views, OAuthService oauth) {
+                       Views views, OAuthService oauth, FileStore files) {
+        this.files = files;
         this.oauth = oauth;
         this.views = views;
         this.idempotency = idempotency;
@@ -85,7 +87,8 @@ public class Maintenance {
             }
         }
         int trashed = trash.purge(now);
-        if (idem + trashed > 0) log.info("Maintenance: purged {} idempotency records, {} trash items", idem, trashed);
+        int temporary = files.purgeTemporary(now);
+        if (idem + trashed + temporary > 0) log.info("Maintenance: purged {} idempotency records, {} trash items, {} temporary files", idem, trashed, temporary);
     }
 
     /** The blackboard elements a trash item holds: itself, or everything on a deleted board. */

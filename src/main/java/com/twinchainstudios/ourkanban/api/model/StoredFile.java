@@ -19,4 +19,6 @@ public class StoredFile {
     @Column(length = 500) public String thumbnailPath;
     @Column(length = 64) public String sha256;
     public Instant createdAt = Instant.now();
+    /** Exports and uploads waiting to be imported are deleted at this time; null for files that stay. */
+    public Instant expiresAt;
 }

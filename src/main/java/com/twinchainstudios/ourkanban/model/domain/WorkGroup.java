@@ -8,7 +8,7 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "work_groups")
-public class WorkGroup {
+public class WorkGroup extends Timestamped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

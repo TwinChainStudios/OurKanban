@@ -19,14 +19,16 @@ import java.util.regex.Pattern;
  * Authenticates and authorizes every inbound STOMP frame.
  *
  * CONNECT   must carry a valid "Authorization: Bearer <jwt>" native header.
- * SUBSCRIBE is only allowed to the caller's own /user queues or to
- *           /topic/projects/{id}/(tasks|columns|events|blackboards|blackboards/live) for projects the caller belongs to.
+ * SUBSCRIBE is only allowed to the caller's own /user queues, to their own /topic/users/{id}/personal-space or to
+ *           /topic/projects/{id}/(tasks|columns|drawers|events|theme|blackboards|blackboards/live) for projects the caller belongs to.
  * SEND      is only allowed to /app destinations by an authenticated session.
  */
 @Component
 public class JwtChannelInterceptor implements ChannelInterceptor {
 
-    private static final Pattern PROJECT_TOPIC = Pattern.compile("^/topic/projects/(\\d+)/(tasks|columns|events|blackboards|blackboards/live)$");
+    private static final Pattern PROJECT_TOPIC = Pattern.compile("^/topic/projects/(\\d+)/(tasks|columns|drawers|events|theme|blackboards|blackboards/live)$");
+
+    private static final Pattern USER_TOPIC = Pattern.compile("^/topic/users/(\\d+)/personal-space$");
 
     private final TokenAuthenticator tokenAuthenticator;
     private final ProjectService projectService;
@@ -71,6 +73,10 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
         }
         if (destination.startsWith("/user/")) {
             return; // Spring resolves /user/... to the caller's own session queues.
+        }
+        Matcher own = USER_TOPIC.matcher(destination);
+        if (own.matches() && own.group(1).equals(String.valueOf(user.getId()))) {
+            return;
         }
         Matcher m = PROJECT_TOPIC.matcher(destination);
         if (!m.matches()) {

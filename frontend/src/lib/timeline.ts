@@ -71,9 +71,12 @@ export const GROUPINGS = [
   { id: 'person', label: 'Person' },
   { id: 'objective', label: 'Objective' },
   { id: 'progress', label: 'Progress' },
+  { id: 'drawer', label: 'Drawer' },
   { id: 'priority', label: 'Priority' },
 ] as const
-export type Grouping = (typeof GROUPINGS)[number]['id']
+/** For timelines that mix several projects. */
+export const PERSONAL_GROUPINGS = [{ id: 'project', label: 'Project' }, ...GROUPINGS] as const
+export type Grouping = (typeof PERSONAL_GROUPINGS)[number]['id']
 
 /** Width of a day in pixels. */
 export const ZOOMS = [
@@ -84,15 +87,18 @@ export const ZOOMS = [
 export type Zoom = (typeof ZOOMS)[number]['id']
 
 const GROUPING_KEY = 'ourkanban_timeline_grouping'
+const PERSONAL_GROUPING_KEY = 'ourkanban_personal_timeline_grouping'
 const ZOOM_KEY = 'ourkanban_timeline_zoom'
 
-export function loadGrouping(): Grouping {
-  const saved = localStorage.getItem(GROUPING_KEY)
-  return GROUPINGS.find((g) => g.id === saved)?.id ?? 'person'
+export function loadGrouping(personal: boolean): Grouping {
+  const saved = localStorage.getItem(personal ? PERSONAL_GROUPING_KEY : GROUPING_KEY)
+  return personal
+    ? (PERSONAL_GROUPINGS.find((g) => g.id === saved)?.id ?? 'project')
+    : (GROUPINGS.find((g) => g.id === saved)?.id ?? 'person')
 }
 
-export function saveGrouping(grouping: Grouping) {
-  localStorage.setItem(GROUPING_KEY, grouping)
+export function saveGrouping(grouping: Grouping, personal: boolean) {
+  localStorage.setItem(personal ? PERSONAL_GROUPING_KEY : GROUPING_KEY, grouping)
 }
 
 export function loadZoom(): Zoom {

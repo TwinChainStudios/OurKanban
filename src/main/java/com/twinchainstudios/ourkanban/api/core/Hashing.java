@@ -16,8 +16,12 @@ public final class Hashing {
     }
 
     public static String sha256(byte[] value) {
+        return HexFormat.of().formatHex(sha256Digest().digest(value));
+    }
+
+    public static MessageDigest sha256Digest() {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value));
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

@@ -10,6 +10,8 @@ export interface ProjectLabel {
   id: string
   name: string
   color: string | null
+  /** Set when the labels come from several projects. */
+  projectId?: number
 }
 
 export interface TimelineDetails {
@@ -30,16 +32,21 @@ const bareId = (id: string) => id.slice(id.indexOf('_') + 1)
 
 export async function getTimelineDetails(projectId: number): Promise<TimelineDetails> {
   const base = `/v1/projects/prj_${projectId}`
-  const [tasks, labels, columns] = await Promise.all([
+  const [tasks, labels, doneColumnIds] = await Promise.all([
     getAllPages<TaskDetails & { id: string }>(`${base}/tasks?archived=all&limit=200`),
     getAllPages<ProjectLabel>(`${base}/labels?limit=200`),
-    getAllPages<{ id: string; isDone: boolean }>(`${base}/columns?limit=200`),
+    getDoneColumnIds(projectId),
   ])
   return {
     tasks: new Map(tasks.map((task) => [bareId(task.id), task])),
     labels,
-    doneColumnIds: new Set(columns.filter((column) => column.isDone).map((column) => Number(bareId(column.id)))),
+    doneColumnIds,
   }
+}
+
+export async function getDoneColumnIds(projectId: number): Promise<Set<number>> {
+  const columns = await getAllPages<{ id: string; isDone: boolean }>(`/v1/projects/prj_${projectId}/columns?limit=200`)
+  return new Set(columns.filter((column) => column.isDone).map((column) => Number(bareId(column.id))))
 }
 
 async function getAllPages<T>(path: string): Promise<T[]> {

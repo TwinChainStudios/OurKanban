@@ -17,13 +17,14 @@ public final class Perms {
         CATALOG.put("TASK_CREATE", "Create tasks");
         CATALOG.put("TASK_EDIT", "Edit and move tasks, checklists, attachments and dependencies");
         CATALOG.put("TASK_DELETE", "Delete and restore tasks");
-        CATALOG.put("COLUMN_MANAGE", "Create, edit, reorder and delete columns");
+        CATALOG.put("COLUMN_MANAGE", "Create, edit, reorder and delete columns and drawers");
         CATALOG.put("LABEL_MANAGE", "Create, edit and delete labels");
         CATALOG.put("COMMENT_CREATE", "Comment on tasks and react to comments");
         CATALOG.put("EVENT_CREATE", "Create calendar events");
         CATALOG.put("EVENT_EDIT", "Edit calendar events");
         CATALOG.put("EVENT_DELETE", "Delete calendar events");
         CATALOG.put("BLACKBOARD_EDIT", "Edit the blackboard");
+        CATALOG.put("THEME_MANAGE", "Upload themes and choose the one the project shows");
         CATALOG.put("MEMBER_ADD", "Add working-group users to the project");
         CATALOG.put("MEMBER_EDIT", "Change other members' display names and roles");
         CATALOG.put("MEMBER_REMOVE", "Remove members from the project");
@@ -38,7 +39,7 @@ public final class Perms {
     /** What a member without explicit roles can do: the app's behaviour before roles existed. */
     public static final Set<String> DEFAULT_MEMBER = Set.of(
             "PROJECT_VIEW", "TASK_CREATE", "TASK_EDIT", "TASK_DELETE", "COLUMN_MANAGE", "LABEL_MANAGE",
-            "COMMENT_CREATE", "EVENT_CREATE", "EVENT_EDIT", "EVENT_DELETE", "BLACKBOARD_EDIT", "ACTIVITY_VIEW",
+            "COMMENT_CREATE", "EVENT_CREATE", "EVENT_EDIT", "EVENT_DELETE", "BLACKBOARD_EDIT", "THEME_MANAGE", "ACTIVITY_VIEW",
             "WEBHOOK_MANAGE");
 
     public static final Set<String> VIEWER = Set.of("PROJECT_VIEW", "COMMENT_CREATE", "ACTIVITY_VIEW");

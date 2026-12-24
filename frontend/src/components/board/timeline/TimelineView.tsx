@@ -1,11 +1,15 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { User as UserIcon } from 'lucide-react'
-import type { BoardColumn } from '@app-types/board'
 import type { Member } from '@app-types/workgroup'
+import type { Drawer } from '@app-types/drawer'
+import type { TimelineDetails } from '@api/board/timelineAPI'
+import type { ProjectTag, ProjectTags } from '@lib/projectTags'
 import { UserAvatar } from '@components/shared/UserAvatar'
 import { usernameToColor } from '@lib/avatarColor'
 import { priorityStyle } from '@lib/priorityStyles'
 import {
+  GROUPINGS,
+  PERSONAL_GROUPINGS,
   ZOOMS,
   loadGrouping,
   loadZoom,
@@ -22,16 +26,22 @@ import {
 import type { CalendarEvent } from '../CalendarView'
 import type { Task } from '../KanbanView'
 import { TimelineControls } from './TimelineControls'
-import { groupTasks } from './groupTasks'
+import { groupTasks, type ProgressStep } from './groupTasks'
 import { useTimelineDetails } from './useTimelineDetails'
 
 interface Props {
-  projectId: number
-  /** Every task of the project. The range of dates comes from all of them, so filtering doesn't move it. */
+  /** Must stay the same function between renders. */
+  loadDetails: () => Promise<TimelineDetails>
+  /** Given when there are several, to tell them apart and to group by them. */
+  projects?: ProjectTags
+  /** Every task there is. The range of dates comes from all of them, so filtering doesn't move it. */
   tasks: Task[]
   isTaskVisible: (task: Task) => boolean
   events: CalendarEvent[]
-  columns: BoardColumn[]
+  /** In order, to group by progress. */
+  steps: ProgressStep[]
+  /** Of every project shown. */
+  drawers: Drawer[]
   members: Member[]
   selectedItemId: string | null
   selectedItemType: 'task' | 'event' | null
@@ -47,19 +57,22 @@ const BAR_TEXT_MIN = 44
 
 /** Tasks as bars over time, in groups, with a vertical line for each event and one for today. */
 export function TimelineView({
-  projectId,
+  loadDetails,
+  projects,
   tasks,
   isTaskVisible,
   events,
-  columns,
+  steps,
+  drawers,
   members,
   selectedItemId,
   selectedItemType,
   onSelectItem,
 }: Props) {
-  const [grouping, setGrouping] = useState(loadGrouping)
+  const personal = projects !== undefined
+  const [grouping, setGrouping] = useState(() => loadGrouping(personal))
   const [zoom, setZoom] = useState(loadZoom)
-  const { details, failed } = useTimelineDetails(projectId, tasks)
+  const { details, failed } = useTimelineDetails(loadDetails, tasks)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
 
@@ -105,7 +118,7 @@ export function TimelineView({
   const datesHeight = MONTH_ROW + (zoom === 'month' ? 0 : WEEK_ROW)
   const headerHeight = datesHeight + eventRows * EVENT_ROW + 4
 
-  const groups = groupTasks(tasks.filter(isTaskVisible), grouping, { members, columns, details })
+  const groups = groupTasks(tasks.filter(isTaskVisible), grouping, { members, steps, drawers, projects, details })
 
   const isDone = (task: Task) => details?.doneColumnIds.has(task.columnId) ?? false
 
@@ -123,12 +136,13 @@ export function TimelineView({
   }, [zoom, range.start])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="timeline-view">
+    <div className="flex min-h-0 flex-1 flex-col [container-type:inline-size]" data-testid="timeline-view" data-part="timeline">
       <TimelineControls
+        groupings={personal ? PERSONAL_GROUPINGS : GROUPINGS}
         grouping={grouping}
         onGroupingChange={(next) => {
           setGrouping(next)
-          saveGrouping(next)
+          saveGrouping(next, personal)
         }}
         zoom={zoom}
         onZoomChange={(next) => {
@@ -148,7 +162,7 @@ export function TimelineView({
 
       <div
         ref={scrollerRef}
-        className="relative max-h-[calc(100vh-15rem)] min-h-[20rem] overflow-auto rounded-xl border border-border bg-background [--names:9rem] sm:[--names:17rem]"
+        className="relative max-h-[calc(100vh-15rem)] min-h-[20rem] overflow-auto overscroll-contain max-md:mb-3 max-md:max-h-none max-md:min-h-0 max-md:flex-1 rounded-xl border border-border bg-background [--names:8.5rem] [@container(min-width:40rem)]:[--names:17rem]"
       >
         <div className="relative min-h-full" style={{ width: `calc(var(--names) + ${width}px)` }}>
           {/* Lines behind the bars */}
@@ -254,6 +268,7 @@ export function TimelineView({
                   <TaskRow
                     key={task.id}
                     task={task}
+                    project={projects?.get(task.projectId ?? 0)}
                     member={members.find((m) => m.id === task.assignee?.id) ?? task.assignee}
                     done={isDone(task)}
                     checklist={details?.tasks.get(task.id)?.checklist}
@@ -271,7 +286,7 @@ export function TimelineView({
 
           {groups.length === 0 && (
             <p className="sticky left-0 w-fit p-6 text-sm text-muted-foreground">
-              {tasks.length === 0 ? 'This project has no tasks yet.' : 'No task matches the filters.'}
+              {tasks.length === 0 ? 'There are no tasks yet.' : 'No task matches the filters.'}
             </p>
           )}
 
@@ -288,6 +303,7 @@ export function TimelineView({
 
 interface TaskRowProps {
   task: Task
+  project?: ProjectTag
   member?: Member
   done: boolean
   checklist?: { total: number; done: number }
@@ -296,7 +312,7 @@ interface TaskRowProps {
   place: (start: number, end: number) => { left: string; width: number }
 }
 
-function TaskRow({ task, member, done, checklist, selected, onSelect, place }: TaskRowProps) {
+function TaskRow({ task, project, member, done, checklist, selected, onSelect, place }: TaskRowProps) {
   const span = taskSpan(task)
   const style = priorityStyle(task.priority)
   const steps = checklist && checklist.total > 0 ? checklist : null
@@ -315,8 +331,14 @@ function TaskRow({ task, member, done, checklist, selected, onSelect, place }: T
           selected ? 'bg-accent font-semibold text-foreground' : 'bg-background text-foreground-secondary'
         }`}
       >
+        {project && (
+          <span title={project.name} className="h-2 w-2 shrink-0 rounded-full" style={{ background: project.color }} />
+        )}
         <span className="min-w-0 flex-1 truncate">{task.title}</span>
-        <PersonAvatar member={member} />
+        {/* No room for it next to the name on phones. */}
+        <span className="contents max-md:hidden">
+          <PersonAvatar member={member} />
+        </span>
       </button>
 
       {span && bar ? (
@@ -331,6 +353,7 @@ function TaskRow({ task, member, done, checklist, selected, onSelect, place }: T
           }`}
           style={bar}
           data-testid="timeline-bar"
+          data-part="timeline-bar"
         >
           <span className={`absolute -inset-px rounded-md border ${style.soft}`} />
           <span className={`absolute inset-y-0 left-0 opacity-40 ${style.dot}`} style={{ width: `${progress * 100}%` }} />

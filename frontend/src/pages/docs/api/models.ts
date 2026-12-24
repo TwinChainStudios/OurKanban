@@ -1,7 +1,7 @@
 import { f, type Model } from './types.ts'
 
 const ts = (name: string, d = 'ISO 8601 UTC timestamp.') => f(name, 'datetime', d)
-const audit = [ts('createdAt', 'When the object was created.'), ts('updatedAt', 'Last modification.')]
+const audit = [ts('createdAt', 'When the object was created. `null` on old objects whose date was never recorded.'), ts('updatedAt', 'Last modification. `null` if not known.')]
 const version = f('version', 'integer', 'Optimistic-locking version, also sent as ETag.')
 
 export const models: Model[] = [
@@ -97,15 +97,16 @@ export const models: Model[] = [
   },
   {
     name: 'Member',
-    description: 'A user\'s membership in a project.',
+    description: 'A user\'s membership in a project, or a temporary name: someone an imported project mentions who has no account here.',
     fields: [
       f('id', 'string', '`mem_` id.'),
-      f('user', 'PublicUser', ''),
+      f('user', 'PublicUser | null', '`null` for a temporary name.'),
+      f('placeholder', 'boolean', 'Whether it is a temporary name. It can be the author or assignee of things, but has no roles or permissions. The leader can give what it has to a member with `assignTemporaryName`.'),
       f('displayName', 'string', 'Per-project display name.'),
       f('avatarUrl', 'string | null', 'Per-project avatar override.'),
       f('roleIds', 'string[]', ''),
       f('permissions', 'string[]', 'Effective permission codes (union of roles).'),
-      ts('joinedAt'),
+      ts('joinedAt', 'When they joined the project. `null` if not known.'),
     ],
   },
   {
@@ -134,6 +135,33 @@ export const models: Model[] = [
     ],
   },
   {
+    name: 'Drawer',
+    description: 'A named set of tasks, meant for a sprint. A task is in one drawer or in none, and keeps its column either way.',
+    fields: [
+      f('id', 'string', '`drw_` id.'),
+      f('name', 'string', 'Up to 80 characters. Can be repeated.'),
+      f('position', 'integer', 'Order in the list of drawers.'),
+      f('startDate', 'date | null', 'First day of the sprint.'),
+      f('endDate', 'date | null', 'Last day of the sprint.'),
+      f('taskCount', 'integer', 'Tasks in the drawer.'),
+      f('doneCount', 'integer', 'How many of them are in a done column.'),
+      version,
+      ...audit,
+    ],
+    example: {
+      id: 'drw_3',
+      name: 'Sprint 3',
+      position: 2,
+      startDate: '2027-01-04',
+      endDate: '2027-01-17',
+      taskCount: 12,
+      doneCount: 5,
+      version: 1,
+      createdAt: '2026-12-24T09:12:00Z',
+      updatedAt: '2026-12-24T09:12:00Z',
+    },
+  },
+  {
     name: 'Task',
     description: 'A card on the board.',
     fields: [
@@ -141,6 +169,7 @@ export const models: Model[] = [
       f('number', 'integer', 'Human-friendly per-project number (`#42`).'),
       f('projectId', 'string', ''),
       f('columnId', 'string', ''),
+      f('drawerId', 'string | null', '`drw_` id of its drawer, or null when it is in none.'),
       f('position', 'number', 'Order inside the column (fractional index).'),
       f('title', 'string', ''),
       f('description', 'string | null', 'Markdown.'),
@@ -166,6 +195,7 @@ export const models: Model[] = [
       number: 42,
       projectId: 'prj_7Hq2',
       columnId: 'col_doing',
+      drawerId: 'drw_3',
       position: 1024.5,
       title: 'Fix login bug',
       description: 'Google sign-in loops on Safari.',
@@ -273,6 +303,29 @@ export const models: Model[] = [
     ],
   },
   {
+    name: 'Theme',
+    description: 'A theme uploaded to a project. Its files never change.',
+    fields: [
+      f('id', 'string', '`thm_` id.'),
+      f('projectId', 'string', ''),
+      f('name', 'string', ''),
+      f('description', 'string | null', ''),
+      f('active', 'boolean', 'Whether the project shows it now.'),
+      f('uploadedById', 'string | null', '`mem_` id.'),
+      f('uploadedBy', 'string | null', 'Their name when they uploaded it.'),
+      f('size', 'integer', 'Bytes of the .zip.'),
+      f('sha256', 'string', ''),
+      f('mode', 'string | null', '`light`, `dark` or null. This and the fields below only come when reading one theme.'),
+      f('styles', 'string[]', 'Stylesheets, in order.'),
+      f('background', 'string | null', 'Page shown behind the app.'),
+      f('overlay', 'string | null', 'Page shown in front of the app.'),
+      f('preview', 'string | null', 'Image of the theme.'),
+      f('files', 'object[]', '`{ path, mimeType, size }`.'),
+      ts('createdAt'),
+      ts('lastActivatedAt', 'Last time it was chosen.'),
+    ],
+  },
+  {
     name: 'File',
     description: 'An uploaded file (avatar, attachment, blackboard image/PDF).',
     fields: [
@@ -283,6 +336,7 @@ export const models: Model[] = [
       f('url', 'string', 'Download URL (short-lived signed URL for private files).'),
       f('thumbnailUrl', 'string | null', ''),
       ts('createdAt'),
+      ts('expiresAt', 'When it will be deleted, for exports and files uploaded to import. Attaching it to a task keeps it. `null` for the rest.'),
     ],
   },
   {
@@ -350,7 +404,7 @@ export const models: Model[] = [
       f('kind', 'string', '`EXPORT`, `IMPORT`, `DUPLICATE`, `BULK`.'),
       f('status', 'string', '`QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`.'),
       f('progress', 'number', '0-1.'),
-      f('result', 'object | null', 'e.g. `{ fileId }` or `{ projectId }`.'),
+      f('result', 'object | null', 'e.g. `{ fileId, file, omittedFiles }` or `{ projectId, warnings }`.'),
       f('error', 'Problem | null', ''),
       ts('createdAt'),
       ts('finishedAt'),

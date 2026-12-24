@@ -9,10 +9,14 @@ import {
 } from 'lucide-react'
 import { Button } from '@components/shared/ui/button'
 import type { Task } from './KanbanView'
-import type { Member, ProjectSummary } from '../../types/workgroup'
+import type { ProjectTags } from '@lib/projectTags'
+import type { Member } from '../../types/workgroup'
+import { usePhone } from '@hooks/usePhone'
+import { PhoneCalendar } from './PhoneCalendar'
 
 export interface CalendarEvent {
   id: string
+  projectId?: number
   title: string
   startDate: string
   endDate: string
@@ -28,7 +32,10 @@ export interface CalendarEvent {
 }
 
 interface Props {
-  project?: ProjectSummary
+  /** Whether the user can change everything shown, or only what they created. */
+  canModifyAll: boolean
+  /** The projects of the items, on calendars that mix several. */
+  projects?: ProjectTags
   tasks?: Task[]
   events?: CalendarEvent[]
   currentUser: Member
@@ -48,7 +55,7 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December'
 ]
 
-interface CalendarDay {
+export interface CalendarDay {
   date: Date
   dateStr: string
   day: number
@@ -56,7 +63,8 @@ interface CalendarDay {
 }
 
 export function CalendarView({
-  project,
+  canModifyAll,
+  projects,
   tasks = [],
   events = [],
   currentUser,
@@ -71,6 +79,9 @@ export function CalendarView({
 }: Props) {
   const [hoveredDate, setHoveredDate] = useState<string | null>(null)
   const [currentDate, setCurrentDate] = useState(() => new Date())
+
+  const phone = usePhone()
+  const [chosenDay, setChosenDay] = useState(() => formatDateString(new Date()))
 
   const year = currentDate.getFullYear()
   const month = currentDate.getMonth()
@@ -139,6 +150,12 @@ export function CalendarView({
 
   const todayStr = formatDateString(new Date())
 
+  const projectOf = (item: Task | CalendarEvent) => projects?.get(item.projectId ?? 0)
+  const titleOf = (item: Task | CalendarEvent) => {
+    const project = projectOf(item)
+    return project ? `${item.title} (${project.name})` : item.title
+  }
+
   function parseLocalDate(dateStr: string): Date {
     const [y, m, d] = dateStr.split('-').map(Number)
     return new Date(y, m - 1, d)
@@ -183,13 +200,15 @@ export function CalendarView({
     e.preventDefault()
     const type = e.dataTransfer.getData('type')
     const id = e.dataTransfer.getData('id')
-    if (!id) return
+    if (id) reschedule(type, id, targetDateStr)
+  }
 
+  function reschedule(type: string, id: string, targetDateStr: string) {
     if (type === 'event') {
       const eventItem = events.find((ev) => ev.id === id)
       if (!eventItem || !onUpdateEvent) return
 
-      const canModify = project?.isLeader || eventItem.author?.id === currentUser.id
+      const canModify = canModifyAll || eventItem.author?.id === currentUser.id
       if (!canModify) return
 
       onUpdateEvent({
@@ -206,7 +225,7 @@ export function CalendarView({
       const task = tasks.find((t) => t.id === id)
       if (!task || !onUpdateTask) return
 
-      const canModify = project?.isLeader || task.author?.id === currentUser.id
+      const canModify = canModifyAll || task.author?.id === currentUser.id
       if (!canModify) return
 
       const currentStartStr = task.startDate || task.endDate || targetDateStr
@@ -227,8 +246,38 @@ export function CalendarView({
     }
   }
 
+  if (phone) {
+    const chooseDay = (day: string) => {
+      setChosenDay(day)
+      setCurrentDate(parseLocalDate(day))
+    }
+    return (
+      <PhoneCalendar
+        title={`${MONTH_NAMES[month]} ${year}`}
+        weekdays={WEEKDAYS}
+        weeks={weeks}
+        today={todayStr}
+        day={chosenDay}
+        onDayChange={chooseDay}
+        onMonthChange={(by) => {
+          const first = formatDateString(new Date(year, month + by, 1))
+          chooseDay(first.slice(0, 7) === todayStr.slice(0, 7) ? todayStr : first)
+        }}
+        tasks={tasks}
+        events={events}
+        projects={projects}
+        canMove={(item) =>
+          (canModifyAll || item.author?.id === currentUser.id) && (!item.moverName || item.moverName === currentUser.username)
+        }
+        onSelectItem={onSelectItem}
+        onReschedule={reschedule}
+        onCreateEvent={onCreateEvent}
+      />
+    )
+  }
+
   return (
-    <div className="flex h-full flex-1 overflow-hidden" data-testid="calendar-view">
+    <div className="flex h-full flex-1 overflow-hidden" data-testid="calendar-view" data-part="calendar">
       <div className="flex flex-1 flex-col h-full rounded-xl border border-border bg-card/40 p-4 md:p-6 min-w-0">
         <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -319,6 +368,8 @@ export function CalendarView({
                       className={`h-full transition-colors ${
                         item.isCurrentMonth ? 'bg-background/40' : 'bg-muted/40'
                       }`}
+                      data-part="calendar-day"
+                      data-today={item.dateStr === todayStr || undefined}
                     />
                   ))}
                 </div>
@@ -361,13 +412,14 @@ export function CalendarView({
 
                         {dayEvents.map((eventItem, evIdx) => {
                           const isSelected = eventItem.id === selectedItemId && selectedItemType === 'event'
-                          const canModify = project?.isLeader || eventItem.author?.id === currentUser.id
+                          const canModify = canModifyAll || eventItem.author?.id === currentUser.id
 
                           return (
                             <div
                               key={eventItem.id || evIdx}
                               draggable={!eventItem.moverName || eventItem.moverName === currentUser.username}
                               data-task-item="true"
+                              data-part="calendar-event"
                               onDragStart={(e) => handleDragStartEvent(eventItem, e)}
                               onDrag={(e) => handleDragMoveEvent(eventItem, e)}
                               onClick={() => onSelectItem(eventItem.id, 'event')}
@@ -381,8 +433,11 @@ export function CalendarView({
                                 }`}
                               >
                                 <div className="flex items-center gap-1.5 overflow-hidden">
-                                  <span className="h-2 w-2 rounded-full bg-event shrink-0" />
-                                  <span className="truncate font-medium" title={eventItem.title}>
+                                  <span
+                                    className="h-2 w-2 rounded-full bg-event shrink-0"
+                                    style={{ background: projectOf(eventItem)?.color }}
+                                  />
+                                  <span className="truncate font-medium" title={titleOf(eventItem)}>
                                     {eventItem.title}
                                   </span>
                                   {eventItem.moverName && eventItem.moverName !== currentUser.username && (
@@ -439,13 +494,15 @@ export function CalendarView({
                     const isEnd = taskEnd <= weekEnd
                     const colorClass = `${priorityStyle(task.priority).soft} hover:brightness-95 dark:hover:brightness-125`
                     const isSelected = task.id === selectedItemId && selectedItemType === 'task'
-                    const canModify = project?.isLeader || task.author?.id === currentUser.id
+                    const canModify = canModifyAll || task.author?.id === currentUser.id
 
                     return (
                       <div
                         key={task.id || taskIdx}
                         draggable={!task.moverName || task.moverName === currentUser.username}
                         data-task-item="true"
+                        data-part="calendar-task"
+                        data-priority={task.priority}
                         onDragStart={(e) => handleDragStartTask(task, e)}
                         onClick={() => onSelectItem(task.id, 'task')}
                         className="relative h-6 pointer-events-auto cursor-pointer active:cursor-grabbing max-w-full"
@@ -461,8 +518,13 @@ export function CalendarView({
                             isSelected ? 'ring-2 ring-foreground ring-offset-1 ring-offset-background font-bold' : ''
                           }`}
                         >
-                          <span className="truncate font-medium" title={task.title}>
-                            {task.title}
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            {projectOf(task) && (
+                              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: projectOf(task)?.color }} />
+                            )}
+                            <span className="truncate font-medium" title={titleOf(task)}>
+                              {task.title}
+                            </span>
                           </span>
 
                           {canModify && onDeleteTask && (

@@ -129,8 +129,8 @@ public class CalendarController {
                 .sorted(Comparator.comparing(Event::getDate).thenComparing(Event::getId)).toList();
         Map<String, Comparator<Event>> sorts = Map.of(
                 "startsAt", Comparator.comparing(Event::getDate),
-                "createdAt", Comparator.comparing(e -> Optional.ofNullable(views.ext(e).createdAt).orElse(Instant.EPOCH)),
-                "updatedAt", Comparator.comparing(e -> Optional.ofNullable(views.ext(e).updatedAt).orElse(Instant.EPOCH)));
+                "createdAt", Comparator.comparing(e -> Optional.ofNullable(e.getCreatedAt()).orElse(Instant.EPOCH)),
+                "updatedAt", Comparator.comparing(e -> Optional.ofNullable(Views.updatedAt(e, views.ext(e).createdAt, views.ext(e).updatedAt)).orElse(Instant.EPOCH)));
         return q.page(list, sorts, views::event);
     }
 
@@ -220,7 +220,7 @@ public class CalendarController {
             List<String> allowed = J.csv(feed.projectIds);
             if (!allowed.isEmpty() && !allowed.contains(Ids.enc(Ids.PROJECT, id))) throw ApiException.notFound("Project");
             p = projects.findById(id).orElseThrow(() -> ApiException.notFound("Project"));
-            boolean member = p.getWorkGroup().isLeader(feed.userId) || p.getMembers().stream().anyMatch(m -> m.getUser().getId().equals(feed.userId));
+            boolean member = p.getWorkGroup().isLeader(feed.userId) || p.getMembers().stream().anyMatch(m -> m.belongsTo(feed.userId));
             if (!member) throw ApiException.notFound("Project");
         } else {
             ApiContext c = ApiContext.current();

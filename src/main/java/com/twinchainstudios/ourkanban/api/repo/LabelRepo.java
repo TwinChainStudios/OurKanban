@@ -12,4 +12,5 @@ import java.util.Optional;
 
 public interface LabelRepo extends JpaRepository<Label, Long> {
     List<Label> findByProjectIdOrderByName(Long projectId);
+    List<Label> findByProjectIdInOrderByName(Collection<Long> projectIds);
 }

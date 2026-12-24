@@ -18,7 +18,7 @@ import java.util.Map;
 @RequestMapping("/v1")
 public class MetaController {
 
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.5.0";
     private final ApiRequestFilter rateLimits;
 
     public MetaController(ApiRequestFilter rateLimits) {
@@ -52,6 +52,23 @@ public class MetaController {
     @RequireScope("public")
     public Map<String, Object> changelog() {
         return J.obj("data", List.of(
+                J.obj("version", "1.5.0", "date", "2026-12-24", "changes", List.of(
+                        "Exports carry the whole project, with images, PDFs, attachments and themes. They are private to whoever made them and deleted after a day.",
+                        "Imports keep authors, assignees and dates. People without an account here become members with `placeholder: true` and `user: null`, unless `people` says who they are.",
+                        "The leader can give such a temporary name to a member: /projects/{projectId}/members/{memberId}/assign.",
+                        "Big files to import are uploaded with /files/import.",
+                        "Duplicated projects include their files, and keep the people when `include` has `members`.",
+                        "The personal space can be read and arranged: /me/personal-space."),
+                        "deprecations", List.of()),
+                J.obj("version", "1.4.0", "date", "2026-12-24", "changes", List.of(
+                        "Projects can have themes that change how the web app looks for everyone in them: /projects/{projectId}/themes and /projects/{projectId}/theme.",
+                        "Projects have `activeThemeId`, and there is a new THEME_MANAGE permission."),
+                        "deprecations", List.of()),
+                J.obj("version", "1.3.0", "date", "2026-12-24", "changes", List.of(
+                        "Projects can have task drawers, for example one per sprint: /projects/{projectId}/drawers.",
+                        "Tasks have a `drawerId`, which can be set when creating or updating them and used to filter lists.",
+                        "Snapshots and project exports include `drawers`."),
+                        "deprecations", List.of()),
                 J.obj("version", "1.2.0", "date", "2026-12-23", "changes", List.of(
                         "Third-party apps can connect with OAuth 2.1 (authorization code + PKCE), for example Claude through the MCP server."),
                         "deprecations", List.of()),

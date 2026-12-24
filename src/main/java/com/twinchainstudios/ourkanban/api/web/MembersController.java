@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.twinchainstudios.ourkanban.api.core.*;
 import com.twinchainstudios.ourkanban.api.model.MemberExt;
 import com.twinchainstudios.ourkanban.api.service.*;
+import com.twinchainstudios.ourkanban.api.transfer.TemporaryNames;
 import com.twinchainstudios.ourkanban.model.auth.User;
 import com.twinchainstudios.ourkanban.model.domain.*;
 import com.twinchainstudios.ourkanban.repository.auth.UserRepository;
@@ -31,9 +32,12 @@ public class MembersController {
     private final RoleOps roles;
     private final ActivityService activity;
     private final LiveSync live;
+    private final TemporaryNames temporaryNames;
+    private final Notifier notifier;
 
     public MembersController(Access access, Views views, ProjectMemberRepository members, RoleRepository roleRepo,
-                             TaskRepository tasks, UserRepository users, RoleOps roles, ActivityService activity, LiveSync live) {
+                             TaskRepository tasks, UserRepository users, RoleOps roles, ActivityService activity, LiveSync live,
+                             TemporaryNames temporaryNames, Notifier notifier) {
         this.access = access;
         this.views = views;
         this.members = members;
@@ -43,6 +47,8 @@ public class MembersController {
         this.roles = roles;
         this.activity = activity;
         this.live = live;
+        this.temporaryNames = temporaryNames;
+        this.notifier = notifier;
     }
 
     private void log(String event, Project p, String type, String id, String label, Diff d) {
@@ -64,7 +70,7 @@ public class MembersController {
         String term = q.param("q") == null ? null : q.param("q").toLowerCase();
         List<ProjectMember> list = members.findByProjectId(p.getId()).stream()
                 .filter(m -> roleId == null || m.getRoles().stream().anyMatch(r -> r.getId().equals(roleId)))
-                .filter(m -> term == null || m.getDisplayName().toLowerCase().contains(term) || m.getUser().getUsername().toLowerCase().contains(term))
+                .filter(m -> term == null || m.getDisplayName().toLowerCase().contains(term) || m.getName().toLowerCase().contains(term))
                 .sorted(Comparator.comparing(ProjectMember::getId)).toList();
         return q.page(list, Map.of("displayName", ListQuery.by(ProjectMember::getDisplayName)), views::member);
     }
@@ -134,7 +140,7 @@ public class MembersController {
     public Map<String, Object> update(@PathVariable String projectId, @PathVariable String memberId, @RequestBody(required = false) JsonNode body) {
         Project p = access.writable(projectId, "PROJECT_VIEW");
         ProjectMember m = find(p, memberId);
-        boolean self = m.getUser().getId().equals(access.ctx().userId);
+        boolean self = m.belongsTo(access.ctx().userId);
         Patch b = new Patch(body);
         Diff d = new Diff();
         if (b.has("displayName")) {
@@ -154,9 +160,8 @@ public class MembersController {
         }
         if (b.has("roleIds")) {
             access.require(p, "ROLE_MANAGE");
-            if (p.getWorkGroup().isLeader(m.getUser().getId()) && !self) {
-                // the leader always keeps full rights; roles are informative for them
-            }
+            if (m.isPlaceholder()) throw ApiException.invalid("roleIds", "placeholder", "a temporary name cannot have roles");
+            // The leader always keeps full rights; roles are informative for them.
             List<Role> rs = Optional.ofNullable(roleList(p, b)).orElse(List.of());
             d.put("roleIds", m.getRoles().stream().map(r -> Ids.enc(Ids.ROLE, r.getId())).sorted().toList(), rs.stream().map(r -> Ids.enc(Ids.ROLE, r.getId())).sorted().toList());
             roles.assign(m, rs);
@@ -171,7 +176,7 @@ public class MembersController {
                                          @RequestParam(required = false) String reassignTo, @RequestParam(defaultValue = "false") boolean dryRun) {
         Project p = access.writable(projectId, "MEMBER_REMOVE");
         ProjectMember m = find(p, memberId);
-        if (p.getWorkGroup().isLeader(m.getUser().getId())) throw ApiException.conflict("The working group leader cannot be removed from its projects");
+        if (p.getWorkGroup().isLeader(m.accountId())) throw ApiException.conflict("The working group leader cannot be removed from its projects");
         Map<String, Object> impact = removeMember(p, m, reassignTo);
         return DryRun.finish(dryRun, 204, dryRun ? J.obj("wouldRemove", impact) : null);
     }
@@ -212,6 +217,30 @@ public class MembersController {
         members.delete(m);
         members.flush();
         return J.obj("tasksReassigned", reassigned, "reassignedTo", reassignTo);
+    }
+
+    /** Passes everything under a temporary name, from an import, to someone in the project. It cannot be undone. */
+    @PostMapping("/projects/{projectId}/members/{memberId}/assign")
+    @RequireScope("members:write")
+    public ResponseEntity<Object> assign(@PathVariable String projectId, @PathVariable String memberId, @RequestBody(required = false) JsonNode body,
+                                         @RequestParam(defaultValue = "false") boolean dryRun) {
+        Project p = access.writable(projectId, "PROJECT_VIEW");
+        if (!p.getWorkGroup().isLeader(access.ctx().userId)) throw ApiException.forbidden("Only the working group leader can assign a temporary name");
+        ProjectMember from = find(p, memberId);
+        if (!from.isPlaceholder()) throw ApiException.conflict("Only a temporary name can be assigned to someone else");
+        Long toId = new Patch(body).id("toMemberId", Ids.MEMBER);
+        if (toId == null) throw ApiException.invalid("toMemberId", "required", "is required");
+        ProjectMember to = access.memberInProject(p, toId, "toMemberId");
+        if (toId.equals(from.getId())) throw ApiException.invalid("toMemberId", "same_member", "must be another member");
+        String name = from.getDisplayName(), projectName = p.getName();
+        Long userId = to.accountId();
+
+        Map<String, Object> passedOn = temporaryNames.assign(p, from, to);
+        activity.event("member.assigned").project(p.getWorkGroup().getId(), p.getId()).subject("MEMBER", Ids.enc(Ids.MEMBER, toId), to.getDisplayName())
+                .data(J.obj("temporaryName", name, "temporaryMemberId", memberId, "passedOn", passedOn)).save();
+        notifier.notify(userId, access.ctx().userId, "ASSIGNED", "What \"" + name + "\" had in " + projectName + " is now yours", null,
+                p.getId(), "PROJECT", projectId);
+        return DryRun.finish(dryRun, 200, J.obj("member", views.member(access.memberInProject(p, toId, null)), "passedOn", passedOn));
     }
 
     @PostMapping("/projects/{projectId}/leave")

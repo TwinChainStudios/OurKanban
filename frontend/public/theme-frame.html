@@ -1,0 +1,132 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Theme</title>
+<!--
+  Runs the background.html and overlay.html of a project theme, scripts included, away from the app.
+  nginx.conf serves this file with a policy of its own: it has no origin, so it can't reach the page
+  around it, the session or the API, and no network, so it can't send anything out.
+  See components/themes/sceneFrame.ts for the other side and the "Themes" guide in docs/api/reference.md for what themes get.
+-->
+<script>
+  'use strict'
+  // The one way to the network that a Content-Security-Policy does not cover.
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[name]
+  addEventListener('message', function start(event) {
+    if (event.source !== parent || !event.data || event.data.type !== 'theme') return
+    removeEventListener('message', start)
+    const port = event.ports[0]
+    const { page, layer, files } = event.data
+    let state = event.data.state
+
+    const byPath = new Map(files.map((file) => [file.path, file]))
+    const urls = new Map()
+    const normalize = (path) => {
+      const parts = []
+      for (const part of path.split('/')) {
+        if (part === '..') parts.pop()
+        else if (part && part !== '.') parts.push(part)
+      }
+      return parts.join('/')
+    }
+    const find = (path, from) => {
+      if (typeof path !== 'string' || /^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(path)) return undefined
+      const clean = path.replace(/[?#].*$/, '')
+      const base = from.includes('/') ? from.slice(0, from.lastIndexOf('/') + 1) : ''
+      for (const candidate of [clean, safeDecode(clean)]) {
+        const file = byPath.get(normalize(base + candidate)) ?? byPath.get(normalize(candidate))
+        if (file) return file
+      }
+    }
+    const safeDecode = (text) => {
+      try {
+        return decodeURIComponent(text)
+      } catch {
+        return text
+      }
+    }
+    const text = (file) => new TextDecoder().decode(file.data)
+    const urlOf = (file) => {
+      if (!urls.has(file.path)) {
+        const content = file.mimeType === 'text/css' ? rewriteCss(text(file), file.path) : file.data
+        urls.set(file.path, URL.createObjectURL(new Blob([content], { type: file.mimeType })))
+      }
+      return urls.get(file.path)
+    }
+    const rewriteCss = (css, from) =>
+      css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (all, _quote, path) => {
+        const file = find(path.trim(), from)
+        return file ? `url("${urlOf(file)}")` : all
+      })
+
+    const listeners = new Map()
+    const emit = (name, detail) => {
+      for (const listener of listeners.get(name) ?? []) {
+        try {
+          listener(detail)
+        } catch (error) {
+          console.error(error)
+        }
+      }
+    }
+    const waiting = new Map()
+    let requests = 0
+    port.onmessage = ({ data }) => {
+      if (data.type === 'state') {
+        state = data.state
+        emit('change', state)
+      } else if (data.type === 'event') {
+        emit(data.name, data.detail)
+      } else if (data.type === 'rects') {
+        waiting.get(data.id)?.(data.rects)
+        waiting.delete(data.id)
+      }
+    }
+
+    window.theme = Object.freeze({
+      layer,
+      get state() {
+        return state
+      },
+      on(name, listener) {
+        if (!listeners.has(name)) listeners.set(name, new Set())
+        listeners.get(name).add(listener)
+        return () => listeners.get(name).delete(listener)
+      },
+      asset(path) {
+        const file = find(path, page)
+        if (!file) throw new Error(`${path} is not in the theme`)
+        return urlOf(file)
+      },
+      rects(part) {
+        return new Promise((resolve) => {
+          waiting.set(++requests, resolve)
+          port.postMessage({ type: 'rects', id: requests, part })
+        })
+      },
+    })
+
+    // Libraries load their models and data with fetch.
+    const realFetch = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      const file = find(input, page)
+      return realFetch(file ? urlOf(file) : input, init)
+    }
+
+    const doc = new DOMParser().parseFromString(text(byPath.get(page)), 'text/html')
+    for (const attribute of ['src', 'href', 'poster', 'data', 'xlink:href']) {
+      for (const element of doc.querySelectorAll(`[${attribute.replace(':', '\\:')}]`)) {
+        const file = find(element.getAttribute(attribute), page)
+        if (file) element.setAttribute(attribute, urlOf(file))
+      }
+    }
+    for (const style of doc.querySelectorAll('style')) style.textContent = rewriteCss(style.textContent, page)
+    for (const element of doc.querySelectorAll('[style]')) {
+      element.setAttribute('style', rewriteCss(element.getAttribute('style'), page))
+    }
+
+    document.open()
+    document.write('<!doctype html>' + doc.documentElement.outerHTML)
+    document.close()
+  })
+  parent.postMessage({ type: 'theme-frame-ready' }, '*')
+</script>

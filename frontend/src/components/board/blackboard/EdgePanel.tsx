@@ -10,11 +10,13 @@ interface Props {
   icon: LucideIcon
   /** Shown on the tab, e.g. how many elements are inside. */
   count?: number
+  /** At the edge of the box around it instead of the edge of the screen. */
+  inPane?: boolean
   children: ReactNode
 }
 
 /** A panel tucked into the edge of the screen. Pointing at its tab, dragging something over it or tapping it slides it in. */
-export function EdgePanel({ side, label, icon: Icon, count, children }: Props) {
+export function EdgePanel({ side, label, icon: Icon, count, inPane = false, children }: Props) {
   const panelRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
 
@@ -62,7 +64,7 @@ export function EdgePanel({ side, label, icon: Icon, count, children }: Props) {
       onDrop={hideSoon}
       onFocus={(e) => e.target.matches(':focus-visible') && show()}
       onBlur={(e) => e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
-      className={`fixed top-1/2 z-30 flex h-[min(70dvh,40rem)] -translate-y-1/2 transition-transform duration-200 ease-out motion-reduce:transition-none ${
+      className={`${inPane ? 'absolute h-[min(90%,40rem)]' : 'fixed h-[min(70dvh,40rem)]'} top-1/2 z-30 flex -translate-y-1/2 transition-transform duration-200 ease-out motion-reduce:transition-none ${
         left ? 'left-0 flex-row-reverse' : 'right-0'
       } ${open ? 'translate-x-0' : left ? '-translate-x-[calc(100%-1.5rem)]' : 'translate-x-[calc(100%-1.5rem)]'}`}
       data-testid={`edge-panel-${side}`}

@@ -27,7 +27,8 @@ import java.util.*;
 public class McpController {
 
     static final String PROTOCOL = "2025-06-18";
-    private static final Set<String> HIDDEN = Set.of("mcpEndpoint", "callMcp", "mcp", "batch", "streamEvents", "getOpenApi", "getIcsFeed", "downloadFile", "uploadFile");
+    private static final Set<String> HIDDEN = Set.of("mcpEndpoint", "callMcp", "mcp", "batch", "streamEvents", "getOpenApi", "getIcsFeed", "downloadFile", "uploadFile", "uploadImportFile",
+            "getThemeContent", "downloadTheme");
 
     private final ObjectMapper mapper;
     private final InternalDispatcher dispatcher;

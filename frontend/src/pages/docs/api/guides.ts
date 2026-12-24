@@ -6,7 +6,7 @@ export const guides: Guide[] = [
     title: 'Introduction',
     blocks: [
       {
-        p: 'The OurKanban API gives you programmatic, full-power access to everything you can do in the web app: working groups, projects, columns, tasks, calendar events, blackboards, members, roles, files, notifications and the activity log. Anything a person can do by clicking, a script or an AI agent can do through the API.',
+        p: 'The OurKanban API gives you programmatic, full-power access to everything you can do in the web app: working groups, projects, columns, drawers, tasks, calendar events, blackboards, members, roles, files, notifications and the activity log. Anything a person can do by clicking, a script or an AI agent can do through the API.',
       },
       {
         p: 'It is a resource-oriented JSON-over-HTTPS API with predictable URLs, standard HTTP verbs and status codes, cursor pagination, webhooks and a realtime event stream. It is designed to be equally comfortable for humans writing integrations and for LLM agents that discover and call tools on their own.',
@@ -19,7 +19,7 @@ export const guides: Guide[] = [
             ['Format', 'JSON (`application/json`), UTF-8, camelCase keys'],
             ['Auth', 'API key or OAuth access token in `Authorization: Bearer ...`'],
             ['Machine-readable spec', '`GET /api/v1/openapi.json` (OpenAPI 3.1) and the Markdown / OpenAPI export on this page'],
-            ['Status', 'Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB.'],
+            ['Status', 'Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB, or 95 MB for projects to import.'],
           ],
         },
       },
@@ -72,9 +72,9 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
           rows: [
             ['`profile:read` / `profile:write`', 'Your own user profile, preferences and avatar'],
             ['`workgroups:read` / `workgroups:write`', 'Working groups, their members and invitations'],
-            ['`projects:read` / `projects:write`', 'Projects, settings, templates, export/import'],
+            ['`projects:read` / `projects:write`', 'Projects, settings, themes, templates, export/import'],
             ['`members:read` / `members:write`', 'Project members, roles and permissions'],
-            ['`tasks:read` / `tasks:write`', 'Columns, tasks, labels, comments, checklists, dependencies'],
+            ['`tasks:read` / `tasks:write`', 'Columns, drawers, tasks, labels, comments, checklists, dependencies'],
             ['`events:read` / `events:write`', 'Calendar events and calendar feeds'],
             ['`blackboard:read` / `blackboard:write`', 'Blackboards and their elements'],
             ['`files:read` / `files:write`', 'Uploads and attachments'],
@@ -123,7 +123,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
     blocks: [
       {
         list: [
-          '**IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`. Never parse them.',
+          '**IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`, `thm_`. Never parse them.',
           '**Timestamps** are ISO 8601 in UTC (`2026-12-20T21:05:31Z`). **Dates** without time (task start/end) are `YYYY-MM-DD`.',
           '**PATCH** uses JSON Merge Patch semantics (RFC 7386): send only the fields you want to change; `null` clears a field.',
           '**PUT** replaces a whole sub-resource (e.g. the label set of a task).',
@@ -279,9 +279,69 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
       {
         list: [
           '**Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.',
-          '**WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` (the ordered list, after any change to it), `/events`, `/blackboards` or `/blackboards/live`.',
+          '**WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` or `/drawers` (the ordered list, after any change to it), `/events`, `/theme` (`{ activeThemeId }`), `/blackboards` or `/blackboards/live`.',
+          'Your own personal space sends `/topic/users/{userId}/personal-space`: `PROJECTS` when the projects you are in change, and `LAYOUT` when you rearrange it in another tab.',
           '`/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.',
           'Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'themes',
+    title: 'Themes',
+    blocks: [
+      {
+        p: 'A theme is a .zip that changes how the board page of a project looks: colours, shapes, fonts, images, animations, and whole scenes with their own scripts behind or in front of the app. There is a working example to start from at `/theme-template.zip`. A single .css file also works.',
+      },
+      {
+        table: {
+          head: ['File', 'What it does'],
+          rows: [
+            ['`theme.json`', 'Optional: `name`, `description`, `mode` (`light` or `dark` to force one), `styles` (list of .css files, in order), `background`, `overlay` and `preview` (paths).'],
+            ['`theme.css`', 'Applied to the page after the styles of the app. Without `styles`, every .css in the root is used.'],
+            ['`background.html`', 'A page behind the app, as large as the window. The app becomes transparent in front of it.'],
+            ['`overlay.html`', 'A transparent page in front of the app, behind menus and dialogs. Clicks go through it.'],
+            ['Anything else', 'Images, fonts, .js, videos, 3D models or .wasm that those files use, with relative paths.'],
+          ],
+        },
+      },
+      { p: 'Limits: 10 MB (25 MB unpacked), 300 files and 1 MB of CSS per theme, and 50 themes per project.' },
+      { h: 'Styles' },
+      {
+        list: [
+          '**Colours** are variables with the form `hue saturation% lightness%`: `--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, `--border`, `--ring`, `--event`, `--assignee`, `--priority-low`, `--priority-medium`, `--priority-high`, most of them with a `-foreground` or `-text` pair, and `--radius`. Set them in `:root`; for one mode only, in `:root:not(.dark)` or `.dark`.',
+          '**Parts** have stable names, unlike the classes of the app. Use `[data-part="..."]`: `page`, `top-bar`, `main`, `project-header`, `project-title`, `tabs`, `filters`, `kanban`, `column`, `column-header`, `column-title`, `column-body`, `add-column`, `add-task`, `drawers`, `drawer`, `task`, `task-title`, `task-description`, `task-assignee`, `task-dates`, `calendar`, `calendar-day`, `calendar-task`, `calendar-event`, `timeline`, `timeline-bar`, `blackboard`, `blackboard-grid`, `blackboard-element`, `panel`, `dialog`, `dialog-overlay`.',
+          '**State**: `task` has `data-priority`, `data-mine`, `data-selected` and `data-dragging`; `column` has `data-name` and, if it is for finished tasks, `data-done`; `calendar-day` has `data-today`; `blackboard-element` has `data-kind`; and `<html>` has `data-view` (`kanban`, `calendar`, `timeline`, `blackboard` or `split`).',
+          'Do not set `transform` on `column` or `task`: dragging uses it. Use `scale`, `rotate` or `translate` instead.',
+          'All of CSS works except `@import` and addresses outside the theme.',
+        ],
+      },
+      { h: 'Scenes' },
+      { p: '`background.html` and `overlay.html` are normal pages, with canvas, WebGL and any library you include in the zip. They have a `theme` object to follow what happens in the app:' },
+      {
+        lang: 'js',
+        code: `theme.state            // { mode: 'dark', view: 'kanban', reducedMotion: false }
+theme.layer            // 'background' or 'overlay'
+theme.asset('img/bat.png')            // address of a file, for scripts
+await theme.rects('column')           // [{ x, y, width, height }] of every part with that name
+const stop = theme.on('task-moved', ({ column, from, done, priority }) => { /* ... */ })`,
+      },
+      {
+        list: [
+          'Events: `change` (a new `theme.state`), `pointer` (`{ x, y, down, touch }`), `task-created`, `task-moved`, `task-deleted` (`{ column, done, priority }`, with columns counted from 0), `event-created` and `event-deleted`. They happen whoever makes the change.',
+          'In HTML and CSS, relative paths work as usual. In scripts use `theme.asset(path)` or `fetch(path)`. A script that imports other files has to be bundled into one.',
+          'Leave the page transparent in the overlay, and do not set `color-scheme`, which makes it opaque.',
+          'Respect `theme.state.reducedMotion`: some people get dizzy with movement.',
+        ],
+      },
+      { h: 'What themes can\'t do' },
+      {
+        list: [
+          'Scripts run isolated: they can\'t read or change the app, use the session, call the API or the network, or receive clicks and keys. A script with access to the page could act as anyone who opens the project.',
+          'Nothing is loaded from other sites, because CSS that can do it can also send out what people type. Include the files in the zip.',
+          'Account settings always have the normal look.',
+          'Everyone can turn a theme off for themselves: with the button in the bottom left corner, which themes can\'t hide, in Themes, or by adding `?theme=off` to the address of the board. If a theme hangs the page while it starts, it is off the next time.',
         ],
       },
     ],
@@ -299,6 +359,66 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
     ],
   },
   {
+    id: 'export-import',
+    title: 'Export & import',
+    blocks: [
+      {
+        p: 'A project can be downloaded as one JSON file and imported into another working group, account or server. In the web app: "Export" in the menu of a project, and "Import" in a working group you lead. With the API:',
+      },
+      {
+        lang: 'bash',
+        code: `# 1. Export: poll the job until SUCCEEDED, then download result.file.url
+curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/exports \\
+  -H "Authorization: Bearer $OKB_KEY" -H "Content-Type: application/json" -d '{"format":"JSON"}'
+
+# 2. Upload it wherever you want the project
+curl -X POST "https://<other-host>/api/v1/files/import?name=project.json" \\
+  -H "Authorization: Bearer $OTHER_KEY" -H "Content-Type: application/octet-stream" --data-binary @project.json
+
+# 3. See what it has and who is in it, then import it
+curl -X POST "https://<other-host>/api/v1/workgroups/wg_2/imports?dryRun=true" \\
+  -H "Authorization: Bearer $OTHER_KEY" -H "Content-Type: application/json" -d '{"fileId":"fil_31","source":"OURKANBAN"}'`,
+      },
+      { h: 'People' },
+      {
+        p: 'Nobody needs an account where a project is imported. Each person the file mentions becomes a temporary name (`placeholder: true`), so authors, assignees and comments read as they did. Pass `people` to say which of them are users of the group: the dry run suggests those with the same username, but does not assume it. Later, the leader can give a temporary name, with all it has, to a member: `POST /projects/{projectId}/members/{memberId}/assign`.',
+      },
+      { h: 'The file' },
+      {
+        p: 'Objects look as they do in this API. Ids only mean something inside the file; importing gives everything a new one. New fields can be added without changing `format`, so ignore the ones you do not know.',
+      },
+      {
+        lang: 'json',
+        code: `{
+  "format": "ourkanban/v2",
+  "exportedAt": "2026-12-24T09:00:00Z",
+  "project": { "name": "Website relaunch", "description": null, "color": "#3b82f6",
+               "structure": { "roles": [], "customFields": [], "settings": {} } },
+  "columns": [ { "id": "col_1", "name": "To do", "isDone": false } ],
+  "drawers": [ { "id": "drw_1", "name": "Sprint 1", "startDate": "2026-12-21", "endDate": "2027-01-04" } ],
+  "labels": [ { "id": "lbl_1", "name": "bug", "color": "#ef4444" } ],
+  "members": [ { "id": "mem_1", "displayName": "Ana", "username": "ana", "placeholder": false, "roles": ["Admin"] } ],
+  "tasks": [ { "id": "tsk_1", "number": 1, "title": "Fix login bug", "columnId": "col_1", "drawerId": "drw_1",
+               "authorId": "mem_1", "assigneeIds": ["mem_1"], "labelIds": ["lbl_1"], "blockedBy": [],
+               "checklistItems": [], "comments": [], "attachments": [ { "fileId": "fil_1" } ], "watcherIds": [] } ],
+  "events": [], "blackboards": [], "announcements": [], "themes": [],
+  "files": [ { "id": "fil_1", "name": "log.txt", "mimeType": "text/plain", "size": 2, "data": "aGk=" } ]
+}`,
+      },
+      {
+        list: [
+          '`files` holds images, PDFs, attachments and the packages of themes in base64.',
+          'Imported themes are checked like an upload and none is active, whichever was. Activate one with `PUT /projects/{projectId}/theme`.',
+          'Never in the file: email addresses, API keys, webhooks, the trash, and announcements sent only to some people.',
+          'Roles are imported, but nobody gets one because of what a file says: members start with the default ones.',
+          'The activity log is only exported if asked for, and never imported.',
+          'Values that make no sense are left out and reported in `warnings`; a file that cannot be read fails with `422`.',
+          'Files exported before this version (`ourkanban/v1`) can still be imported. At most 10,000 tasks, 10,000 events and 500 people.',
+        ],
+      },
+    ],
+  },
+  {
     id: 'agents',
     title: 'Using the API with LLM agents',
     blocks: [
@@ -308,7 +428,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
       {
         list: [
           '**Discover**: give the agent the Markdown export of this page (button at the top) or `GET /openapi.json`. Every endpoint has a unique `operationId` (shown next to each endpoint) that maps 1:1 to a tool name.',
-          '**Orient** with `GET /projects/{projectId}/snapshot`: one compact call returning columns, tasks, members, labels and upcoming events, sized for a context window.',
+          '**Orient** with `GET /projects/{projectId}/snapshot`: one compact call returning columns, drawers, tasks, members, labels and upcoming events, sized for a context window.',
           '**Check permissions** with `GET /projects/{projectId}/members/me` before planning actions; it returns your effective permissions.',
           '**Preview** with `?dryRun=true`, then **act** with an `Idempotency-Key` so retries never duplicate work.',
           '**Attribute**: send `OurKanban-Agent: <agent name>/<version>` and optionally `OurKanban-Agent-Reason: <short why>`. Both are stored in the activity log so humans can see what the agent did and why.',

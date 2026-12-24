@@ -5,6 +5,7 @@ import com.twinchainstudios.ourkanban.api.core.*;
 import com.twinchainstudios.ourkanban.api.model.*;
 import com.twinchainstudios.ourkanban.api.repo.*;
 import com.twinchainstudios.ourkanban.api.service.*;
+import com.twinchainstudios.ourkanban.api.transfer.*;
 import com.twinchainstudios.ourkanban.model.domain.*;
 import com.twinchainstudios.ourkanban.repository.domain.*;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,12 +37,12 @@ public class ProjectsController {
     private final CustomFields customFields;
     private final ActivityService activity;
     private final JobService jobs;
-    private final FileStore fileStore;
+    private final ProjectTransfer transfer;
 
     public ProjectsController(Access access, Views views, ProjectRepository projects, WorkGroupRepository groups,
                               DashboardColumnRepository columns, EventRepository events, LabelRepo labels,
                               TemplateRepo templates, ProjectOps ops, RoleOps roles, CustomFields customFields,
-                              ActivityService activity, JobService jobs, FileStore fileStore) {
+                              ActivityService activity, JobService jobs, ProjectTransfer transfer) {
         this.access = access;
         this.views = views;
         this.projects = projects;
@@ -55,7 +56,7 @@ public class ProjectsController {
         this.customFields = customFields;
         this.activity = activity;
         this.jobs = jobs;
-        this.fileStore = fileStore;
+        this.transfer = transfer;
     }
 
     private static String pid(Project p) { return Ids.enc(Ids.PROJECT, p.getId()); }
@@ -91,7 +92,7 @@ public class ProjectsController {
                 .filter(p -> term == null || p.getName().toLowerCase().contains(term))
                 .sorted(Comparator.comparing(Project::getId)).toList();
         return q.page(list, Map.of("name", ListQuery.by(Project::getName), "createdAt", ListQuery.by(Project::getId),
-                "updatedAt", ListQuery.by(p -> views.ext(p).updatedAt)), p -> view(p, q.expand));
+                "updatedAt", ListQuery.by(p -> Views.updatedAt(p, views.ext(p).createdAt, views.ext(p).updatedAt))), p -> view(p, q.expand));
     }
 
     @PostMapping("/workgroups/{workGroupId}/projects")
@@ -240,22 +241,18 @@ public class ProjectsController {
         String name = b.requireStr("name");
         WorkGroup target = b.str("workGroupId") != null ? access.leaderGroup(b.str("workGroupId")) : p.getWorkGroup();
         if (!target.isLeader(access.ctx().userId)) throw ApiException.forbidden("Only the target working group's leader can create projects");
-        Set<String> include = new HashSet<>(Optional.ofNullable(b.strList("include")).orElse(List.of("tasks", "events", "blackboard", "labels")));
+        Set<String> include = new HashSet<>(Optional.ofNullable(b.strList("include")).orElse(List.of("tasks", "events", "blackboard", "labels", "themes")));
         for (String i : include) {
-            if (!Set.of("tasks", "events", "blackboard", "members", "labels").contains(i)) throw ApiException.invalid("include", "enum", "contains an unknown section: " + i);
+            if (!Set.of("tasks", "events", "blackboard", "members", "labels", "themes").contains(i)) throw ApiException.invalid("include", "enum", "contains an unknown section: " + i);
         }
-        include.add("_explicit");
         Long sourceId = p.getId();
         Long targetId = target.getId();
         Job job = jobs.start("DUPLICATE", (progress, j) -> {
             Project src = access.projectById(sourceId, "PROJECT_VIEW");
-            Map<String, Object> data = ops.exportData(src, Set.of());
-            String json = views.writeJson(data);
-            ProjectOps.ImportPlan plan = ops.plan("OURKANBAN", json.getBytes(java.nio.charset.StandardCharsets.UTF_8), null, name);
-            Project copy = ops.runImport(groups.findById(targetId).orElseThrow(), plan, include);
-            activity.event("project.duplicated").project(src.getWorkGroup().getId(), src.getId()).subject("PROJECT", pid(src), src.getName())
+            Project copy = transfer.duplicate(src, groups.findById(targetId).orElseThrow(), name, include);
+            activity.event("project.duplicated").project(src.getWorkGroup().getId(), sourceId).subject("PROJECT", pid(src), src.getName())
                     .data(J.obj("copyId", pid(copy))).save();
-            return J.obj("projectId", pid(copy), "skipped", "Image and PDF blackboard elements are not copied");
+            return J.obj("projectId", pid(copy));
         });
         return ResponseEntity.status(202).body(views.job(job));
     }
@@ -304,6 +301,7 @@ public class ProjectsController {
                         "priority", t.get("priority"), "assignee", task.getAssignee() == null ? null : task.getAssignee().getDisplayName(),
                         "endDate", t.get("endDate"), "labels", ((List<String>) t.get("labelIds")).stream().map(labelNames::get).toList(),
                         "position", t.get("position"));
+                if (t.get("drawerId") != null) row.put("drawerId", t.get("drawerId"));
                 if (!((List<?>) t.get("blockedBy")).isEmpty()) row.put("blockedBy", t.get("blockedBy"));
                 if (full) {
                     row.put("description", t.get("description"));
@@ -329,8 +327,9 @@ public class ProjectsController {
         return J.obj(
                 "project", J.obj("id", pid(p), "name", p.getName(), "description", views.ext(p).description, "archived", views.ext(p).archived),
                 "columns", cols,
+                "drawers", views.drawers(p),
                 "members", p.getMembers().stream().map(m -> J.obj("id", Ids.enc(Ids.MEMBER, m.getId()), "displayName", m.getDisplayName(),
-                        "roles", m.getRoles().stream().map(Role::getName).sorted().toList())).toList(),
+                        "placeholder", m.isPlaceholder(), "roles", m.getRoles().stream().map(Role::getName).sorted().toList())).toList(),
                 "labels", labels.findByProjectIdOrderByName(p.getId()).stream().map(views::label).toList(),
                 "upcomingEvents", upcoming,
                 "you", J.obj("memberId", Ids.enc(Ids.MEMBER, access.member(p).getId()), "permissions", access.permissions(p, access.ctx().userId).stream().sorted().toList()));
@@ -362,13 +361,13 @@ public class ProjectsController {
                 if (t.getEndDate() != null && t.getEndDate().isBefore(today)) overdue++;
                 workload.merge(t.getAssignee() == null ? "unassigned" : t.getAssignee().getDisplayName(), 1, Integer::sum);
             }
-            LocalDate created = e.createdAt.atZone(ZoneOffset.UTC).toLocalDate();
-            if (!created.isBefore(from) && !created.isAfter(to)) createdInRange++;
+            LocalDate created = t.getCreatedAt() == null ? null : t.getCreatedAt().atZone(ZoneOffset.UTC).toLocalDate();
+            if (created != null && !created.isBefore(from) && !created.isAfter(to)) createdInRange++;
             if (isDone && e.completedAt != null) {
                 LocalDate completed = e.completedAt.atZone(ZoneOffset.UTC).toLocalDate();
                 if (!completed.isBefore(from) && !completed.isAfter(to)) {
                     completedInRange++;
-                    cycleHours.add(Duration.between(e.createdAt, e.completedAt).toHours());
+                    if (t.getCreatedAt() != null) cycleHours.add(Duration.between(t.getCreatedAt(), e.completedAt).toHours());
                     String key = switch (groupBy) {
                         case "day" -> completed.toString();
                         case "week" -> completed.get(IsoFields.WEEK_BASED_YEAR) + "-W" + String.format("%02d", completed.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR));
@@ -395,18 +394,17 @@ public class ProjectsController {
         String format = b.oneOf("format", "JSON", "CSV", "ICS");
         if (format == null) throw ApiException.invalid("format", "required", "is required (JSON, CSV or ICS)");
         Set<String> include = new HashSet<>(Optional.ofNullable(b.strList("include")).orElse(List.of()));
+        ProjectTransfer.checkSections(include);
         if (include.contains("activity")) access.require(p, "ACTIVITY_VIEW");
         Long id = p.getId();
         Job job = jobs.start("EXPORT", (progress, j) -> {
-            StoredFile f = ops.export(access.projectById(id, "PROJECT_VIEW"), format, include);
-            return J.obj("fileId", Ids.enc(Ids.FILE, f.id), "file", fileStore.view(f));
+            return transfer.export(access.projectById(id, "PROJECT_VIEW"), format, include);
         });
         return ResponseEntity.status(202).body(views.job(job));
     }
 
     @PostMapping("/workgroups/{workGroupId}/imports")
     @RequireScope("projects:write")
-    @SuppressWarnings("unchecked")
     public ResponseEntity<Object> importProject(@PathVariable String workGroupId, @RequestBody(required = false) JsonNode body,
                                                 @RequestParam(defaultValue = "false") boolean dryRun) {
         WorkGroup g = access.leaderGroup(workGroupId);
@@ -415,16 +413,22 @@ public class ProjectsController {
         if (fileId == null) throw ApiException.invalid("fileId", "required", "is required");
         String source = b.oneOf("source", "OURKANBAN", "CSV", "TRELLO", "JIRA");
         if (source == null) throw ApiException.invalid("source", "required", "is required");
-        StoredFile f = ops.readableFile(fileId);
-        Map<String, Object> mapping = b.has("mapping") && !b.isNull("mapping") ? (Map<String, Object>) views.readJson(b.json("mapping")) : null;
-        ProjectOps.ImportPlan plan = ops.plan(source, ops.fileContent(f), mapping, b.str("name", 255));
-        if (dryRun) return DryRun.finish(true, 200, J.obj("wouldCreate", plan.summary()));
+        ProjectTransfer.Request request = transfer.request(g, fileId, source, map(b, "mapping"), b.str("name", 200), map(b, "people"));
+        Map<String, Object> preview = transfer.preview(g, request); // refuses a bad file now rather than in the job
+        if (dryRun) return DryRun.finish(true, 200, preview);
         Long groupId = g.getId();
         Job job = jobs.start("IMPORT", (progress, j) -> {
-            Project p = ops.runImport(groups.findById(groupId).orElseThrow(), plan, Set.of());
-            return J.obj("projectId", pid(p), "created", plan.summary());
+            ProjectImporter.Result r = transfer.run(groups.findById(groupId).orElseThrow(), request);
+            return J.obj("projectId", pid(r.project()), "created", r.created(), "warnings", r.warnings());
         });
         return ResponseEntity.status(202).body(views.job(job));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> map(Patch b, String field) {
+        if (!b.has(field) || b.isNull(field)) return Map.of();
+        if (!(views.readJson(b.json(field)) instanceof Map<?, ?> m)) throw ApiException.invalid(field, "type", "must be an object");
+        return (Map<String, Object>) m;
     }
 
     @GetMapping("/templates")

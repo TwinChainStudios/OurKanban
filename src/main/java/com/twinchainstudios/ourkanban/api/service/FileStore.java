@@ -9,12 +9,18 @@ import com.twinchainstudios.ourkanban.api.repo.StoredFileRepo;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -26,6 +32,10 @@ import java.util.Map;
 public class FileStore {
 
     public static final long MAX_BYTES = 20L * 1024 * 1024;
+    /** A whole project in one file. Cloudflare, which our domain goes through, stops at 100 MB. */
+    public static final long MAX_PROJECT_BYTES = 95L * 1024 * 1024;
+    private static final Duration TEMPORARY = Duration.ofHours(24);
+    private static final int MAX_TEMPORARY_PER_USER = 5;
 
     private final StoredFileRepo repo;
     private final Path root;
@@ -39,26 +49,83 @@ public class FileStore {
     }
 
     public StoredFile store(InputStream in, String name, String mimeType, Long ownerUserId, Long projectId) {
+        return write(out -> copy(in, out, MAX_BYTES), name, mimeType, ownerUserId, projectId, null);
+    }
+
+    /** Something that writes a file's content. */
+    public interface Content {
+        void writeTo(OutputStream out) throws IOException;
+    }
+
+    /**
+     * A file only its owner can read, deleted after a day: an export to download, or an upload
+     * to import. Each user keeps the newest few, so they cannot fill the disk.
+     */
+    public StoredFile storeTemporary(Content content, String name, String mimeType, Long ownerUserId) {
+        StoredFile f = write(content, name, mimeType, ownerUserId, null, Instant.now().plus(TEMPORARY));
+        repo.findByOwnerUserIdAndExpiresAtNotNullOrderByIdDesc(ownerUserId).stream()
+                .skip(MAX_TEMPORARY_PER_USER).forEach(this::delete);
+        return f;
+    }
+
+    public int purgeTemporary(Instant now) {
+        List<StoredFile> expired = repo.findByExpiresAtBefore(now);
+        expired.forEach(this::delete);
+        return expired.size();
+    }
+
+    private StoredFile write(Content content, String name, String mimeType, Long ownerUserId, Long projectId, Instant expiresAt) {
+        String key = Hashing.randomToken(32);
+        Path target = root.resolve(key);
+        boolean stored = false;
         try {
             Files.createDirectories(root);
-            String key = Hashing.randomToken(32);
-            Path target = root.resolve(key);
-            long size = Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
-            if (size > MAX_BYTES) {
-                Files.deleteIfExists(target);
-                throw new ApiException(413, "payload_too_large", "Files can be at most 20 MB");
+            MessageDigest sha256 = Hashing.sha256Digest();
+            try (OutputStream out = new BufferedOutputStream(new DigestOutputStream(Files.newOutputStream(target), sha256))) {
+                content.writeTo(out);
             }
             StoredFile f = new StoredFile();
             f.ownerUserId = ownerUserId;
             f.projectId = projectId;
             f.name = sanitize(name);
             f.mimeType = mimeType == null || mimeType.isBlank() ? "application/octet-stream" : mimeType;
-            f.size = size;
+            f.size = Files.size(target);
             f.storagePath = key;
-            f.sha256 = Hashing.sha256(Files.readAllBytes(target));
-            return repo.save(f);
+            f.sha256 = HexFormat.of().formatHex(sha256.digest());
+            f.expiresAt = expiresAt;
+            f = repo.save(f);
+            stored = true;
+            return f;
         } catch (IOException e) {
             throw new IllegalStateException("Could not store file", e);
+        } finally {
+            if (!stored) discard(target);
+        }
+    }
+
+    /** Copies a stream, refusing it as soon as it is too long. */
+    public static void copy(InputStream in, OutputStream out, long maxBytes) throws IOException {
+        byte[] buffer = new byte[16 * 1024];
+        long total = 0;
+        for (int n; (n = in.read(buffer)) > 0; ) {
+            total += n;
+            if (total > maxBytes) {
+                throw new ApiException(413, "payload_too_large", "Files can be at most " + maxBytes / (1024 * 1024) + " MB");
+            }
+            out.write(buffer, 0, n);
+        }
+    }
+
+    /** Removes the content of a file whose row was never committed. */
+    public void discard(StoredFile f) {
+        discard(path(f));
+    }
+
+    private static void discard(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // nothing refers to it
         }
     }
 
@@ -123,6 +190,7 @@ public class FileStore {
                 "url", url,
                 "thumbnailUrl", f.mimeType.startsWith("image/") ? url : null,
                 "sha256", f.sha256,
-                "createdAt", f.createdAt);
+                "createdAt", f.createdAt,
+                "expiresAt", f.expiresAt);
     }
 }

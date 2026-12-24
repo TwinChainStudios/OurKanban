@@ -38,8 +38,16 @@ public class RoleOps implements ApplicationRunner {
                 p.setCode(code);
                 p.setDescription(description);
                 permissions.save(p);
+                if (code.equals("THEME_MANAGE")) grantToEditors(p);
             }
         }));
+    }
+
+    /** Roles made before a permission existed: whoever could edit the blackboard gets it too. Runs once. */
+    private void grantToEditors(Permission added) {
+        for (Role r : roles.findAll()) {
+            if (r.getPermissions().stream().anyMatch(p -> p.getCode().equals("BLACKBOARD_EDIT"))) r.getPermissions().add(added);
+        }
     }
 
     public List<Role> list(Project p) {

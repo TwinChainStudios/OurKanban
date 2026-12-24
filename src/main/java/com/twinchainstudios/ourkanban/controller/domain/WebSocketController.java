@@ -13,7 +13,10 @@ import org.springframework.security.core.Authentication;
 import com.twinchainstudios.ourkanban.dto.auth.UserPrincipal;
 
 import java.security.Principal;
+import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.MessageMapping;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
 
@@ -39,7 +42,7 @@ public class WebSocketController {
     }
 
     @MessageMapping("/board")
-    public void onBoardMessage(BoardMessage msg, Principal principal) {
+    public void onBoardMessage(BoardMessage msg, Principal principal, @Header("simpSessionId") String sessionId) {
         UserPrincipal userPrincipal = null;
 
         if (principal instanceof Authentication) {
@@ -73,13 +76,8 @@ public class WebSocketController {
                     }
                 } catch (Exception ex) {
                     log.warn("Rejected task message from {}: {}", principal.getName(), ex.getMessage());
-                    // Envía el error únicamente al usuario que ejecutó la acción
-                    messagingTemplate.convertAndSendToUser(
-                        principal.getName(),
-                        
-                        "/queue/errors",
-                        "No tienes permisos para realizar cambios en esta tarea o ha ocurrido un error."
-                    );
+                    // Envía el error únicamente a la pestaña que ejecutó la acción
+                    sendError(principal, sessionId, "No tienes permisos para realizar cambios en esta tarea o ha ocurrido un error.");
                 }
 
                 break;
@@ -95,17 +93,24 @@ public class WebSocketController {
                     }
                 } catch (Exception ex) {
                     log.warn("Rejected event message from {}: {}", principal.getName(), ex.getMessage());
-                    // Envía el error únicamente al usuario que ejecutó la acción
-                    messagingTemplate.convertAndSendToUser(
-                        principal.getName(),
-                        "/queue/errors",
-                        "No tienes permisos para realizar cambios en este evento o ha ocurrido un error."
-                    );
+                    // Envía el error únicamente a la pestaña que ejecutó la acción
+                    sendError(principal, sessionId, "No tienes permisos para realizar cambios en este evento o ha ocurrido un error.");
                 }
                 break;
 
             default:
                 break;
         }
+    }
+
+    /**
+     * Without a session, Spring sends it to every open tab of the user but, with messages kept in
+     * order, only one of them gets it, which may not be the one that has to undo the change.
+     */
+    private void sendError(Principal principal, String sessionId, String message) {
+        SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        headers.setSessionId(sessionId);
+        headers.setLeaveMutable(true);
+        messagingTemplate.convertAndSendToUser(principal.getName(), "/queue/errors", message, headers.getMessageHeaders());
     }
 }

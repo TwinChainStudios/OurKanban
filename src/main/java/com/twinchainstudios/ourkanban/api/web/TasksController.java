@@ -61,6 +61,8 @@ public class TasksController {
         Map<Long, TaskExt> exts = views.exts(p.getTasks());
         Set<Long> done = views.doneColumnIds(p);
         Long columnId = param.apply("columnId") == null ? null : Ids.dec(Ids.COLUMN, param.apply("columnId"));
+        String drawer = param.apply("drawerId");
+        Long drawerId = drawer == null || drawer.equals("none") ? null : Ids.dec(Ids.DRAWER, drawer);
         String assignee = param.apply("assigneeId");
         Long assigneeId = null;
         if (assignee != null && assignee.equals("me")) {
@@ -93,6 +95,8 @@ public class TasksController {
             TaskExt e = exts.get(t.getId());
             boolean isDone = t.getColumn() != null && done.contains(t.getColumn().getId());
             if (columnId != null && (t.getColumn() == null || !t.getColumn().getId().equals(columnId))) return false;
+            if ("none".equals(drawer) && t.getDrawer() != null) return false;
+            if (drawerId != null && (t.getDrawer() == null || !t.getDrawer().getId().equals(drawerId))) return false;
             if ("none".equals(assignee) && t.getAssignee() != null) return false;
             if (fAssignee != null && (t.getAssignee() == null || !t.getAssignee().getId().equals(fAssignee))) return false;
             if (!priorities.isEmpty() && (t.getPriority() == null || !priorities.contains(t.getPriority().name()))) return false;
@@ -101,8 +105,9 @@ public class TasksController {
             if (dueBefore != null && (t.getEndDate() == null || !t.getEndDate().isBefore(dueBefore))) return false;
             if (dueAfter != null && (t.getEndDate() == null || !t.getEndDate().isAfter(dueAfter))) return false;
             if (overdue && (isDone || t.getEndDate() == null || !t.getEndDate().isBefore(today))) return false;
-            if (updatedSince != null && (e.updatedAt == null || e.updatedAt.isBefore(updatedSince))) return false;
-            if (updatedBefore != null && (e.updatedAt == null || !e.updatedAt.isBefore(updatedBefore))) return false;
+            Instant updated = Views.updatedAt(t, e);
+            if (updatedSince != null && (updated == null || updated.isBefore(updatedSince))) return false;
+            if (updatedBefore != null && (updated == null || !updated.isBefore(updatedBefore))) return false;
             if (archived != null && archived != e.archived) return false;
             if (q != null) {
                 boolean hit = t.getTitle().toLowerCase().contains(q)
@@ -144,8 +149,8 @@ public class TasksController {
         sorts.put("position", boardOrder(exts));
         sorts.put("number", Comparator.comparing(t -> exts.get(t.getId()).number));
         sorts.put("title", Comparator.comparing(t -> t.getTitle().toLowerCase()));
-        sorts.put("createdAt", Comparator.comparing(t -> Optional.ofNullable(exts.get(t.getId()).createdAt).orElse(Instant.EPOCH)));
-        sorts.put("updatedAt", Comparator.comparing(t -> Optional.ofNullable(exts.get(t.getId()).updatedAt).orElse(Instant.EPOCH)));
+        sorts.put("createdAt", Comparator.comparing(t -> Optional.ofNullable(t.getCreatedAt()).orElse(Instant.EPOCH)));
+        sorts.put("updatedAt", Comparator.comparing(t -> Optional.ofNullable(Views.updatedAt(t, exts.get(t.getId()))).orElse(Instant.EPOCH)));
         sorts.put("endDate", Comparator.comparing(Task::getEndDate, Comparator.nullsLast(Comparator.naturalOrder())));
         sorts.put("startDate", Comparator.comparing(Task::getStartDate, Comparator.nullsLast(Comparator.naturalOrder())));
         sorts.put("priority", Comparator.comparing(t -> PRIORITY_RANK.getOrDefault(t.getPriority() == null ? "MEDIUM" : t.getPriority().name(), 1)));
@@ -240,6 +245,7 @@ public class TasksController {
         if (sameProject) {
             copy.put("assigneeIds", v.get("assigneeIds"));
             copy.put("labelIds", v.get("labelIds"));
+            copy.put("drawerId", v.get("drawerId"));
             copy.put("afterTaskId", Ids.enc(Ids.TASK, src.getId()));
             Object cf = v.get("customFields");
             if (cf instanceof Map<?, ?> m && !m.isEmpty()) copy.put("customFields", cf);

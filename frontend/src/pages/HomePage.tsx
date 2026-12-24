@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { TopBar } from '@components/shared/TopBar'
 import { WorkingGroupSection } from '@components/homeManagement/workgroups/WorkingGroupSection'
+import { GroupInvites } from '@components/homeManagement/workgroups/GroupInvites'
 import { AccountSidebar } from '@components/account/accountSettings/AccountSidebar'
 import { CreateProjectDialog } from '@components/homeManagement/projects/CreateProjectDialog'
 import { CreateGroupDialog } from '@components/homeManagement/workgroups/CreateGroupDialog'
 import { useAuth } from '@context/AuthContext'
 import { getMyWorkGroups } from '@api/homeManagement/workGroupAPI'
 import type { WorkGroup } from '@app-types/workgroup'
-import { Button } from '@components/shared/ui/button'
-import { Plus } from 'lucide-react'
+import { Button, buttonVariants } from '@components/shared/ui/button'
+import { cn } from '@lib/utils'
+import { CircleUser, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { VerifyEmailBanner } from '@components/account/auth/EmailVerifyBanner'
 
@@ -87,7 +89,7 @@ const msg = err instanceof Error ? err.message : 'Failed to load groups'
      
       <TopBar />
 
-      <div className="mx-auto flex max-w-[1600px] gap-8 px-6 py-10 md:px-10">
+      <div className="mx-auto flex max-w-[1600px] gap-8 px-6 py-10 max-md:px-4 max-md:py-6 md:px-10">
         <AccountSidebar groups={groups} refreshFunction={refresh} />
 
         <main className="flex-1 min-w-0">
@@ -104,16 +106,29 @@ const msg = err instanceof Error ? err.message : 'Failed to load groups'
                 {groups.length} working group{groups.length === 1 ? '' : 's'} · {projectCount} projects
               </p>
             </div>
-            <Button onClick={() => setCreateGroupOpen(true)} className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-full" data-testid="new-group-btn">
-              <Plus className="mr-2 h-4 w-4" />
-              New group
-            </Button>
+            <div className="flex flex-wrap gap-2 max-md:w-full max-md:[&>*]:h-11 max-md:[&>*]:flex-1">
+              <Link
+                to="/personal"
+                title="Your tasks from every project"
+                className={cn(buttonVariants({ variant: 'ghost' }), 'rounded-full border-border text-foreground-secondary hover:bg-accent hover:text-accent-foreground')}
+                data-testid="home-personal-link"
+              >
+                <CircleUser className="mr-2 h-4 w-4" />
+                Personal space
+              </Link>
+              <Button onClick={() => setCreateGroupOpen(true)} className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-full" data-testid="new-group-btn">
+                <Plus className="mr-2 h-4 w-4" />
+                New group
+              </Button>
+            </div>
           </div>
+
+          <GroupInvites onJoined={refresh} />
 
           {loading ? (
             <p className="text-muted-foreground">Loading...</p>
           ) : (
-            <div className="space-y-14">
+            <div className="space-y-14 max-md:space-y-8">
               {groups.length === 0 && (
                 <div className="rounded-xl border border-border bg-card/40 p-12 text-center text-muted-foreground">
                   You're not in any working groups yet.

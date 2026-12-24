@@ -9,6 +9,7 @@ import LandingPage from '@pages/LandingPage'
 import AuthPage from '@pages/auth/AuthPage'
 import HomePage from '@pages/HomePage'
 import BoardPage from '@pages/BoardPage'
+import PersonalPage from '@pages/PersonalPage'
 import VerifyEmailPage from '@pages/auth/VerifyEmailPage'
 import TermsPage from '@pages/auth/TermsPage'
 import PrivacyPolicyPage from '@pages/auth/PrivacyPolicyPage'
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="/login" element={<AuthPage />} />
           <Route path="/home" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
           <Route path="/board/:id" element={<ProtectedRoute><BoardPage /></ProtectedRoute>} />
+          <Route path="/personal" element={<ProtectedRoute><PersonalPage /></ProtectedRoute>} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />

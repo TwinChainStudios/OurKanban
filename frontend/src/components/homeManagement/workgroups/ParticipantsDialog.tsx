@@ -110,7 +110,7 @@ export const ParticipantsDialog: React.FC<Props> = ({ open, onOpenChange, group,
           </DialogDescription>
         </DialogHeader>
 
-        <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto pr-1">
+        <ul className="mt-2 max-h-64 max-md:[html[data-typing]_&]:max-h-24 space-y-2 overflow-y-auto pr-1">
           {group.members.map((m) => (
             <li
               key={m.id}
@@ -185,7 +185,7 @@ export const ParticipantsDialog: React.FC<Props> = ({ open, onOpenChange, group,
         {group.isLeader && (
           <div className="mt-4 space-y-2 border-t border-border pt-4">
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Add member</p>
-            <div className="flex gap-2">
+            <div className="flex items-start gap-2">
               <div className="relative flex-1">
               <Input
                 value={newUsername}
@@ -202,7 +202,7 @@ export const ParticipantsDialog: React.FC<Props> = ({ open, onOpenChange, group,
               />
               
               {showSuggestions && suggestions.length > 0 && (
-                <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-background shadow-lg">
+                <ul className="absolute z-10 mt-1 max-h-64 w-full max-md:static max-md:max-h-44 overflow-y-auto rounded-md border border-border bg-background shadow-lg">
                   {suggestions.map((s) => (
                     <li key={s.username}>
                       <button

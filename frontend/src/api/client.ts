@@ -10,7 +10,7 @@ function getToken(): string | null {
 
 async function request<TResponse>(
   path: string,
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body?: unknown
 ): Promise<TResponse> {
   const token = getToken()
@@ -57,12 +57,44 @@ export function apiPost<TResponse>(path: string, body: unknown): Promise<TRespon
   return request<TResponse>(path, 'POST', body)
 }
 
+export function apiPut<TResponse>(path: string, body: unknown): Promise<TResponse> {
+  return request<TResponse>(path, 'PUT', body)
+}
+
 export function apiPatch<TResponse>(path: string, body: unknown): Promise<TResponse> {
   return request<TResponse>(path, 'PATCH', body)
 }
 
 export function apiDelete<TResponse>(path: string, body?: unknown): Promise<TResponse> {
   return request<TResponse>(path, 'DELETE', body)
+}
+
+/** Sends the file as the whole body, for endpoints that take more than a form upload may have. */
+export async function apiSendFile<TResponse>(path: string, file: File): Promise<TResponse> {
+  const token = getToken()
+  const res = await fetch(`${API_PREFIX}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: file,
+  })
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => null)
+    throw new Error(errorBody?.detail ?? `Request failed with status ${res.status}`)
+  }
+  return res.json() as Promise<TResponse>
+}
+
+/** Downloads a file that needs the session, which a plain link would not send. */
+export async function apiDownload(path: string, fileName: string): Promise<void> {
+  const token = getToken()
+  const res = await fetch(`${API_PREFIX}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!res.ok) throw new Error(`Request failed with status ${res.status}`)
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
 export async function apiUpload<TResponse>(path: string, file: File): Promise<TResponse> {

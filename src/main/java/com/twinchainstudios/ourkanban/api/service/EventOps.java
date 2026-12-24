@@ -110,7 +110,7 @@ public class EventOps {
                 a.response = previous.getOrDefault(id, "NEEDS_ACTION");
                 attendees.save(a);
                 if (!previous.containsKey(id)) {
-                    notifier.notify(m.getUser().getId(), access.ctx().userId, "EVENT_INVITE", "You were invited to " + label(e, x),
+                    notifier.notify(m.accountId(), access.ctx().userId, "EVENT_INVITE", "You were invited to " + label(e, x),
                             null, p.getId(), "EVENT", Ids.enc(Ids.EVENT, e.getId()));
                 }
             }

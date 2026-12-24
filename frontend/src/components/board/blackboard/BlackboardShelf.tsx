@@ -11,6 +11,7 @@ import type { RemoteActivity } from './useBlackboardLive'
 /** Shelved cards are shrunk to fit these, so the shelf stays small next to the board. */
 const SIDE_CARD_WIDTH = 200
 const BOTTOM_CARD_HEIGHT = 144
+const PHONE_CARD_HEIGHT = 80
 
 interface Props {
   side: ShelfSide
@@ -28,6 +29,9 @@ interface Props {
   onDrop: (e: React.DragEvent) => void
   onAddClick: () => void
   onReorder: (ids: number[]) => void
+  /** On phones, with a finger instead of the mouse. */
+  onOpen?: (el: BlackboardElementDto) => void
+  onHold?: (e: React.TouchEvent, el: BlackboardElementDto) => void
 }
 
 export function BlackboardShelf({
@@ -44,6 +48,8 @@ export function BlackboardShelf({
   onDrop,
   onAddClick,
   onReorder,
+  onOpen,
+  onHold,
 }: Props) {
   const onRight = side === 'right'
   const reorder = useReorder(shelvedElements.map((el) => el.id), onReorder)
@@ -59,7 +65,7 @@ export function BlackboardShelf({
           reorder.drop()
         }
       }}
-      className={`flex shrink-0 flex-col rounded-xl border border-dashed p-3 transition-colors ${
+      className={`flex shrink-0 flex-col rounded-xl border border-dashed p-3 max-md:p-2 transition-colors ${
         dropping ? 'border-primary bg-primary/10' : 'border-border bg-card/20'
       }`}
       style={onRight ? { width: SIDE_SHELF_WIDTH } : undefined}
@@ -117,9 +123,11 @@ export function BlackboardShelf({
               style={{
                 width: spanPx(el.width),
                 height: spanPx(el.height),
-                zoom: Math.min(1, onRight ? SIDE_CARD_WIDTH / spanPx(el.width) : BOTTOM_CARD_HEIGHT / spanPx(el.height)),
+                zoom: Math.min(1, onRight ? SIDE_CARD_WIDTH / spanPx(el.width) : (onOpen ? PHONE_CARD_HEIGHT : BOTTOM_CARD_HEIGHT) / spanPx(el.height)),
               }}
               handlers={handlers}
+              onOpen={onOpen && (() => onOpen(el))}
+              onTouchStart={onHold && ((e) => onHold(e, el))}
             />
           </div>
         ))}

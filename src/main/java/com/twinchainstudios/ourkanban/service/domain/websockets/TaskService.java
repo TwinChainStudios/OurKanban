@@ -10,9 +10,11 @@ import com.twinchainstudios.ourkanban.model.domain.DashboardColumn;
 import com.twinchainstudios.ourkanban.model.domain.Project;
 import com.twinchainstudios.ourkanban.model.domain.ProjectMember;
 import com.twinchainstudios.ourkanban.model.domain.Task;
+import com.twinchainstudios.ourkanban.model.domain.TaskDrawer;
 import com.twinchainstudios.ourkanban.model.domain.TaskPriority;
 import com.twinchainstudios.ourkanban.repository.domain.DashboardColumnRepository;
 import com.twinchainstudios.ourkanban.repository.domain.ProjectMemberRepository;
+import com.twinchainstudios.ourkanban.repository.domain.TaskDrawerRepository;
 import com.twinchainstudios.ourkanban.repository.domain.TaskRepository;
 import com.twinchainstudios.ourkanban.service.domain.ProjectService;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,7 @@ public class TaskService {
 
     private final TaskRepository taskRepository;
     private final DashboardColumnRepository columnRepository;
+    private final TaskDrawerRepository drawerRepository;
     private final ProjectMemberRepository memberRepository;
     private final ProjectService projectService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -37,10 +40,12 @@ public class TaskService {
 
     public TaskService(TaskRepository taskRepository,
             DashboardColumnRepository columnRepository,
+            TaskDrawerRepository drawerRepository,
             ProjectMemberRepository memberRepository,
             ProjectService projectService) {
         this.taskRepository = taskRepository;
         this.columnRepository = columnRepository;
+        this.drawerRepository = drawerRepository;
         this.memberRepository = memberRepository;
         this.projectService = projectService;
     }
@@ -59,6 +64,7 @@ public class TaskService {
             case "CREATE" -> createTask(msg, project, userPrincipal.getId());
             case "MOVE" -> moveTask(msg, project, userPrincipal.getUsername());
             case "UPDATE" -> updateTask(msg, project);
+            case "DRAWER" -> putInDrawer(msg, project);
             case "DELETE" -> deleteTask(msg, project);
             default -> throw new IllegalArgumentException("Unknown action: " + msg.action);
         };
@@ -87,6 +93,7 @@ public class TaskService {
         m.put("description", t.getDescription());
         m.put("priority", t.getPriority() == null ? null : t.getPriority().name());
         m.put("columnId", t.getColumn() == null ? null : "col_" + t.getColumn().getId());
+        m.put("drawerId", t.getDrawer() == null ? null : "drw_" + t.getDrawer().getId());
         m.put("assigneeIds", t.getAssignee() == null ? java.util.List.of() : java.util.List.of("mem_" + t.getAssignee().getId()));
         m.put("startDate", t.getStartDate() == null ? null : t.getStartDate().toString());
         m.put("endDate", t.getEndDate() == null ? null : t.getEndDate().toString());
@@ -105,6 +112,9 @@ public class TaskService {
                 .orElseThrow(() -> new NotFoundException("User not found in project")));
         if (msg.columnId != null) {
             t.setColumn(getColumnInProject(msg.columnId, project));
+        }
+        if (msg.drawerId != null) {
+            t.setDrawer(getDrawerInProject(msg.drawerId, project));
         }
         if (msg.assigneeId != null) {
             t.setAssignee(getMemberInProject(msg.assigneeId, project));
@@ -134,6 +144,13 @@ public class TaskService {
         if (msg.assigneeId != null) t.setAssignee(getMemberInProject(msg.assigneeId, project));
         if (msg.dateStart != null) t.setStartDate(msg.dateStart);
         if (msg.dateEnd != null) t.setEndDate(msg.dateEnd);
+        return toDto(taskRepository.save(t));
+    }
+
+    /** Its own action because in an UPDATE a missing value means no change, and here null takes the task out. */
+    private TaskDto putInDrawer(TaskMessage msg, Project project) {
+        Task t = getTaskInProject(msg.taskId, project);
+        t.setDrawer(msg.drawerId == null ? null : getDrawerInProject(msg.drawerId, project));
         return toDto(taskRepository.save(t));
     }
 
@@ -168,6 +185,11 @@ public class TaskService {
         return c;
     }
 
+    private TaskDrawer getDrawerInProject(Long drawerId, Project project) {
+        return drawerRepository.findByIdAndProjectId(drawerId, project.getId())
+                .orElseThrow(() -> new NotFoundException("Drawer not found"));
+    }
+
     private ProjectMember getMemberInProject(Long memberId, Project project) {
         ProjectMember m = memberRepository.findById(memberId)
                 .orElseThrow(() -> new NotFoundException("Assignee not found"));
@@ -190,11 +212,12 @@ public class TaskService {
                 t.getDescription(),
                 t.getPriority() != null ? t.getPriority().name() : null,
                 t.getColumn() != null ? t.getColumn().getId() : null,
+                t.getDrawer() != null ? t.getDrawer().getId() : null,
                 t.getProject() != null ? t.getProject().getId() : null,
                 t.getAssignee() != null ? t.getAssignee().getId() : null,
-                t.getAssignee() != null ? t.getAssignee().getUser().getUsername() : null,
+                t.getAssignee() != null ? t.getAssignee().getName() : null,
                 t.getAuthor() != null ? t.getAuthor().getId() : null,
-                t.getAuthor() != null ? t.getAuthor().getUser().getUsername() : null,
+                t.getAuthor() != null ? t.getAuthor().getName() : null,
                 positionX,
                 positionY,
                 t.getStartDate(),

@@ -39,6 +39,10 @@ interface Props {
   onMouseDownMove?: (e: React.MouseEvent) => void
   onMouseDownResize?: (e: React.MouseEvent) => void
   onSendToShelf?: () => void
+  /** On phones: a tap opens it, instead of having its buttons on it, and holding it moves it. */
+  onOpen?: () => void
+  onTouchStart?: (e: React.TouchEvent) => void
+  held?: boolean
 }
 
 export function BlackboardElementCard({
@@ -47,14 +51,18 @@ export function BlackboardElementCard({
   remote,
   projectId,
   canManage,
-  canEdit,
+  canEdit: mayEdit,
   variant,
   style,
   handlers,
   onMouseDownMove,
   onMouseDownResize,
   onSendToShelf,
+  onOpen,
+  onTouchStart,
+  held = false,
 }: Props) {
+  const canEdit = mayEdit && !onOpen
   // A draft left open is only hidden while the element cannot be edited, and comes back afterwards.
   const [textOpen, setTextOpen] = useState(false)
   const isEditingText = textOpen && canEdit
@@ -271,16 +279,25 @@ export function BlackboardElementCard({
 
   return (
     <div
-      onMouseDown={variant === 'grid' ? onMouseDownMove : undefined}
-      draggable={variant === 'shelf'}
+      onMouseDown={variant === 'grid' && !onOpen ? onMouseDownMove : undefined}
+      onTouchStart={onTouchStart}
+      data-holdable
+      draggable={variant === 'shelf' && !onOpen}
       onDragStart={variant === 'shelf' ? (e) => handlers.onDragStart(e, element.id) : undefined}
       style={remote ? { ...style, outline: `2px solid ${usernameToColor(remote.username)}` } : style}
       className={`group relative overflow-hidden rounded-xl border border-border bg-background shadow-sm ${
         variant === 'shelf' ? 'shrink-0 cursor-grab active:cursor-grabbing' : ''
-      } ${variant === 'grid' && canManage ? 'cursor-grab select-none active:z-20 active:cursor-grabbing' : ''} ${remote ? 'z-20' : ''}`}
+      } ${variant === 'grid' && canManage ? 'cursor-grab select-none active:z-20 active:cursor-grabbing' : ''} ${remote ? 'z-20' : ''} ${held ? 'z-20 scale-[1.03] shadow-xl ring-2 ring-primary' : ''}`}
       data-testid={`blackboard-element-${element.id}`}
+      data-part="blackboard-element"
+      data-kind={element.attachmentType}
     >
       {renderAttachment()}
+
+      {/* Over links and the like, which are opened from the sheet. */}
+      {onOpen && (
+        <button type="button" onClick={onOpen} aria-label={text || linkedBoard?.info.name || 'Open element'} className="absolute inset-0 z-20" />
+      )}
 
       {isEditingText ? (
         <div
@@ -342,7 +359,7 @@ export function BlackboardElementCard({
         </span>
       )}
 
-      {(canManage || linkedBoard) && (
+      {(canManage || linkedBoard) && !onOpen && (
         <div className="absolute right-1 top-1 z-10 flex gap-0.5 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
           {linkedBoard && (
             <button

@@ -31,6 +31,10 @@ interface Props {
   onStartMove: (e: React.MouseEvent, el: PlacedBlackboardElement) => void
   onStartResize: (e: React.MouseEvent, el: PlacedBlackboardElement) => void
   onSendToShelf: (elementId: number) => void
+  /** On phones, with a finger instead of the mouse. */
+  onOpen?: (el: PlacedBlackboardElement) => void
+  onHold?: (e: React.TouchEvent, el: PlacedBlackboardElement) => void
+  heldId?: number | null
   handlers: ElementHandlers
 }
 
@@ -58,6 +62,9 @@ export function BlackboardGrid({
   onStartMove,
   onStartResize,
   onSendToShelf,
+  onOpen,
+  onHold,
+  heldId,
   handlers,
 }: Props) {
   const rows = board.maxRow - board.minRow + 1
@@ -69,6 +76,7 @@ export function BlackboardGrid({
     <div style={{ width: size.width * zoom, height: size.height * zoom }}>
       <div
         ref={gridRef}
+        data-part="blackboard-grid"
         className="relative grid rounded-xl border border-border bg-card/20 p-2"
         style={{
           width: size.width,
@@ -135,6 +143,9 @@ export function BlackboardGrid({
             onMouseDownMove={(e) => onStartMove(e, el)}
             onMouseDownResize={(e) => onStartResize(e, el)}
             onSendToShelf={() => onSendToShelf(el.id)}
+            onOpen={onOpen && (() => onOpen(el))}
+            onTouchStart={onHold && ((e) => onHold(e, el))}
+            held={el.id === heldId}
             handlers={handlers}
           />
         ))}

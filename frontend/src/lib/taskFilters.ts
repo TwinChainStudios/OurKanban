@@ -8,6 +8,8 @@
 
 /** What an item needs to have to be filtered. */
 export interface FilterableTask {
+  projectId?: number
+  drawerId?: number | null
   priority?: string
   assignee?: { id: number } | null
 }
@@ -16,13 +18,20 @@ export interface FilterableTask {
 export const UNASSIGNED = 'unassigned'
 export type PersonFilter = number | typeof UNASSIGNED
 
+/** Stands for the tasks in no drawer. */
+export const NO_DRAWER = 'none'
+export type DrawerFilter = number | typeof NO_DRAWER
+
 /** An empty list means that filter is off. Options within a list are alternatives. */
 export interface TaskFilters {
   people: PersonFilter[]
   priorities: string[]
+  /** Only used by views that mix several projects. */
+  projects: number[]
+  drawers: DrawerFilter[]
 }
 
-export const NO_FILTERS: TaskFilters = { people: [], priorities: [] }
+export const NO_FILTERS: TaskFilters = { people: [], priorities: [], projects: [], drawers: [] }
 
 export const PRIORITIES = [
   { id: 'critical', label: 'Critical', dotClass: 'bg-priority-critical' },
@@ -35,12 +44,27 @@ export function personOf(task: FilterableTask): PersonFilter {
   return task.assignee?.id ?? UNASSIGNED
 }
 
+export function drawerOf(task: FilterableTask): DrawerFilter {
+  return task.drawerId ?? NO_DRAWER
+}
+
+/** Only the filter by drawer, to tell the tasks that are in another one from the ones the rest hide. */
+export function inShownDrawers(task: FilterableTask, filters: TaskFilters): boolean {
+  return filters.drawers.length === 0 || filters.drawers.includes(drawerOf(task))
+}
+
 export function hasActiveFilters(filters: TaskFilters): boolean {
-  return filters.people.length > 0 || filters.priorities.length > 0
+  return (
+    filters.people.length > 0 ||
+    filters.priorities.length > 0 ||
+    filters.projects.length > 0 ||
+    filters.drawers.length > 0
+  )
 }
 
 export function matchesTaskFilters(task: FilterableTask, filters: TaskFilters): boolean {
   if (filters.people.length > 0 && !filters.people.includes(personOf(task))) return false
   if (filters.priorities.length > 0 && !filters.priorities.includes(task.priority ?? '')) return false
-  return true
+  if (filters.projects.length > 0 && !filters.projects.includes(task.projectId ?? 0)) return false
+  return inShownDrawers(task, filters)
 }

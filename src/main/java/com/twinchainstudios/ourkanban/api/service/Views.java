@@ -103,6 +103,22 @@ public class Views {
         }
     }
 
+    // ---------- dates ----------
+
+    /**
+     * The last change to an object, in its own row or in its extension row. An extension row is
+     * often added when the object is first read; until it is edited its date means nothing.
+     */
+    public static Instant updatedAt(Timestamped o, Instant extAdded, Instant extUpdated) {
+        Instant own = o.getUpdatedAt() != null ? o.getUpdatedAt() : o.getCreatedAt();
+        boolean edited = extAdded != null && extUpdated != null && extUpdated.isAfter(extAdded.plusSeconds(1));
+        return edited && (own == null || extUpdated.isAfter(own)) ? extUpdated : own;
+    }
+
+    public static Instant updatedAt(Task t, TaskExt e) {
+        return updatedAt(t, e.createdAt, e.updatedAt);
+    }
+
     // ---------- extension rows ----------
 
     public WorkGroupExt ext(WorkGroup g) {
@@ -209,8 +225,8 @@ public class Views {
                 "memberCount", g.getUsers().size(),
                 "projectCount", g.getProjects().size(),
                 "myRole", g.isLeader(me) ? "LEADER" : "MEMBER",
-                "createdAt", e.createdAt,
-                "updatedAt", e.updatedAt);
+                "createdAt", g.getCreatedAt(),
+                "updatedAt", updatedAt(g, e.createdAt, e.updatedAt));
     }
 
     public static String invitationStatus(WorkGroupJoin j, InvitationExt e) {
@@ -254,12 +270,13 @@ public class Views {
                 "name", p.getName(),
                 "description", e.description,
                 "color", e.color,
+                "activeThemeId", Ids.enc(Ids.THEME, e.activeThemeId),
                 "archived", e.archived,
                 "settings", settings(p),
-                "counts", J.obj("tasks", all.size(), "openTasks", open, "members", p.getMembers().size(), "events", p.getEvents().size()),
+                "counts", J.obj("tasks", all.size(), "openTasks", open, "members", p.getMembers().stream().filter(m -> !m.isPlaceholder()).count(), "events", p.getEvents().size()),
                 "version", e.revision,
-                "createdAt", e.createdAt,
-                "updatedAt", e.updatedAt);
+                "createdAt", p.getCreatedAt(),
+                "updatedAt", updatedAt(p, e.createdAt, e.updatedAt));
     }
 
     @SuppressWarnings("unchecked")
@@ -296,12 +313,13 @@ public class Views {
         return J.obj(
                 "id", Ids.enc(Ids.MEMBER, m.getId()),
                 "user", publicUser(m.getUser()),
+                "placeholder", m.isPlaceholder(),
                 "displayName", m.getDisplayName(),
-                "avatarUrl", e.avatarUrl != null ? e.avatarUrl : m.getUser().getProfilePicture(),
+                "avatarUrl", e.avatarUrl != null || m.isPlaceholder() ? e.avatarUrl : m.getUser().getProfilePicture(),
                 "roleIds", m.getRoles().stream().map(r -> Ids.enc(Ids.ROLE, r.getId())).sorted().toList(),
-                "isLeader", m.getProject().getWorkGroup().isLeader(m.getUser().getId()),
+                "isLeader", m.getProject().getWorkGroup().isLeader(m.accountId()),
                 "permissions", access.memberPermissions(m).stream().sorted().toList(),
-                "joinedAt", e.joinedAt);
+                "joinedAt", m.getCreatedAt());
     }
 
     public Map<String, Object> role(Role r) {
@@ -326,6 +344,36 @@ public class Views {
                 "isDone", doneIds.contains(c.getId()),
                 "taskCount", c.getTasks().size(),
                 "version", e.revision);
+    }
+
+    // ---------- drawers ----------
+
+    public Map<String, Object> drawer(TaskDrawer d) {
+        return drawer(d, doneColumnIds(d.getProject()));
+    }
+
+    /** A project's drawers in order. */
+    public List<Map<String, Object>> drawers(Project p) {
+        Set<Long> done = doneColumnIds(p);
+        return p.getDrawers().stream()
+                .sorted(Comparator.comparingInt(TaskDrawer::getPosition).thenComparing(TaskDrawer::getId))
+                .map(d -> drawer(d, done)).toList();
+    }
+
+    private Map<String, Object> drawer(TaskDrawer d, Set<Long> doneColumns) {
+        List<Task> inside = d.getProject().getTasks().stream()
+                .filter(t -> t.getDrawer() != null && t.getDrawer().getId().equals(d.getId())).toList();
+        return J.obj(
+                "id", Ids.enc(Ids.DRAWER, d.getId()),
+                "name", d.getName(),
+                "position", d.getPosition(),
+                "startDate", d.getStartDate(),
+                "endDate", d.getEndDate(),
+                "taskCount", inside.size(),
+                "doneCount", inside.stream().filter(t -> t.getColumn() != null && doneColumns.contains(t.getColumn().getId())).count(),
+                "version", d.getVersion(),
+                "createdAt", d.getCreatedAt(),
+                "updatedAt", d.getUpdatedAt());
     }
 
     // ---------- tasks ----------
@@ -367,6 +415,7 @@ public class Views {
                     "number", e.number,
                     "projectId", Ids.enc(Ids.PROJECT, t.getProject().getId()),
                     "columnId", t.getColumn() == null ? null : Ids.enc(Ids.COLUMN, t.getColumn().getId()),
+                    "drawerId", t.getDrawer() == null ? null : Ids.enc(Ids.DRAWER, t.getDrawer().getId()),
                     "position", e.position,
                     "title", t.getTitle(),
                     "description", t.getDescription(),
@@ -386,8 +435,8 @@ public class Views {
                     "completedAt", e.completedAt,
                     "archived", e.archived,
                     "version", t.getVersion() == null ? 0 : t.getVersion(),
-                    "createdAt", e.createdAt,
-                    "updatedAt", e.updatedAt);
+                    "createdAt", t.getCreatedAt(),
+                    "updatedAt", updatedAt(t, e));
             if (expand.contains("assignee") || expand.contains("assignees")) {
                 m.put("assignees", t.getAssignee() == null ? List.of() : List.of(memberSummary(t.getAssignee())));
             }
@@ -402,7 +451,8 @@ public class Views {
 
     public Map<String, Object> memberSummary(ProjectMember m) {
         return J.obj("id", Ids.enc(Ids.MEMBER, m.getId()), "displayName", m.getDisplayName(),
-                "userId", Ids.enc(Ids.USER, m.getUser().getId()), "username", m.getUser().getUsername());
+                "userId", Ids.enc(Ids.USER, m.accountId()), "username", m.isPlaceholder() ? null : m.getName(),
+                "placeholder", m.isPlaceholder());
     }
 
     private static Map<Long, Long> counts(List<Object[]> rows) {
@@ -460,8 +510,8 @@ public class Views {
                 "authorId", ev.getAuthor() == null ? null : Ids.enc(Ids.MEMBER, ev.getAuthor().getId()),
                 "linkedTaskIds", linked,
                 "version", e.revision,
-                "createdAt", e.createdAt,
-                "updatedAt", e.updatedAt);
+                "createdAt", ev.getCreatedAt(),
+                "updatedAt", updatedAt(ev, e.createdAt, e.updatedAt));
     }
 
     public Map<String, Object> rsvps(Event ev) {

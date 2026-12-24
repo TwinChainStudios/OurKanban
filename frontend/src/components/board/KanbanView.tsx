@@ -1,5 +1,6 @@
+import { memberLabel } from '@lib/memberLabel'
 import { priorityStyle } from '@lib/priorityStyles'
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useState, useRef, useCallback, type ReactNode } from 'react'
 import {
   DragDropContext,
   Droppable,
@@ -22,19 +23,31 @@ import {
   EllipsisVertical,
   Grip,
   GripVertical,
-  User as UserIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useMediaQuery } from '@hooks/useMediaQuery'
+import { usePhone } from '@hooks/usePhone'
 import { taskAppearance } from '@lib/taskSize'
+import { getInitials } from '@lib/initials'
 import { LAYOUT_LABELS, layoutTracks, loadLayouts, nextLayout, saveLayout, type ColumnLayout } from '@lib/columnLayout'
 import { BoardScrollbar } from './BoardScrollbar'
+import { TaskCard } from './TaskCard'
+import { ColumnDots } from './ColumnDots'
+import { ColumnMenu } from './ColumnMenu'
+import { DropDock } from './DropDock'
+import { useTaskDrop, type TaskTarget } from './useTaskDrop'
+import { SHEET_ACTIONS, Sheet } from '@components/shared/ui/sheet'
+import type { Drawer } from '@app-types/drawer'
+import { NO_DRAWER, drawerOf, type DrawerFilter } from '@lib/taskFilters'
 
 export type Priority = 'low' | 'medium' | 'high'
 
 export interface Task {
   id: string
+  projectId?: number
   columnId: number
+  /** Null when it is in no drawer. */
+  drawerId?: number | null
   title: string
   description: string
   startDate: string
@@ -54,6 +67,18 @@ interface Props {
   tasks: Task[]
   /** Which tasks to show. `tasks` must stay complete, because changes are applied to the whole list. */
   isTaskVisible?: (task: Task) => boolean
+  /** The tasks this board is about. The empty columns only mention the hidden tasks among these. */
+  isTaskInScope?: (task: Task) => boolean
+  /** Given to show on each task the drawer it is in. */
+  drawerNames?: Map<number, string>
+  /** The project's drawers, next to the board or above it. Its elements with `data-drawer` take tasks. */
+  renderDrawers?: (dropTarget: DrawerFilter | null) => ReactNode
+  drawersAbove?: boolean
+  /** On phones, the ones offered while a task is dragged. */
+  drawers?: Drawer[]
+  onPutInDrawer?: (taskId: string, drawerId: number | null) => void
+  /** The columns for finished tasks. Until it is known, the last one. */
+  doneColumnIds?: Set<number> | null
   /** Size of the tasks, where 1 is the normal one. */
   taskSize?: number
   currentUser: Member
@@ -76,22 +101,18 @@ const defaultColumns: BoardColumn[] = [
 // The dots show how many tasks sit side by side.
 const LAYOUT_ICONS = { single: EllipsisVertical, double: GripVertical, square: Grip }
 
-function getInitials(name?: string) {
-  if (!name) return ''
-  return name
-    .trim()
-    .split(/\s+/)
-    .map((n) => n[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
-}
-
 export function KanbanView({
   project,
   columns,
   tasks,
   isTaskVisible = () => true,
+  isTaskInScope = () => true,
+  drawerNames,
+  renderDrawers,
+  drawersAbove = false,
+  drawers,
+  onPutInDrawer,
+  doneColumnIds,
   taskSize = 1,
   currentUser,
   groupMembers = [],
@@ -115,6 +136,10 @@ export function KanbanView({
   const lastEmitTimeRef = useRef<number>(0)
   const boardRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
+
+  const phone = usePhone()
+  const drop = useTaskDrop(phone, scrollerRef)
+  const [draggedTask, setDraggedTask] = useState<Task | null>(null)
 
   // Changes by others wait until the drag ends, because it needs a list that stays still.
   const [dragging, setDragging] = useState(false)
@@ -149,7 +174,9 @@ export function KanbanView({
   function onDragStart(start: DragStart) {
     setDragging(true)
     if (start.type === 'TASK') {
+      if (renderDrawers || phone) drop.start()
       const task = tasks.find((t) => t.id === start.draggableId)
+      setDraggedTask(task ?? null)
       activeDraggingTaskIdRef.current = start.draggableId
       activeDraggingColumnIdRef.current = task ? task.columnId : Number(start.source.droppableId)
 
@@ -166,15 +193,34 @@ export function KanbanView({
 
   function onDragEnd(result: DropResult) {
     setDragging(false)
+    setDraggedTask(null)
     const draggingId = activeDraggingTaskIdRef.current
     activeDraggingTaskIdRef.current = null
     activeDraggingColumnIdRef.current = null
 
     const { destination, source, draggableId, type } = result
 
+    const target = drop.end()
+    const drawer = target.drawer
+    const dragged = tasks.find((t) => t.id === draggingId)
+    if (dragged && drawer !== null && result.reason === 'DROP') {
+      onMoveTask?.(dragged.id, dragged.columnId, 0, 0)
+      if (drawer !== drawerOf(dragged)) onPutInDrawer?.(dragged.id, drawer === NO_DRAWER ? null : drawer)
+      return
+    }
+
+    // The library doesn't know which column it is once the board has moved.
+    if (phone && dragged && type === 'TASK') {
+      const columnId = result.reason === 'DROP' && target.column !== null ? Number(target.column) : dragged.columnId
+      const sent = onMoveTask?.(dragged.id, columnId, 0, 0)
+      if (sent === false) toast.error('There is no connection with the server. The task was not moved.')
+      else if (columnId !== dragged.columnId) onTasksChange(tasks.map((t) => (t.id === dragged.id ? { ...t, columnId } : t)))
+      return
+    }
+
     if (!destination) {
-      if (draggingId && onMoveTask) {
-        onMoveTask(draggingId, 0, 0, 0)
+      if (dragged && onMoveTask) {
+        onMoveTask(dragged.id, dragged.columnId, 0, 0)
       }
       onTasksChange([...tasks])
       return
@@ -211,6 +257,12 @@ export function KanbanView({
 
       onTasksChange([...tasks])
     }
+  }
+
+  function handleShiftColumn(index: number, by: 1 | -1) {
+    const ids = boardColumns.map((col) => col.id)
+    ids.splice(index + by, 0, ...ids.splice(index, 1))
+    onReorderColumns(ids)
   }
 
   async function handleAddColumn() {
@@ -268,10 +320,13 @@ export function KanbanView({
   )
 
   return (
-    <div className="flex w-full min-w-0 flex-1 flex-col">
-    <BoardScrollbar scrollerRef={scrollerRef} />
-    <div className="relative flex h-full w-full flex-1 overflow-hidden" data-testid="kanban-view" ref={boardRef}>
-      <DragDropContext onDragStart={onDragStart} onDragEnd={onDragEnd}>
+    <div className={`flex w-full min-w-0 flex-1 flex-col gap-4 max-md:min-h-0 max-md:gap-2 ${drawersAbove ? '' : 'md:flex-row'}`}>
+    {renderDrawers?.(drop.over.drawer)}
+    <div className="flex min-w-0 flex-1 flex-col max-md:min-h-0">
+    {!phone && <BoardScrollbar scrollerRef={scrollerRef} />}
+    <div className="relative flex h-full w-full flex-1 overflow-hidden max-md:-mx-4 max-md:min-h-0 max-md:w-auto" data-testid="kanban-view" data-part="kanban" ref={boardRef}>
+      {/* On phones it would scroll the column on the way to the dock. */}
+      <DragDropContext onDragStart={onDragStart} onDragEnd={onDragEnd} autoScrollerOptions={{ disabled: phone }}>
         <Droppable droppableId="board" direction="horizontal" type="COLUMN">
           {(provided: DroppableProvided) => (
             <div
@@ -280,14 +335,17 @@ export function KanbanView({
                 scrollerRef.current = el
               }}
               {...provided.droppableProps}
-              className="scrollbar-none flex flex-1 snap-x snap-mandatory sm:snap-none gap-5 overflow-x-auto pb-4 h-full w-full"
+              className={`scrollbar-none flex h-full w-full flex-1 gap-5 overflow-x-auto pb-4 max-md:gap-3 max-md:px-4 max-md:pb-2 md:snap-none ${
+                // Snapping would fight a task held at the edge.
+                draggedTask ? '' : 'snap-x snap-mandatory'
+              }`}
             >
               {boardColumns.map((column, index) => (
                 <Draggable
                   key={column.id}
                   draggableId={`col-${column.id}`}
                   index={index}
-                  isDragDisabled={!project.isLeader}
+                  isDragDisabled={!project.isLeader || phone}
                 >
                   {(dragProvided: DraggableProvided) => (
                     <div
@@ -298,6 +356,7 @@ export function KanbanView({
                     >
                       <BoardColumnView
                         column={column}
+                        done={doneColumnIds?.has(column.id) ?? index === boardColumns.length - 1}
                         //project={project}
                         currentUser={currentUser}
                         groupMembers={groupMembers}
@@ -305,8 +364,9 @@ export function KanbanView({
                           .filter((task) => task.columnId === column.id && task.type !== 'event' && isTaskVisible(task))
                           .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))}
                         taskSize={taskSize}
+                        drawerNames={drawerNames}
                         hiddenCount={
-                          tasks.filter((t) => t.columnId === column.id && t.type !== 'event' && !isTaskVisible(t)).length
+                          tasks.filter((t) => t.columnId === column.id && t.type !== 'event' && isTaskInScope(t) && !isTaskVisible(t)).length
                         }
                         selectedTaskId={selectedTaskId}
                         onAddTask={handleCreateTask}
@@ -315,6 +375,15 @@ export function KanbanView({
                         onRemoveColumn={project.isLeader ? handleRemoveColumn : undefined}
                         canRemoveColumn={project.isLeader && boardColumns.length > 1}
                         dragHandleProps={dragProvided.dragHandleProps}
+                        dropTarget={phone ? drop.over : undefined}
+                        onShift={
+                          project.isLeader && columns.length > 0
+                            ? {
+                                left: index > 0 ? () => handleShiftColumn(index, -1) : undefined,
+                                right: index < boardColumns.length - 1 ? () => handleShiftColumn(index, 1) : undefined,
+                              }
+                            : undefined
+                        }
                       />
                     </div>
                   )}
@@ -323,7 +392,7 @@ export function KanbanView({
               {provided.placeholder}
 
               {project.isLeader && (
-                <div className="flex w-80 shrink-0 snap-center flex-col">
+                <div className="flex w-80 shrink-0 snap-center flex-col max-md:w-[calc(100vw-4rem)]">
                   {adding ? (
                     <div className="rounded-xl border border-border bg-card/60 p-3">
                       <Input
@@ -340,7 +409,7 @@ export function KanbanView({
                           size="sm"
                           onClick={handleAddColumn}
                           disabled={busy || !newColumnName.trim()}
-                          className="bg-primary text-primary-foreground hover:bg-primary/90"
+                          className="max-md:h-11 max-md:flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
                           data-testid="new-column-confirm"
                         >
                           {busy ? 'Adding...' : 'Add'}
@@ -349,7 +418,7 @@ export function KanbanView({
                           size="sm"
                           variant="ghost"
                           onClick={() => setAdding(false)}
-                          className="text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                          className="max-md:h-11 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                         >
                           Cancel
                         </Button>
@@ -360,6 +429,7 @@ export function KanbanView({
                       onClick={() => setAdding(true)}
                       className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground-secondary"
                       data-testid="add-column-btn"
+                      data-part="add-column"
                     >
                       <Plus className="h-4 w-4" />
                       Add column
@@ -371,6 +441,15 @@ export function KanbanView({
           )}
         </Droppable>
       </DragDropContext>
+
+      {phone && draggedTask && (
+        <DropDock
+          task={draggedTask}
+          columns={boardColumns.map((col) => ({ id: String(col.id), name: col.name, current: col.id === draggedTask.columnId }))}
+          drawers={onPutInDrawer ? drawers : undefined}
+          over={drop.over}
+        />
+      )}
 
       {liveMovingTasks.map((t) => (
         <div
@@ -398,17 +477,21 @@ export function KanbanView({
         </div>
       ))}
     </div>
+    {phone && <ColumnDots scrollerRef={scrollerRef} names={boardColumns.map((col) => col.name)} />}
+    </div>
     </div>
   )
 }
 
 function BoardColumnView({
   column,
+  done,
  // project,
   currentUser,
   groupMembers = [],
   tasks,
   taskSize,
+  drawerNames,
   hiddenCount,
   selectedTaskId,
   onAddTask,
@@ -416,13 +499,18 @@ function BoardColumnView({
   onRemoveColumn,
   canRemoveColumn,
   dragHandleProps,
+  dropTarget,
+  onShift,
 }: {
   column: BoardColumn
+  /** For finished tasks. */
+  done: boolean
  // project: ProjectSummary
   currentUser: Member
   groupMembers: Member[]
   tasks: Task[]
   taskSize: number
+  drawerNames?: Map<number, string>
   /** Tasks in this column that the filters leave out. */
   hiddenCount: number
   selectedTaskId: string | null
@@ -432,6 +520,10 @@ function BoardColumnView({
   onRemoveColumn?: (columnId: number) => void
   canRemoveColumn: boolean
   dragHandleProps?: any
+  /** Only on phones: where the task being dragged would go. */
+  dropTarget?: TaskTarget
+  /** Moves the column one place, for phones. */
+  onShift?: { left?: () => void; right?: () => void }
 }) {
   const [addingTask, setAddingTask] = useState(false)
   const [layout, setLayout] = useState<ColumnLayout>(() => loadLayouts()[column.id] ?? 'single')
@@ -440,6 +532,7 @@ function BoardColumnView({
   const appearance = taskAppearance(taskSize)
   const cardWidth = 294 * taskSize
   const tracks = wide ? layoutTracks(layout, tasks.length, { width: cardWidth + 12, height: appearance.height }) : 1
+  const phone = usePhone()
   const LayoutIcon = LAYOUT_ICONS[wide ? layout : 'double']
 
   function cycleLayout() {
@@ -490,14 +583,161 @@ function BoardColumnView({
     setAddingTask(false)
   }
 
+  function closeTaskForm() {
+    resetTaskForm()
+    setAddingTask(false)
+  }
+
+  const taskForm = (
+    <div className="col-span-full w-full max-w-md md:rounded-3xl md:border md:border-border md:bg-background/80 md:p-4">
+      <div className="space-y-3">
+        <Input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Task title"
+            autoFocus={phone}
+          className="border-border bg-card text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
+          data-testid="task-title-input"
+        />
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Description"
+          className="min-h-[80px] w-full rounded-md border border-border bg-card px-3 py-2 text-xs text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+
+        <div>
+          <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
+            Priority
+          </label>
+          <div className="grid grid-cols-3 gap-1">
+            <button
+              type="button"
+              onClick={() => setPriority('low')}
+              className={`flex items-center justify-center gap-1 py-1 max-md:py-3 rounded text-[11px] max-md:text-xs font-medium transition ${
+                priority === 'low'
+                  ? `border ${priorityStyle('low').soft}`
+                  : 'bg-card border border-border text-muted-foreground'
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-priority-low" />
+              Low
+            </button>
+            <button
+              type="button"
+              onClick={() => setPriority('medium')}
+              className={`flex items-center justify-center gap-1 py-1 max-md:py-3 rounded text-[11px] max-md:text-xs font-medium transition ${
+                priority === 'medium'
+                  ? `border ${priorityStyle('medium').soft}`
+                  : 'bg-card border border-border text-muted-foreground'
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-priority-medium" />
+              Med
+            </button>
+            <button
+              type="button"
+              onClick={() => setPriority('high')}
+              className={`flex items-center justify-center gap-1 py-1 max-md:py-3 rounded text-[11px] max-md:text-xs font-medium transition ${
+                priority === 'high'
+                  ? `border ${priorityStyle('high').soft}`
+                  : 'bg-card border border-border text-muted-foreground'
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-priority-high" />
+              High
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
+            Assignee
+          </label>
+          <select
+            value={assigneeId || ''}
+            onChange={(e) =>
+              setAssigneeId(
+                e.target.value? Number(e.target.value) : undefined
+              )
+            }
+            className="w-full rounded-md border border-border bg-card p-1.5 text-xs text-foreground-secondary focus:outline-none"
+          >
+            <option key="unassigned" value="">
+              Unassigned
+            </option>
+            {groupMembers.map((member) => (
+              <option key={member.id} value={member.id}>
+                {memberLabel(member, currentUser.id)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid gap-2 max-md:grid-cols-2 sm:grid-cols-2">
+          <div>
+            <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
+              Start Date
+            </label>
+            <Input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="border-border bg-card text-foreground-secondary"
+            />
+          </div>
+
+          <div>
+            <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
+              End Date
+            </label>
+            <Input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="border-border bg-card text-foreground-secondary"
+            />
+          </div>
+        </div>
+
+        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      </div>
+
+      <div className={`mt-3 flex flex-wrap items-center gap-2 ${SHEET_ACTIONS}`}>
+        <Button
+          size="sm"
+          onClick={handleSaveTask}
+          disabled={busy}
+          className="max-md:h-11 max-md:flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
+        >
+          {busy ? 'Adding...' : 'Add task'}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={closeTaskForm}
+          className="max-md:h-11 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  )
+
   return (
     <div
-      className="group/column flex w-[85vw] max-w-[320px] shrink-0 flex-col rounded-xl border border-border bg-card/40"
+      className={`group/column flex w-[85vw] max-w-[320px] shrink-0 flex-col rounded-xl border bg-card/40 transition-colors max-md:w-[calc(100vw-4rem)] max-md:max-w-none ${
+        dropTarget?.column === String(column.id) ? 'border-primary bg-accent/60' : 'border-border'
+      }`}
+      data-drop-column={column.id}
       // The cards, the 12px gaps between them, and the column's own padding and border.
-      style={wide ? { width: tracks * cardWidth + (tracks - 1) * 12 + 26, maxWidth: 'none' } : undefined}
+      style={wide && !phone ? { width: tracks * cardWidth + (tracks - 1) * 12 + 26, maxWidth: 'none' } : undefined}
       data-testid={`column-${column.id}`}
+      data-part="column"
+      data-name={column.name}
+      data-done={done || undefined}
     >
-      <div className="flex items-center justify-between border-b border-border px-4 py-3 shrink-0">
+      <div data-part="column-header" className="flex items-center justify-between border-b border-border px-4 py-3 shrink-0 max-md:py-1 max-md:pr-1">
         {/* Click to change the layout, drag to move the column (leaders only). */}
         <div
           role="button"
@@ -516,15 +756,35 @@ function BoardColumnView({
           data-testid={`column-handle-${column.id}`}
           data-layout={layout}
         >
-          {(wide || dragHandleProps) && (
+          {(wide || dragHandleProps) && !phone && (
             <LayoutIcon className="h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition group-focus-within/column:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100" />
           )}
-          <span className="truncate font-heading text-sm font-medium uppercase tracking-[0.15em] text-foreground-secondary">
+          <span className="truncate font-heading text-sm font-medium uppercase tracking-[0.15em] text-foreground-secondary" data-part="column-title">
             {column.name}
           </span>
+          {phone && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{tasks.length}</span>}
         </div>
 
-        {canRemoveColumn && onRemoveColumn ? (
+        {phone ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setAddingTask(true)}
+              aria-label={`Add task to ${column.name}`}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground"
+            >
+              <Plus className="h-5 w-5" />
+            </button>
+            {onShift && (
+              <ColumnMenu
+                name={column.name}
+                onLeft={onShift.left}
+                onRight={onShift.right}
+                onRemove={canRemoveColumn && onRemoveColumn ? () => onRemoveColumn(column.id) : undefined}
+              />
+            )}
+          </>
+        ) : canRemoveColumn && onRemoveColumn ? (
           <button
             type="button"
             className="rounded-full p-2 text-muted-foreground opacity-0 transition hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
@@ -541,18 +801,15 @@ function BoardColumnView({
           <div
             ref={provided.innerRef}
             {...provided.droppableProps}
+            data-part="column-body"
             style={tracks > 1 ? { gridTemplateColumns: `repeat(${tracks}, minmax(0, 1fr))` } : undefined}
-            className={`flex-1 p-3 overflow-y-auto transition-colors ${tracks > 1 ? 'grid content-start gap-3' : 'space-y-3'} ${
-              snapshot.isDraggingOver ? 'rounded-b-xl bg-accent/60' : ''
+            className={`flex-1 p-3 overflow-y-auto transition-colors max-md:min-h-0 max-md:overscroll-y-contain ${tracks > 1 ? 'grid content-start gap-3' : 'space-y-3'} ${
+              snapshot.isDraggingOver && !phone ? 'rounded-b-xl bg-accent/60' : ''
             }`}
           >
             {tasks.length > 0 ? (
               tasks.map((task, index) => {
-                const isSelected = task.id === selectedTaskId
-                const isAssignedToMe = task.assignee?.id === currentUser.id
                 const isBeingMovedByOther = Boolean(task.moverName && task.moverName !== currentUser.username)
-
-                const priorityBorder = priorityStyle(task.priority).edge
 
                 return (
                   <Draggable
@@ -562,69 +819,30 @@ function BoardColumnView({
                     isDragDisabled={isBeingMovedByOther}
                   >
                     {(taskProvided: DraggableProvided, taskSnapshot: DraggableStateSnapshot) => (
-                      <div
+                      <TaskCard
                         ref={taskProvided.innerRef}
                         {...taskProvided.draggableProps}
                         {...taskProvided.dragHandleProps}
                         // The drag library makes room vertically, which would overlap tasks placed
                         // side by side. Tasks are sorted by title, so no gap is needed.
                         style={
+                          taskSnapshot.isDropAnimating && (dropTarget?.column || dropTarget?.drawer)
+                            ? // Already where it was dropped, so it must not be seen flying back.
+                              { ...taskProvided.draggableProps.style, opacity: 0, transitionDuration: '0.001s' }
+                            :
                           tracks > 1 && !taskSnapshot.isDragging
                             ? { ...taskProvided.draggableProps.style, transform: 'none' }
                             : taskProvided.draggableProps.style
                         }
-                        data-task-item="true"
-                        onClick={() => !isBeingMovedByOther && onSelectTask(task)}
-                        className={`group relative rounded-2xl border bg-background transition ${priorityBorder} ${
-                          isBeingMovedByOther
-                            ? 'opacity-70 cursor-not-allowed border-warning/50 ring-2 ring-warning/30'
-                            : `cursor-pointer hover:border-y-border-hover hover:border-r-border-hover ${taskRingClass(isSelected, isAssignedToMe)}`
-                        } ${taskSnapshot.isDragging ? 'shadow-lg shadow-black/60' : ''}`}
-                      >
-                        {isBeingMovedByOther && task.moverName && (
-                          <span
-                            title={`Moviendo por ${task.moverName}`}
-                            className="absolute -top-2.5 -right-2.5 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-warning text-[10px] font-bold text-warning-foreground shadow-md ring-2 ring-background border border-warning"
-                          >
-                            {getInitials(task.moverName)}
-                          </span>
-                        )}
-
-                        <div className="p-4" style={{ zoom: appearance.zoom }}>
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <p className="break-words font-semibold text-foreground-secondary">{task.title}</p>
-                              {appearance.showDescription && (
-                                <p className="mt-1 text-xs leading-5 text-muted-foreground line-clamp-2">
-                                  {task.description || (
-                                    <span className="italic text-muted-foreground-subtle">No description</span>
-                                  )}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          {task.assignee && (
-                            <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-assignee-text bg-assignee/10 px-2 py-0.5 rounded-full w-max max-w-full border border-assignee/40">
-                              <UserIcon className="h-3 w-3 shrink-0 text-assignee-text" />
-                              <span className="truncate">{task.assignee.username}</span>
-                            </div>
-                          )}
-
-                          {appearance.showDates && (
-                            <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground border-t border-border pt-2">
-                              <span>
-                                <span className="font-medium text-muted-foreground">Start:</span>{' '}
-                                {task.startDate || '-'}
-                              </span>
-                              <span>
-                                <span className="font-medium text-muted-foreground">End:</span>{' '}
-                                {task.endDate || '-'}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                        task={task}
+                        appearance={appearance}
+                        selected={task.id === selectedTaskId}
+                        drawer={drawerNames?.get(task.drawerId ?? 0)}
+                        mine={task.assignee?.id === currentUser.id}
+                        movedBy={isBeingMovedByOther ? task.moverName : undefined}
+                        dragging={taskSnapshot.isDragging}
+                        onSelect={() => onSelectTask(task)}
+                      />
                     )}
                   </Draggable>
                 )
@@ -638,148 +856,15 @@ function BoardColumnView({
             )}
             {provided.placeholder}
 
-            {addingTask ? (
-              <div className="col-span-full w-full max-w-md rounded-3xl border border-border bg-background/80 p-4">
-                <div className="space-y-3">
-                  <Input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Task title"
-                    className="border-border bg-card text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:ring-ring"
-                    data-testid="task-title-input"
-                  />
-                  <textarea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Description"
-                    className="min-h-[80px] w-full rounded-md border border-border bg-card px-3 py-2 text-xs text-foreground-secondary placeholder:text-muted-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  />
-
-                  <div>
-                    <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
-                      Priority
-                    </label>
-                    <div className="grid grid-cols-3 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setPriority('low')}
-                        className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium transition ${
-                          priority === 'low'
-                            ? `border ${priorityStyle('low').soft}`
-                            : 'bg-card border border-border text-muted-foreground'
-                        }`}
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-priority-low" />
-                        Low
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPriority('medium')}
-                        className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium transition ${
-                          priority === 'medium'
-                            ? `border ${priorityStyle('medium').soft}`
-                            : 'bg-card border border-border text-muted-foreground'
-                        }`}
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-priority-medium" />
-                        Med
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPriority('high')}
-                        className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium transition ${
-                          priority === 'high'
-                            ? `border ${priorityStyle('high').soft}`
-                            : 'bg-card border border-border text-muted-foreground'
-                        }`}
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-priority-high" />
-                        High
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
-                      Assignee
-                    </label>
-                    <select
-                      value={assigneeId || ''}
-                      onChange={(e) =>
-                        setAssigneeId(
-                          e.target.value? Number(e.target.value) : undefined
-                        )
-                      }
-                      className="w-full rounded-md border border-border bg-card p-1.5 text-xs text-foreground-secondary focus:outline-none"
-                    >
-                      <option key="unassigned" value="">
-                        Unassigned
-                      </option>
-                      {groupMembers.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {member.username}{member.id === currentUser.id ? ' (You)' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div>
-                      <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
-                        Start Date
-                      </label>
-                      <Input
-                        type="date"
-                        value={startDate}
-                        onChange={(e) => setStartDate(e.target.value)}
-                        className="border-border bg-card text-foreground-secondary"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
-                        End Date
-                      </label>
-                      <Input
-                        type="date"
-                        value={endDate}
-                        onChange={(e) => setEndDate(e.target.value)}
-                        className="border-border bg-card text-foreground-secondary"
-                      />
-                    </div>
-                  </div>
-
-                  {error ? <p className="text-xs text-destructive">{error}</p> : null}
-                </div>
-
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    onClick={handleSaveTask}
-                    disabled={busy}
-                    className="bg-primary text-primary-foreground hover:bg-primary/90"
-                  >
-                    {busy ? 'Adding...' : 'Add task'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      resetTaskForm()
-                      setAddingTask(false)
-                    }}
-                    className="text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
+            {addingTask && !phone ? (
+              taskForm
             ) : (
               <button
                 type="button"
                 className="col-span-full flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground-secondary opacity-0 transition focus-visible:opacity-100 group-hover/column:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={() => setAddingTask(true)}
                 data-testid={`add-task-${column.id}`}
+                data-part="add-task"
               >
                 <Plus className="h-4 w-4" />
                 Add task
@@ -788,17 +873,13 @@ function BoardColumnView({
           </div>
         )}
       </Droppable>
+
+      {addingTask && phone && (
+        <Sheet label={`New task in ${column.name}`} onClose={closeTaskForm}>
+          <p className="mb-4 font-heading text-lg font-medium">New task in {column.name}</p>
+          {taskForm}
+        </Sheet>
+      )}
     </div>
   )
-}
-
-// One ring per state so the classes never fight: Tailwind can't stack two ring-* utilities,
-// which made a selected task that is assigned to you lose its indigo outline.
-function taskRingClass(isSelected: boolean, isAssignedToMe: boolean): string {
-  if (isSelected && isAssignedToMe) {
-    return 'border-input ring-2 ring-assignee ring-offset-2 ring-offset-background shadow-lg shadow-assignee/30'
-  }
-  if (isSelected) return 'border-input ring-2 ring-ring/40 shadow-lg shadow-black/80'
-  if (isAssignedToMe) return 'border-border ring-2 ring-assignee/80 shadow-md shadow-assignee/20'
-  return 'border-border'
 }

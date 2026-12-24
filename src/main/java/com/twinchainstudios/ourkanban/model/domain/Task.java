@@ -8,7 +8,7 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "tasks")
-public class Task {
+public class Task extends Timestamped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -25,6 +25,11 @@ public class Task {
     @ManyToOne
     @JoinColumn(name = "column_id")
     private DashboardColumn column;
+
+    /** Null when the task is in no drawer. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "drawer_id")
+    private TaskDrawer drawer;
 
     private LocalDate startDate;
 
@@ -83,6 +88,14 @@ public class Task {
 
     public void setColumn(DashboardColumn column) {
         this.column = column;
+    }
+
+    public TaskDrawer getDrawer() {
+        return drawer;
+    }
+
+    public void setDrawer(TaskDrawer drawer) {
+        this.drawer = drawer;
     }
 
     public LocalDate getStartDate() {

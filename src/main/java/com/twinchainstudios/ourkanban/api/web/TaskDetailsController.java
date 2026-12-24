@@ -185,7 +185,7 @@ public class TaskDetailsController {
         Matcher m = MENTION.matcher(body);
         while (m.find()) names.add(m.group(1).toLowerCase());
         if (names.isEmpty()) return List.of();
-        return p.getMembers().stream().filter(pm -> names.contains(pm.getUser().getUsername().toLowerCase())
+        return p.getMembers().stream().filter(pm -> names.contains(pm.getName().toLowerCase())
                 || names.contains(pm.getDisplayName().toLowerCase())).toList();
     }
 
@@ -227,8 +227,8 @@ public class TaskDetailsController {
         Long actor = access.ctx().userId;
         Set<Long> notified = new HashSet<>();
         for (ProjectMember m : mentioned) {
-            if (notified.add(m.getUser().getId()) && !m.getUser().getId().equals(actor)) {
-                notifier.notify(m.getUser().getId(), actor, "MENTION", me.getDisplayName() + " mentioned you on " + TaskOps.label(t, e),
+            if (!m.isPlaceholder() && notified.add(m.accountId()) && !m.belongsTo(actor)) {
+                notifier.notify(m.accountId(), actor, "MENTION", me.getDisplayName() + " mentioned you on " + TaskOps.label(t, e),
                         excerpt(c.body), p.getId(), "TASK", Ids.enc(Ids.TASK, t.getId()));
             }
         }
@@ -238,8 +238,9 @@ public class TaskDetailsController {
                         excerpt(c.body), p.getId(), "TASK", Ids.enc(Ids.TASK, t.getId()));
             }
         }
-        if (t.getAssignee() != null && notified.add(t.getAssignee().getUser().getId()) && !t.getAssignee().getUser().getId().equals(actor)) {
-            notifier.notify(t.getAssignee().getUser().getId(), actor, "COMMENT", me.getDisplayName() + " commented on " + TaskOps.label(t, e),
+        if (t.getAssignee() != null && !t.getAssignee().isPlaceholder() && notified.add(t.getAssignee().accountId())
+                && !t.getAssignee().belongsTo(actor)) {
+            notifier.notify(t.getAssignee().accountId(), actor, "COMMENT", me.getDisplayName() + " commented on " + TaskOps.label(t, e),
                     excerpt(c.body), p.getId(), "TASK", Ids.enc(Ids.TASK, t.getId()));
         }
         return ResponseEntity.status(201).body(view(c));
@@ -436,6 +437,7 @@ public class TaskDetailsController {
                 "url", f != null ? fileStore.signedUrl(f) : a.url,
                 "name", f != null ? f.name : a.url,
                 "addedById", Ids.enc(Ids.USER, a.addedByUserId),
+                "addedByMemberId", Ids.enc(Ids.MEMBER, a.addedByMemberId),
                 "createdAt", a.createdAt);
     }
 
@@ -463,7 +465,10 @@ public class TaskDetailsController {
             StoredFile f = files.findById(fileId).orElseThrow(() -> ApiException.invalid("fileId", "not_found", "file not found"));
             boolean visible = p.getId().equals(f.projectId) || f.projectId == null && access.ctx().userId.equals(f.ownerUserId);
             if (!visible) throw ApiException.invalid("fileId", "not_found", "file not found");
-            if (f.projectId == null) f.projectId = p.getId(); // attaching adopts a personal upload into the project
+            if (f.projectId == null) { // attaching adopts a personal upload into the project
+                f.projectId = p.getId();
+                f.expiresAt = null;
+            }
             a.fileId = f.id;
         } else {
             try {

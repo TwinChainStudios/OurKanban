@@ -84,6 +84,15 @@ class JwtChannelInterceptorTest extends IntegrationTest {
     }
 
     @Test
+    void personalTopicsAreOnlyForTheirOwner() {
+        String topic = "/topic/users/" + alice.getId() + "/personal-space";
+        assertThatCode(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, topic, login(alice), null), null))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, topic, login(mallory), null), null))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
     void unknownTopicsAndNonAppSendsAreRejected() {
         assertThatThrownBy(() -> interceptor.preSend(
                 frame(StompCommand.SUBSCRIBE, "/topic/everything", login(alice), null), null))

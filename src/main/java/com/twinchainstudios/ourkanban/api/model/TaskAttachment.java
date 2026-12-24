@@ -16,5 +16,7 @@ public class TaskAttachment {
     public Long fileId;
     @Column(length = 2000) public String url;
     public Long addedByUserId;
+    /** Set instead of the user when it came in an import, under a temporary name. */
+    public Long addedByMemberId;
     public Instant createdAt = Instant.now();
 }
