@@ -15,6 +15,8 @@ interface Props {
   tasks: Task[]
   isTaskVisible: (task: Task) => boolean
   projects: ProjectTags
+  /** Names of the drawers of every project. */
+  drawerNames: Map<number, string>
   taskSize: number
   currentUser: { id: number; username: string }
   selectedTaskId: string | null
@@ -32,6 +34,7 @@ export function PersonalBoard({
   tasks,
   isTaskVisible,
   projects,
+  drawerNames,
   taskSize,
   currentUser,
   selectedTaskId,
@@ -142,6 +145,7 @@ export function PersonalBoard({
                                 {...taskProvided.dragHandleProps}
                                 task={task}
                                 project={projects.get(task.projectId!)}
+                                drawer={drawerNames.get(task.drawerId ?? 0)}
                                 appearance={appearance}
                                 selected={task.id === selectedTaskId}
                                 mine={task.assignee?.id === currentUser.id}

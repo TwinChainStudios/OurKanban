@@ -1,4 +1,4 @@
-# OurKanban API 1.2.0
+# OurKanban API 1.3.0
 
 > Available: every endpoint below is served at /api/v1.
 
@@ -6,7 +6,7 @@ Base URL: `/api/v1`. All paths below are relative to it.
 
 ## Introduction
 
-The OurKanban API gives you programmatic, full-power access to everything you can do in the web app: working groups, projects, columns, tasks, calendar events, blackboards, members, roles, files, notifications and the activity log. Anything a person can do by clicking, a script or an AI agent can do through the API.
+The OurKanban API gives you programmatic, full-power access to everything you can do in the web app: working groups, projects, columns, drawers, tasks, calendar events, blackboards, members, roles, files, notifications and the activity log. Anything a person can do by clicking, a script or an AI agent can do through the API.
 
 It is a resource-oriented JSON-over-HTTPS API with predictable URLs, standard HTTP verbs and status codes, cursor pagination, webhooks and a realtime event stream. It is designed to be equally comfortable for humans writing integrations and for LLM agents that discover and call tools on their own.
 
@@ -57,7 +57,7 @@ A key never has more power than the user who owns it: the effective permission o
 | `workgroups:read` / `workgroups:write` | Working groups, their members and invitations |
 | `projects:read` / `projects:write` | Projects, settings, templates, export/import |
 | `members:read` / `members:write` | Project members, roles and permissions |
-| `tasks:read` / `tasks:write` | Columns, tasks, labels, comments, checklists, dependencies |
+| `tasks:read` / `tasks:write` | Columns, drawers, tasks, labels, comments, checklists, dependencies |
 | `events:read` / `events:write` | Calendar events and calendar feeds |
 | `blackboard:read` / `blackboard:write` | Blackboards and their elements |
 | `files:read` / `files:write` | Uploads and attachments |
@@ -194,7 +194,7 @@ Register an HTTPS endpoint to receive events as they happen (`POST /webhooks`). 
 Two ways to receive live changes without polling. The SSE stream emits the same event objects as webhooks; the WebSocket channel is what the web app uses.
 
 - **Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.
-- **WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` (the ordered list, after any change to it), `/events`, `/blackboards` or `/blackboards/live`.
+- **WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` or `/drawers` (the ordered list, after any change to it), `/events`, `/blackboards` or `/blackboards/live`.
 - `/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.
 - Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.
 
@@ -209,7 +209,7 @@ Read it at project, working-group or user level (`GET /projects/{projectId}/acti
 The API is designed so an LLM agent can operate a project safely with minimal context. Recommended pattern:
 
 - **Discover**: give the agent the Markdown export of this page (button at the top) or `GET /openapi.json`. Every endpoint has a unique `operationId` (shown next to each endpoint) that maps 1:1 to a tool name.
-- **Orient** with `GET /projects/{projectId}/snapshot`: one compact call returning columns, tasks, members, labels and upcoming events, sized for a context window.
+- **Orient** with `GET /projects/{projectId}/snapshot`: one compact call returning columns, drawers, tasks, members, labels and upcoming events, sized for a context window.
 - **Check permissions** with `GET /projects/{projectId}/members/me` before planning actions; it returns your effective permissions.
 - **Preview** with `?dryRun=true`, then **act** with an `Idempotency-Key` so retries never duplicate work.
 - **Attribute**: send `OurKanban-Agent: <agent name>/<version>` and optionally `OurKanban-Agent-Reason: <short why>`. Both are stored in the activity log so humans can see what the agent did and why.
@@ -382,6 +382,38 @@ A kanban column (status).
 | `taskCount` | integer |  |
 | `version` | integer | Optimistic-locking version, also sent as ETag. |
 
+### Drawer
+
+A named set of tasks, meant for a sprint. A task is in one drawer or in none, and keeps its column either way.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | `drw_` id. |
+| `name` | string | Up to 80 characters. Can be repeated. |
+| `position` | integer | Order in the list of drawers. |
+| `startDate` | date | null | First day of the sprint. |
+| `endDate` | date | null | Last day of the sprint. |
+| `taskCount` | integer | Tasks in the drawer. |
+| `doneCount` | integer | How many of them are in a done column. |
+| `version` | integer | Optimistic-locking version, also sent as ETag. |
+| `createdAt` | datetime | When the object was created. `null` on old objects whose date was never recorded. |
+| `updatedAt` | datetime | Last modification. `null` if not known. |
+
+```json
+{
+  "id": "drw_3",
+  "name": "Sprint 3",
+  "position": 2,
+  "startDate": "2027-01-04",
+  "endDate": "2027-01-17",
+  "taskCount": 12,
+  "doneCount": 5,
+  "version": 1,
+  "createdAt": "2026-12-24T09:12:00Z",
+  "updatedAt": "2026-12-24T09:12:00Z"
+}
+```
+
 ### Task
 
 A card on the board.
@@ -392,6 +424,7 @@ A card on the board.
 | `number` | integer | Human-friendly per-project number (`#42`). |
 | `projectId` | string |  |
 | `columnId` | string |  |
+| `drawerId` | string | null | `drw_` id of its drawer, or null when it is in none. |
 | `position` | number | Order inside the column (fractional index). |
 | `title` | string |  |
 | `description` | string | null | Markdown. |
@@ -419,6 +452,7 @@ A card on the board.
   "number": 42,
   "projectId": "prj_7Hq2",
   "columnId": "col_doing",
+  "drawerId": "drw_3",
   "position": 1024.5,
   "title": "Fix login bug",
   "description": "Google sign-in loops on Safari.",
@@ -669,7 +703,7 @@ Returns: `200`
 ```json
 {
   "name": "OurKanban API",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "openapi": "/api/v1/openapi.json",
   "mcp": "/api/v1/mcp",
   "docs": "/docs/api"
@@ -1382,7 +1416,7 @@ Returns: `200` Project
 **Compact full view of the board for agents**  
 operationId: `getProjectSnapshot` · scope: `projects:read`
 
-Returns project, columns (with ordered task summaries), members, labels and the next 14 days of events in one call. Use `detail=full` to include descriptions.
+Returns project, columns (with ordered task summaries), drawers, members, labels and the next 14 days of events in one call. Use `detail=full` to include descriptions.
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -1408,9 +1442,20 @@ Returns: `200`
           "title": "Fix login bug",
           "priority": "HIGH",
           "assignee": "ana",
-          "endDate": "2026-12-22"
+          "endDate": "2026-12-22",
+          "drawerId": "drw_3"
         }
       ]
+    }
+  ],
+  "drawers": [
+    {
+      "id": "drw_3",
+      "name": "Sprint 3",
+      "startDate": "2027-01-04",
+      "endDate": "2027-01-17",
+      "taskCount": 12,
+      "doneCount": 5
     }
   ],
   "members": [
@@ -1788,6 +1833,100 @@ operationId: `reorderColumns` · scope: `tasks:write`
 
 Returns: `200` Column[]
 
+### Drawers
+
+Sets of tasks inside a project, for example one per sprint. Put a task in a drawer with its `drawerId` (`updateTask`, `createTask` or `bulkUpdateTasks`), and take it out with `null`. Its column does not change.
+
+#### `GET /projects/{projectId}/drawers`
+
+**List drawers in order**  
+operationId: `listDrawers` · scope: `tasks:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+
+Returns: `200` Drawer[]
+
+#### `POST /projects/{projectId}/drawers`
+
+**Add a drawer after the others**  
+operationId: `createDrawer` · scope: `tasks:write` · idempotent
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `name` | body | string | yes | Up to 80 characters. |
+| `startDate` | body | date |  |  |
+| `endDate` | body | date |  | Not before `startDate`. |
+
+Request example:
+```json
+{
+  "name": "Sprint 3",
+  "startDate": "2027-01-04",
+  "endDate": "2027-01-17"
+}
+```
+
+Returns: `201` Drawer
+
+#### `GET /projects/{projectId}/drawers/{drawerId}`
+
+**Get a drawer**  
+operationId: `getDrawer` · scope: `tasks:read`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `drawerId` | path | string | yes | ID |
+
+Returns: `200` Drawer
+
+#### `PATCH /projects/{projectId}/drawers/{drawerId}`
+
+**Rename a drawer or change its dates**  
+operationId: `updateDrawer` · scope: `tasks:write` · concurrency
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `drawerId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `name` | body | string |  |  |
+| `startDate` | body | date | null |  |  |
+| `endDate` | body | date | null |  |  |
+
+Returns: `200` Drawer
+
+#### `DELETE /projects/{projectId}/drawers/{drawerId}`
+
+**Delete a drawer**  
+operationId: `deleteDrawer` · scope: `tasks:write` · concurrency, dry-run
+
+Its tasks are not deleted: they stay in the project, in no drawer.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `drawerId` | path | string | yes | ID |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+
+Returns: `204`
+
+#### `PUT /projects/{projectId}/drawers/order`
+
+**Set the full drawer order**  
+operationId: `reorderDrawers` · scope: `tasks:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `drawerIds` | body | string[] | yes | All drawer ids in the new order. |
+
+Returns: `200` Drawer[]
+
 ### Tasks
 
 Cards on the board: CRUD, moving, bulk operations and history.
@@ -1801,6 +1940,7 @@ operationId: `listTasks` · scope: `tasks:read` · paginated
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `columnId` | query | string |  |  |
+| `drawerId` | query | string |  | `drw_` id, or `none` for tasks in no drawer. |
 | `assigneeId` | query | string |  | `mem_` id, `me` or `none`. |
 | `priority` | query | string |  |  |
 | `labelId` | query | string |  |  |
@@ -1831,6 +1971,7 @@ operationId: `createTask` · scope: `tasks:write` · idempotent, dry-run
 | `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
 | `title` | body | string | yes |  |
 | `columnId` | body | string |  | Default: project default column. |
+| `drawerId` | body | string | null |  | Default: no drawer. |
 | `description` | body | string |  | Markdown. |
 | `priority` | body | string |  | Default `MEDIUM`. |
 | `startDate` | body | date |  |  |
@@ -2003,7 +2144,7 @@ operationId: `bulkUpdateTasks` · scope: `tasks:write` · bulk, dry-run
 | `projectId` | path | string | yes | ID |
 | `ids` | body | string[] |  | Task ids. |
 | `filter` | body | object |  | Same filters as listTasks. |
-| `patch` | body | object | yes | Fields to set, incl. `columnId`. |
+| `patch` | body | object | yes | Fields to set, incl. `columnId` and `drawerId`. |
 
 Request example:
 ```json

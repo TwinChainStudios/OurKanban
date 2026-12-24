@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import stompService from "./StompService";
 
 export type BoardMessageType = 'Task' | 'Column' | 'Event'
-export type TaskAction = 'CREATE' | 'MOVE' | 'UPDATE' | 'DELETE'
+/** DRAWER puts the task in `drawerId`, or takes it out of its drawer when it is null. */
+export type TaskAction = 'CREATE' | 'MOVE' | 'UPDATE' | 'DRAWER' | 'DELETE'
 export type EventAction = 'CREATE' | 'MOVE' | 'UPDATE' | 'DELETE'
 /** The server broadcasts past-tense actions (CREATED, DELETED, ...); older clients sent the imperative form. */
 export type EventBroadcastAction = EventAction | 'CREATED' | 'MOVED' | 'UPDATED' | 'DELETED'
@@ -13,6 +14,7 @@ export type TaskMessage = {
   title?: string | null
   description?: string | null
   columnId?: number | null
+  drawerId?: number | null
   assigneeId?: number | null
   priority?: string | null
   dateStart?: string | null
@@ -28,6 +30,7 @@ export type TaskDto = {
   description?: string
   priority?: string
   columnId?: number
+  drawerId?: number | null
   projectId?: number
   assigneeId?: number
   assigneeName?: string

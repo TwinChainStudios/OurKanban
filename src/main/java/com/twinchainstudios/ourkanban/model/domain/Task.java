@@ -26,6 +26,11 @@ public class Task extends Timestamped {
     @JoinColumn(name = "column_id")
     private DashboardColumn column;
 
+    /** Null when the task is in no drawer. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "drawer_id")
+    private TaskDrawer drawer;
+
     private LocalDate startDate;
 
     private LocalDate endDate;
@@ -83,6 +88,14 @@ public class Task extends Timestamped {
 
     public void setColumn(DashboardColumn column) {
         this.column = column;
+    }
+
+    public TaskDrawer getDrawer() {
+        return drawer;
+    }
+
+    public void setDrawer(TaskDrawer drawer) {
+        this.drawer = drawer;
     }
 
     public LocalDate getStartDate() {

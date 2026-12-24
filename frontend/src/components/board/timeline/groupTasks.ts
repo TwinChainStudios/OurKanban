@@ -1,5 +1,7 @@
 import type { Member } from '@app-types/workgroup'
 import type { TimelineDetails } from '@api/board/timelineAPI'
+import type { Drawer } from '@app-types/drawer'
+import { drawerDates } from '@lib/drawers'
 import type { ProjectTags } from '@lib/projectTags'
 import { PRIORITIES } from '@lib/taskFilters'
 import { taskSpan, type Grouping } from '@lib/timeline'
@@ -28,12 +30,13 @@ export interface ProgressStep {
 interface Context {
   members: Member[]
   steps: ProgressStep[]
+  drawers: Drawer[]
   projects?: ProjectTags
   details: TimelineDetails | null
 }
 
 /** Splits the tasks into the groups that have any. A task with several labels is in several groups. */
-export function groupTasks(tasks: Task[], grouping: Grouping, { members, steps, projects, details }: Context): TaskGroup[] {
+export function groupTasks(tasks: Task[], grouping: Grouping, { members, steps, drawers, projects, details }: Context): TaskGroup[] {
   const sorted = [...tasks].sort(byDate)
   const groups: TaskGroup[] = []
   const add = (group: Omit<TaskGroup, 'tasks'>, belongs: (task: Task) => boolean) =>
@@ -57,6 +60,15 @@ export function groupTasks(tasks: Task[], grouping: Grouping, { members, steps, 
       const columnIds = step.columnIds ?? [step.id]
       add({ id: String(step.id), name: step.name }, (task) => columnIds.includes(task.columnId))
     }
+  } else if (grouping === 'drawer') {
+    for (const drawer of drawers) {
+      const notes = [projects?.get(drawer.projectId)?.name, drawerDates(drawer)].filter(Boolean)
+      add(
+        { id: String(drawer.id), name: notes.length > 0 ? `${drawer.name} (${notes.join(', ')})` : drawer.name },
+        (task) => task.drawerId === drawer.id,
+      )
+    }
+    add({ id: 'none', name: 'No drawer' }, (task) => task.drawerId == null)
   } else if (grouping === 'project') {
     for (const [id, project] of projects ?? []) {
       add({ id: String(id), ...project }, (task) => task.projectId === id)
