@@ -2,6 +2,7 @@ package com.twinchainstudios.ourkanban.api.web;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.twinchainstudios.ourkanban.api.core.*;
+import com.twinchainstudios.ourkanban.api.model.StoredFile;
 import com.twinchainstudios.ourkanban.api.model.UserPreferences;
 import com.twinchainstudios.ourkanban.api.repo.UserPreferencesRepo;
 import com.twinchainstudios.ourkanban.api.repo.UserSessionRepo;
@@ -43,10 +44,12 @@ public class MeController {
     private final AuthService auth;
     private final ActivityService activity;
     private final JobService jobs;
+    private final FileStore fileStore;
 
     public MeController(Access access, Views views, UserPreferencesRepo prefsRepo, UserSessionRepo sessions,
                         UserRepository users, WorkGroupRepository groups, ProjectMemberRepository members,
-                        AuthService auth, ActivityService activity, JobService jobs) {
+                        AuthService auth, ActivityService activity, JobService jobs, FileStore fileStore) {
+        this.fileStore = fileStore;
         this.access = access;
         this.views = views;
         this.prefsRepo = prefsRepo;
@@ -137,6 +140,15 @@ public class MeController {
         auth.updateProfilePicture(u.getUsername(), file);
         activity.event("user.updated").subject("USER", Ids.enc(Ids.USER, u.getId()), u.getUsername()).data(J.obj("avatar", "uploaded")).save();
         return me();
+    }
+
+    /** The same with a file already uploaded, for callers that can't send a form. */
+    @PutMapping(value = "/me/avatar", consumes = "application/json")
+    @RequireScope("profile:write")
+    public Map<String, Object> chooseAvatar(@RequestBody(required = false) JsonNode body) {
+        StoredFile f = access.file(new Patch(body).requireStr("fileId"));
+        if (f.size > 2 * 1024 * 1024) throw new ApiException(413, "payload_too_large", "Avatars can be at most 2 MB");
+        return uploadAvatar(new BytesMultipartFile(fileStore.read(f), f.name, f.mimeType));
     }
 
     @DeleteMapping("/me/avatar")

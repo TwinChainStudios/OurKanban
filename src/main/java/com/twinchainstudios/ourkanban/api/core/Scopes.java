@@ -40,7 +40,8 @@ public final class Scopes {
     }
 
     /**
-     * What a third-party app gets for "read" / "write". Unlike an API key, an app can never
+     * What a third-party app gets for "read" / "write". The limits are a decision of the project's
+     * owner, not something left to do: see CLAUDE.md. Unlike an API key, an app can never
      * change the account itself (password, sessions), so profile:write is left out. The
      * shortcuts are removed too, so that expanding the result again adds nothing.
      */

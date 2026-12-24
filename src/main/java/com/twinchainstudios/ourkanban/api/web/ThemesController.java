@@ -109,6 +109,8 @@ public class ThemesController {
     private Map<String, Object> details(Project p, ProjectTheme t, ThemePackage content) {
         Map<String, Object> m = themes.view(p, t);
         m.putAll(parts(content));
+        m.put("downloadUrl", "/api/v1/projects/" + Ids.enc(Ids.PROJECT, p.getId()) + "/themes/" + Ids.enc(Ids.THEME, t.id) + "/download?"
+                + fileStore.signature("theme:" + t.id));
         m.put("files", content.files.entrySet().stream()
                 .map(e -> J.obj("path", e.getKey(), "mimeType", ThemePackage.mimeType(e.getKey()), "size", e.getValue().length)).toList());
         return m;
@@ -182,10 +184,16 @@ public class ThemesController {
     }
 
     @GetMapping("/themes/{themeId}/download")
-    @RequireScope("projects:read")
-    public ResponseEntity<byte[]> download(@PathVariable String projectId, @PathVariable String themeId) {
-        Project p = access.project(projectId, "PROJECT_VIEW");
-        ProjectTheme t = themes.find(p, themeId);
+    @RequireScope("public")
+    public ResponseEntity<byte[]> download(@PathVariable String projectId, @PathVariable String themeId,
+                                           @RequestParam(required = false) String expires, @RequestParam(required = false) String token) {
+        ProjectTheme t;
+        if (token != null) {
+            t = themes.findSigned(projectId, themeId, expires, token);
+        } else {
+            ApiContext.require().requireScope("projects:read");
+            t = themes.find(access.project(projectId, "PROJECT_VIEW"), themeId);
+        }
         String fileName = t.name.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_") + ".zip";
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/zip"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build().toString())

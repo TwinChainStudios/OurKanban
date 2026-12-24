@@ -35,6 +35,37 @@ const elementBody = [
   f('reference', 'object', '`{ type, id }` for task, event and blackboard references.'),
 ]
 
+const taskFields = [
+  f('description', 'string | null', 'Markdown.'),
+  f('priority', 'string', '`LOW`, `MEDIUM`, `HIGH` or `CRITICAL`. Default `MEDIUM`.'),
+  f('startDate', 'date | null', ''),
+  f('endDate', 'date | null', 'Not before `startDate`.'),
+  f('assigneeIds', 'string[]', '`mem_` ids. For now at most one; an empty list leaves it unassigned.'),
+  f('labelIds', 'string[]', 'Replaces the labels.'),
+  f('drawerId', 'string | null', '`null` for no drawer.'),
+  f('estimate', 'number | null', 'In the unit of the project settings.'),
+  f('position', 'string | number', '`top`, `bottom` or a fractional index.'),
+  f('beforeTaskId', 'string', 'Place before this task.'),
+  f('afterTaskId', 'string', 'Place after this task.'),
+  f('customFields', 'object', 'Values by field `key`.'),
+]
+
+const eventFields = [
+  f('type', 'string', '`MEETING`, `MILESTONE`, `DEADLINE`, `REMINDER` or `OTHER`. Default `MEETING`.'),
+  f('endsAt', 'datetime | null', 'Not before `startsAt`.'),
+  f('allDay', 'boolean', ''),
+  f('description', 'string | null', ''),
+  f('location', 'string | null', ''),
+  f('recurrence', 'string | null', 'RRULE.'),
+  f('attendeeIds', 'string[]', '`mem_` ids. Replaces the list.'),
+  f('linkedTaskIds', 'string[]', 'Replaces the list.'),
+]
+
+const eventScope = [
+  q('scope', 'string', 'For recurring events: `this`, `following` or `all` (default).'),
+  q('occurrenceDate', 'date', 'Which occurrence. Required with `this` and `following`.'),
+]
+
 export const resources: Resource[] = [
   {
     id: 'meta',
@@ -42,7 +73,7 @@ export const resources: Resource[] = [
     description: 'Service information, the machine-readable spec and health. Useful as the first call of an agent.',
     endpoints: [
       ep('getApiInfo', 'GET', '/', 'API version, links and server capabilities', 'public', {
-        responseExample: { name: 'OurKanban API', version: '1.5.0', openapi: '/api/v1/openapi.json', mcp: '/api/v1/mcp', docs: '/docs/api' },
+        responseExample: { name: 'OurKanban API', version: '1.6.0', openapi: '/api/v1/openapi.json', mcp: '/api/v1/mcp', docs: '/docs/api' },
       }),
       ep('getOpenApi', 'GET', '/openapi.json', 'OpenAPI 3.1 document of this API', 'public'),
       ep('getHealth', 'GET', '/health', 'Liveness / readiness check', 'public', { responseExample: { status: 'ok' } }),
@@ -76,7 +107,7 @@ export const resources: Resource[] = [
         responseExample: { id: 'key_4', name: 'Claude agent', prefix: 'okb_live_3f9c', secret: 'okb_live_3f9c...(shown once)', scopes: ['read', 'tasks:write'] },
       }),
       ep('getApiKey', 'GET', '/api-keys/{keyId}', 'Get a key (without secret)', 'keys:manage', { returns: 'ApiKey' }),
-      ep('updateApiKey', 'PATCH', '/api-keys/{keyId}', 'Rename, change scopes, restrictions or expiry', 'keys:manage', { returns: 'ApiKey' }),
+      ep('updateApiKey', 'PATCH', '/api-keys/{keyId}', 'Rename, change scopes, restrictions or expiry', 'keys:manage', { body: [f('name', 'string', ''), f('scopes', 'string[]', 'Replaces them.'), f('projectIds', 'string[]', '`null` for no restriction.'), f('workGroupIds', 'string[]', '`null` for no restriction.'), f('expiresAt', 'datetime | null', ''), f('ipAllowlist', 'string[]', 'CIDR ranges.')], returns: 'ApiKey' }),
       ep('rotateApiKey', 'POST', '/api-keys/{keyId}/rotate', 'Issue a new secret; the old one keeps working for `graceSeconds`', 'keys:manage', {
         body: [f('graceSeconds', 'integer', '0-86400. Default 0.')],
         returns: 'ApiKey (with secret)',
@@ -103,10 +134,12 @@ export const resources: Resource[] = [
         body: [f('currentPassword', 'string', 'Required if a password is set.'), f('newPassword', 'string', '', true)],
         status: 204,
       }),
-      ep('uploadAvatar', 'PUT', '/me/avatar', 'Upload a profile picture (multipart `file`, PNG/JPEG/WebP, max 2 MB)', 'profile:write', { returns: 'User' }),
+      ep('uploadAvatar', 'PUT', '/me/avatar', 'Upload a profile picture (multipart `file`, or JSON with a `fileId`; PNG/JPEG/WebP, max 2 MB)', 'profile:write', { body: [f('fileId', 'string', 'An image uploaded to `/files`.', true)], returns: 'User' }),
       ep('deleteAvatar', 'DELETE', '/me/avatar', 'Remove your profile picture', 'profile:write', { status: 204 }),
       ep('getPreferences', 'GET', '/me/preferences', 'UI and notification preferences', 'profile:read'),
-      ep('updatePreferences', 'PATCH', '/me/preferences', 'Update preferences (theme, email digests, notification channels)', 'profile:write'),
+      ep('updatePreferences', 'PATCH', '/me/preferences', 'Update preferences (theme, email digests, notification channels)', 'profile:write', {
+        body: [f('theme', 'string', '`LIGHT`, `DARK` or `SYSTEM`.'), f('emailDigest', 'string', '`NONE`, `DAILY` or `WEEKLY`.'), f('notifications', 'object', 'Channels by kind: `{ "COMMENT": ["IN_APP", "EMAIL"] }`.')],
+      }),
       ep('listMyTasks', 'GET', '/me/tasks', 'Tasks assigned to you across all projects', 'tasks:read', list({
         params: [q('status', 'string', '`OPEN`, `DONE`, `ALL`.'), q('dueBefore', 'date', ''), q('projectId', 'string', '')],
         returns: 'Task[]',
@@ -119,7 +152,7 @@ export const resources: Resource[] = [
           layout: { lanes: [{ name: 'Now', columnIds: ['col_todo'] }], hiddenColumnIds: [] },
         },
       }),
-      ep('updatePersonalSpaceLayout', 'PUT', '/me/personal-space/layout', 'Arrange your personal board', 'profile:write', {
+      ep('updatePersonalSpaceLayout', 'PUT', '/me/personal-space/layout', 'Arrange your personal board', 'projects:write', {
         description: 'Replaces the whole layout and returns the personal space. Columns that are repeated or not in your projects are left out.',
         body: [
           f('lanes', 'object[]', '1-500 lanes, in order: `{ name, columnIds }`. `name` is at most 60 characters and can be `null`.', true),
@@ -127,7 +160,7 @@ export const resources: Resource[] = [
         ],
         bodyExample: { lanes: [{ name: 'Now', columnIds: ['col_todo', 'col_doing'] }], hiddenColumnIds: ['col_done'] },
       }),
-      ep('resetPersonalSpaceLayout', 'DELETE', '/me/personal-space/layout', 'Go back to the default arrangement', 'profile:write', { status: 204 }),
+      ep('resetPersonalSpaceLayout', 'DELETE', '/me/personal-space/layout', 'Go back to the default arrangement', 'projects:write', { status: 204 }),
       ep('listMySessions', 'GET', '/me/sessions', 'Active browser sessions', 'profile:read', list()),
       ep('revokeAllSessions', 'POST', '/me/sessions/revoke-all', 'Sign out everywhere (bumps token version)', 'profile:write', { status: 204 }),
       ep('deleteMe', 'DELETE', '/me', 'Schedule account deletion (7-day grace period)', 'admin', { status: 202 }),
@@ -152,7 +185,7 @@ export const resources: Resource[] = [
         flags: ['idempotent'],
       }),
       ep('getWorkGroup', 'GET', '/workgroups/{workGroupId}', 'Get a group', 'workgroups:read', { returns: 'WorkGroup' }),
-      ep('updateWorkGroup', 'PATCH', '/workgroups/{workGroupId}', 'Rename or edit description (leader)', 'workgroups:write', { returns: 'WorkGroup' }),
+      ep('updateWorkGroup', 'PATCH', '/workgroups/{workGroupId}', 'Rename or edit description (leader)', 'workgroups:write', { body: [f('name', 'string', ''), f('description', 'string | null', '')], returns: 'WorkGroup' }),
       ep('deleteWorkGroup', 'DELETE', '/workgroups/{workGroupId}', 'Delete a group and all its projects (leader)', 'admin', { status: 202, returns: 'Job', flags: ['dry-run'], params: [dryRun] }),
       ep('transferWorkGroup', 'POST', '/workgroups/{workGroupId}/transfer', 'Make another member the leader', 'admin', { body: [f('userId', 'string', '', true)], returns: 'WorkGroup' }),
       ep('listWorkGroupMembers', 'GET', '/workgroups/{workGroupId}/members', 'List group members', 'workgroups:read', list({ returns: 'PublicUser[]' })),
@@ -196,7 +229,7 @@ export const resources: Resource[] = [
         flags: ['idempotent'],
       }),
       ep('getProject', 'GET', P, 'Get a project', 'projects:read', { returns: 'Project', params: [q('expand', 'string', '`columns,members,labels,roles`')] }),
-      ep('updateProject', 'PATCH', P, 'Update name, description, colour or settings', 'projects:write', { params: [ifMatch], returns: 'Project', flags: ['concurrency'] }),
+      ep('updateProject', 'PATCH', P, 'Update name, description, colour or settings', 'projects:write', { params: [ifMatch], body: [f('name', 'string', ''), f('description', 'string | null', 'Markdown.'), f('color', 'string | null', 'Like `#3b82f6`.'), f('archived', 'boolean', ''), f('settings', 'object', '`{ defaultColumnId, wipLimitsEnabled, allowGuestComments, estimateUnit }`, with `estimateUnit` `POINTS` or `HOURS`. What you leave out does not change.')], returns: 'Project', flags: ['concurrency'] }),
       ep('deleteProject', 'DELETE', P, 'Permanently delete a project', 'admin', { status: 204, params: [ifMatch, dryRun], flags: ['dry-run'] }),
       ep('archiveProject', 'POST', `${P}/archive`, 'Archive (read-only)', 'projects:write', { returns: 'Project' }),
       ep('unarchiveProject', 'POST', `${P}/unarchive`, 'Restore an archived project', 'projects:write', { returns: 'Project' }),
@@ -233,12 +266,12 @@ export const resources: Resource[] = [
         returns: 'Job',
         flags: ['async'],
       }),
-      ep('importProject', 'POST', '/workgroups/{workGroupId}/imports', 'Create a project from an OurKanban JSON export, CSV or Trello/Jira export file', 'projects:write', {
+      ep('importProject', 'POST', '/workgroups/{workGroupId}/imports', 'Create a project from an OurKanban JSON export, CSV or Trello/Jira export file', 'projects:write', { params: [dryRun],
         description:
           'Only the group leader. With `dryRun=true` it answers `{ wouldCreate, people }`, where `people` lists everyone the file mentions as `{ id, name, username, suggestedUserId }`. The job result is `{ projectId, created, warnings }`: `warnings` says what was left out, such as links that are not web addresses.',
         status: 202,
         body: [
-          f('fileId', 'string', 'A file uploaded with `/files/import` or `/files`.', true),
+          f('fileId', 'string', 'A file uploaded with `createUpload`, `/files/import` or `/files`.', true),
           f('source', 'string', '`OURKANBAN`, `CSV`, `TRELLO`, `JIRA`.', true),
           f('name', 'string', 'Name of the new project. Default: the one in the file.'),
           f('people', 'object', 'Which user of the group each person in the file is: `{ "mem_3": "usr_12" }`. The rest become temporary names.'),
@@ -276,10 +309,10 @@ export const resources: Resource[] = [
       }),
       ep('getMember', 'GET', `${P}/members/{memberId}`, 'Get a member', 'members:read', { returns: 'Member' }),
       ep('updateMember', 'PATCH', `${P}/members/{memberId}`, 'Change display name, avatar or roles', 'members:write', {
-        body: [f('displayName', 'string', ''), f('roleIds', 'string[]', 'Replaces the role set.')],
+        body: [f('displayName', 'string', ''), f('avatarUrl', 'string | null', 'https address of an image.'), f('roleIds', 'string[]', 'Replaces the role set.')],
         returns: 'Member',
       }),
-      ep('assignTemporaryName', 'POST', `${P}/members/{memberId}/assign`, 'Give everything under a temporary name to a member', 'members:write', {
+      ep('assignTemporaryName', 'POST', `${P}/members/{memberId}/assign`, 'Give everything under a temporary name to a member', 'members:write', { params: [dryRun],
         description:
           'Only the group leader, and only for members with `placeholder: true`. Their tasks, authorship, comments, mentions, reactions, events, attendance, blackboard elements, attachments and custom fields pass to the other member, and the temporary name disappears. It cannot be undone: preview it with `dryRun=true`.',
         body: [f('toMemberId', 'string', 'Another member of the project.', true)],
@@ -294,7 +327,7 @@ export const resources: Resource[] = [
       ep('leaveProject', 'POST', `${P}/leave`, 'Leave the project', 'members:write', { status: 204 }),
       ep('listRoles', 'GET', `${P}/roles`, 'Roles of a project', 'members:read', { returns: 'Role[]' }),
       ep('createRole', 'POST', `${P}/roles`, 'Create a custom role', 'members:write', { status: 201, body: [f('name', 'string', '', true), f('permissions', 'string[]', '', true)], returns: 'Role' }),
-      ep('updateRole', 'PATCH', `${P}/roles/{roleId}`, 'Rename or change permissions', 'members:write', { returns: 'Role' }),
+      ep('updateRole', 'PATCH', `${P}/roles/{roleId}`, 'Rename or change permissions', 'members:write', { body: [f('name', 'string', ''), f('permissions', 'string[]', 'Replaces them. See `listPermissions`.')], returns: 'Role' }),
       ep('deleteRole', 'DELETE', `${P}/roles/{roleId}`, 'Delete a custom role', 'members:write', { params: [q('replaceWith', 'string', 'Role for its members.')], status: 204 }),
     ],
   },
@@ -311,7 +344,7 @@ export const resources: Resource[] = [
         flags: ['idempotent'],
       }),
       ep('getColumn', 'GET', `${P}/columns/{columnId}`, 'Get a column', 'tasks:read', { returns: 'Column' }),
-      ep('updateColumn', 'PATCH', `${P}/columns/{columnId}`, 'Rename, recolour, set WIP limit or done flag', 'tasks:write', { params: [ifMatch], returns: 'Column', flags: ['concurrency'] }),
+      ep('updateColumn', 'PATCH', `${P}/columns/{columnId}`, 'Rename, recolour, set WIP limit or done flag', 'tasks:write', { params: [ifMatch], body: [f('name', 'string', ''), f('position', 'integer', 'From 0.'), f('color', 'string | null', 'Like `#3b82f6`.'), f('wipLimit', 'integer | null', ''), f('isDone', 'boolean', 'Whether its tasks count as finished.')], returns: 'Column', flags: ['concurrency'] }),
       ep('deleteColumn', 'DELETE', `${P}/columns/{columnId}`, 'Delete a column', 'tasks:write', {
         params: [q('moveTasksTo', 'string', 'Column to receive its tasks. Required if not empty.'), dryRun],
         status: 204,
@@ -377,16 +410,8 @@ export const resources: Resource[] = [
         body: [
           f('title', 'string', '', true),
           f('columnId', 'string', 'Default: project default column.'),
-          f('drawerId', 'string | null', 'Default: no drawer.'),
-          f('description', 'string', 'Markdown.'),
-          f('priority', 'string', 'Default `MEDIUM`.'),
-          f('startDate', 'date', ''),
-          f('endDate', 'date', ''),
-          f('assigneeIds', 'string[]', ''),
-          f('labelIds', 'string[]', ''),
-          f('position', 'string | number', '`top`, `bottom` or a fractional index.'),
+          ...taskFields,
           f('checklist', 'string[]', 'Initial checklist items.'),
-          f('customFields', 'object', ''),
         ],
         bodyExample: { title: 'Fix login bug', columnId: 'col_todo', priority: 'HIGH', endDate: '2026-12-22', assigneeIds: ['mem_5'], labelIds: ['lbl_bug'] },
         returns: 'Task',
@@ -395,7 +420,9 @@ export const resources: Resource[] = [
       }),
       ep('getTask', 'GET', `${P}${T}`, 'Get a task (also by number: `/tasks/42`)', 'tasks:read', { returns: 'Task', params: [q('expand', 'string', '`assignees,labels,checklist,comments,column`')] }),
       ep('updateTask', 'PATCH', `${P}${T}`, 'Update any task field', 'tasks:write', {
+        description: 'Only the fields you send change. `null` clears a field.',
         params: [ifMatch, dryRun],
+        body: [f('title', 'string', ''), f('columnId', 'string', 'Moves it to that column.'), ...taskFields, f('archived', 'boolean', '')],
         bodyExample: { priority: 'CRITICAL', endDate: null },
         returns: 'Task',
         flags: ['concurrency', 'dry-run'],
@@ -411,18 +438,18 @@ export const resources: Resource[] = [
       ep('archiveTask', 'POST', `${P}${T}/archive`, 'Archive a task', 'tasks:write', { returns: 'Task' }),
       ep('restoreTask', 'POST', `${P}${T}/restore`, 'Restore from archive or trash', 'tasks:write', { returns: 'Task' }),
       ep('getTaskHistory', 'GET', `${P}${T}/history`, 'Activity entries for this task', 'tasks:read', list({ returns: 'ActivityEntry[]' })),
-      ep('bulkCreateTasks', 'POST', `${P}/tasks/bulk`, 'Create up to 100 tasks at once', 'tasks:write', {
+      ep('bulkCreateTasks', 'POST', `${P}/tasks/bulk`, 'Create up to 100 tasks at once', 'tasks:write', { params: [dryRun],
         body: [f('tasks', 'object[]', 'Same shape as createTask.', true), f('atomic', 'boolean', 'All or nothing. Default true.')],
         returns: '`{ data: Task[], errors: [] }`',
         flags: ['bulk', 'idempotent', 'dry-run'],
       }),
-      ep('bulkUpdateTasks', 'PATCH', `${P}/tasks/bulk`, 'Apply a patch to many tasks (by ids or filter)', 'tasks:write', {
+      ep('bulkUpdateTasks', 'PATCH', `${P}/tasks/bulk`, 'Apply a patch to many tasks (by ids or filter)', 'tasks:write', { params: [dryRun],
         body: [f('ids', 'string[]', 'Task ids.'), f('filter', 'object', 'Same filters as listTasks.'), f('patch', 'object', 'Fields to set, incl. `columnId` and `drawerId`.', true)],
         bodyExample: { filter: { columnId: 'col_done', updatedBefore: '2026-11-01' }, patch: { archived: true } },
         returns: '`{ matched, updated, errors }`',
         flags: ['bulk', 'dry-run'],
       }),
-      ep('bulkDeleteTasks', 'POST', `${P}/tasks/bulk-delete`, 'Delete many tasks', 'tasks:write', { body: [f('ids', 'string[]', '', true)], flags: ['bulk', 'dry-run'] }),
+      ep('bulkDeleteTasks', 'POST', `${P}/tasks/bulk-delete`, 'Delete many tasks', 'tasks:write', { params: [dryRun], body: [f('ids', 'string[]', '', true)], flags: ['bulk', 'dry-run'] }),
       ep('listTrash', 'GET', `${P}/trash`, 'Deleted tasks, events, elements and blackboards (30-day retention)', 'tasks:read', list({ params: [q('type', 'string', '`TASK`, `EVENT`, `ELEMENT` or `BLACKBOARD`.')] })),
       ep('restoreFromTrash', 'POST', `${P}/trash/{trashId}/restore`, 'Restore a deleted task, event, element or blackboard (gets a new id; `restoredFromId` links the old one)', 'tasks:write', { status: 201 }),
       ep('purgeTrashItem', 'DELETE', `${P}/trash/{trashId}`, 'Delete a trash item for good', 'tasks:write', { status: 204 }),
@@ -435,7 +462,7 @@ export const resources: Resource[] = [
     endpoints: [
       ep('listLabels', 'GET', `${P}/labels`, 'Project labels', 'tasks:read', { returns: 'Label[]' }),
       ep('createLabel', 'POST', `${P}/labels`, 'Create a label', 'tasks:write', { status: 201, body: [f('name', 'string', '', true), f('color', 'string', '', true)], returns: 'Label' }),
-      ep('updateLabel', 'PATCH', `${P}/labels/{labelId}`, 'Edit a label', 'tasks:write', { returns: 'Label' }),
+      ep('updateLabel', 'PATCH', `${P}/labels/{labelId}`, 'Edit a label', 'tasks:write', { body: [f('name', 'string', ''), f('color', 'string', 'Like `#3b82f6`.')], returns: 'Label' }),
       ep('deleteLabel', 'DELETE', `${P}/labels/{labelId}`, 'Delete a label (removed from tasks)', 'tasks:write', { status: 204 }),
       ep('setTaskLabels', 'PUT', `${P}${T}/labels`, 'Replace the labels of a task', 'tasks:write', { body: [f('labelIds', 'string[]', '', true)], returns: 'Task' }),
       ep('listComments', 'GET', `${P}${T}/comments`, 'Comments of a task', 'tasks:read', list({ returns: 'Comment[]' })),
@@ -445,13 +472,13 @@ export const resources: Resource[] = [
         returns: 'Comment',
         flags: ['idempotent'],
       }),
-      ep('updateComment', 'PATCH', `${P}${T}/comments/{commentId}`, 'Edit your comment', 'tasks:write', { returns: 'Comment' }),
+      ep('updateComment', 'PATCH', `${P}${T}/comments/{commentId}`, 'Edit your comment', 'tasks:write', { body: [f('body', 'string', 'Markdown.', true)], returns: 'Comment' }),
       ep('deleteComment', 'DELETE', `${P}${T}/comments/{commentId}`, 'Delete a comment', 'tasks:write', { status: 204 }),
       ep('reactToComment', 'PUT', `${P}${T}/comments/{commentId}/reactions/{emoji}`, 'Add your reaction', 'tasks:write', { status: 204 }),
       ep('unreactToComment', 'DELETE', `${P}${T}/comments/{commentId}/reactions/{emoji}`, 'Remove your reaction', 'tasks:write', { status: 204 }),
       ep('listChecklist', 'GET', `${P}${T}/checklist`, 'Checklist items', 'tasks:read', { returns: 'ChecklistItem[]' }),
       ep('createChecklistItem', 'POST', `${P}${T}/checklist`, 'Add a checklist item', 'tasks:write', { status: 201, body: [f('text', 'string', '', true), f('position', 'integer', '')], returns: 'ChecklistItem' }),
-      ep('updateChecklistItem', 'PATCH', `${P}${T}/checklist/{itemId}`, 'Edit, tick or reorder an item', 'tasks:write', { returns: 'ChecklistItem' }),
+      ep('updateChecklistItem', 'PATCH', `${P}${T}/checklist/{itemId}`, 'Edit, tick or reorder an item', 'tasks:write', { body: [f('text', 'string', ''), f('done', 'boolean', ''), f('position', 'integer', ''), f('assigneeId', 'string | null', '`mem_` id.')], returns: 'ChecklistItem' }),
       ep('deleteChecklistItem', 'DELETE', `${P}${T}/checklist/{itemId}`, 'Delete an item', 'tasks:write', { status: 204 }),
       ep('listTaskAttachments', 'GET', `${P}${T}/attachments`, 'Files and links attached to a task', 'tasks:read', {
         description: 'Each has `type` (`FILE` or `LINK`), `url`, `name`, `file` and who added it: `addedById`, a user, or `addedByMemberId` when it came in an import under a temporary name.',
@@ -474,27 +501,20 @@ export const resources: Resource[] = [
         params: [q('from', 'date', '', true), q('to', 'date', '', true), q('include', 'string', '`events,tasks`. Default both.')],
       }),
       ep('listEvents', 'GET', `${P}/events`, 'List events', 'events:read', list({ params: [q('from', 'datetime', ''), q('to', 'datetime', ''), q('type', 'string', ''), q('attendeeId', 'string', '')], returns: 'Event[]' })),
-      ep('createEvent', 'POST', `${P}/events`, 'Create an event', 'events:write', {
+      ep('createEvent', 'POST', `${P}/events`, 'Create an event', 'events:write', { params: [dryRun],
         status: 201,
         body: [
           f('title', 'string', '', true),
-          f('type', 'string', 'Default `MEETING`.'),
           f('startsAt', 'datetime', '', true),
-          f('endsAt', 'datetime', ''),
-          f('allDay', 'boolean', ''),
-          f('description', 'string', ''),
-          f('location', 'string', ''),
-          f('recurrence', 'string', 'RRULE.'),
-          f('attendeeIds', 'string[]', ''),
-          f('linkedTaskIds', 'string[]', ''),
+          ...eventFields,
         ],
         bodyExample: { title: 'Sprint review', startsAt: '2026-12-23T10:00:00Z', endsAt: '2026-12-23T11:00:00Z', recurrence: 'FREQ=WEEKLY;BYDAY=WE' },
         returns: 'Event',
         flags: ['idempotent', 'dry-run'],
       }),
-      ep('getEvent', 'GET', `${P}/events/{eventId}`, 'Get an event', 'events:read', { returns: 'Event' }),
-      ep('updateEvent', 'PATCH', `${P}/events/{eventId}`, 'Update an event (`scope=this|following|all` for recurring)', 'events:write', { params: [ifMatch, q('scope', 'string', '')], returns: 'Event', flags: ['concurrency'] }),
-      ep('deleteEvent', 'DELETE', `${P}/events/{eventId}`, 'Delete an event', 'events:write', { params: [q('scope', 'string', '')], status: 204 }),
+      ep('getEvent', 'GET', `${P}/events/{eventId}`, 'Get an event', 'events:read', { params: [q('expand', 'string', '`rsvps`.')], returns: 'Event' }),
+      ep('updateEvent', 'PATCH', `${P}/events/{eventId}`, 'Update an event (`scope=this|following|all` for recurring)', 'events:write', { params: [ifMatch, ...eventScope, dryRun], body: [f('title', 'string', ''), f('startsAt', 'datetime', ''), ...eventFields], returns: 'Event', flags: ['concurrency', 'dry-run'] }),
+      ep('deleteEvent', 'DELETE', `${P}/events/{eventId}`, 'Delete an event', 'events:write', { params: [ifMatch, ...eventScope, dryRun], status: 204, flags: ['concurrency', 'dry-run'] }),
       ep('respondToEvent', 'POST', `${P}/events/{eventId}/rsvp`, 'Accept / decline / tentative', 'events:write', { body: [f('response', 'string', '`ACCEPTED`, `DECLINED`, `TENTATIVE`.', true)] }),
       ep('getIcsFeed', 'GET', `${P}/calendar.ics`, 'Subscribable iCalendar feed (token in query for calendar apps)', 'events:read', { params: [q('token', 'string', 'Feed token from `POST /me/calendar-feeds`.')] }),
       ep('createCalendarFeed', 'POST', '/me/calendar-feeds', 'Create a private ICS feed URL (one project or all)', 'events:read', { status: 201, body: [f('projectIds', 'string[]', '')] }),
@@ -562,7 +582,7 @@ export const resources: Resource[] = [
       ep('updateElement', 'PATCH', `${P}/blackboard/elements/{elementId}`, 'Edit content, geometry, link or reference of an element of any blackboard', 'blackboard:write', {
         params: [ifMatch],
         description: 'Geometry changes that would overlap other elements return 409.',
-        returns: 'BlackboardElement',
+        body: [f('text', 'string | null', ''), f('fileId', 'string', 'Another image or PDF, for those elements.'), f('url', 'string', 'For link and image elements.'), f('reference', 'object', '`{ type, id }`, for reference elements.'), f('row', 'integer', 'Always with `col`.'), f('col', 'integer', ''), f('width', 'integer', 'In cells.'), f('height', 'integer', 'In cells.')], returns: 'BlackboardElement',
         flags: ['concurrency'],
       }),
       ep('unstageElement', 'POST', `${P}/blackboard/elements/{elementId}/unstage`, 'Remove from the grid but keep it in the tray', 'blackboard:write', { returns: 'BlackboardElement' }),
@@ -583,7 +603,7 @@ export const resources: Resource[] = [
         status: 201,
         body: [
           f('files', 'object[]', '`{ path, content, encoding }`, with `encoding` `UTF8` (default) or `BASE64`.'),
-          f('fileId', 'string', 'Alternatively, a .zip or .css uploaded to `/files`.'),
+          f('fileId', 'string', 'Alternatively, a .zip or .css uploaded with `createUpload` or `/files`.'),
           f('name', 'string', 'Default: the one in theme.json.'),
           f('description', 'string', ''),
           f('activate', 'boolean', 'Default true.'),
@@ -611,7 +631,10 @@ export const resources: Resource[] = [
         description: 'Only who uploaded it, the leader, or members with `PROJECT_EDIT`. If it was active, the project goes back to the normal look.',
         status: 204,
       }),
-      ep('downloadTheme', 'GET', `${P}/themes/{themeId}/download`, 'Download the .zip of a theme', 'projects:read'),
+      ep('downloadTheme', 'GET', `${P}/themes/{themeId}/download`, 'Download the .zip of a theme', 'projects:read', {
+        description: 'Without a token, use the `downloadUrl` that `getTheme` returns.',
+        params: [q('expires', 'string', 'From `downloadUrl`.'), q('token', 'string', 'From `downloadUrl`.')],
+      }),
       ep('getThemeContent', 'GET', `${P}/themes/{themeId}/content`, 'What the web app loads to show a theme: checked CSS and all the files in Base64', 'projects:read'),
       ep('getActiveTheme', 'GET', `${P}/theme`, 'The theme the project shows now', 'projects:read', {
         responseExample: { activeThemeId: null, theme: null },
@@ -627,9 +650,41 @@ export const resources: Resource[] = [
     name: 'Files',
     description: 'Upload once, reference everywhere by `fileId`.',
     endpoints: [
-      ep('uploadFile', 'POST', '/files', 'Upload a file (multipart `file`, or JSON `{ url }` to import)', 'files:write', {
+      ep('createUpload', 'POST', '/files/uploads', 'Get a one-time address to upload a file to', 'files:write', {
+        description:
+          'For when the call itself cannot carry the file, as with MCP tools. Send the bytes as the body of a `PUT` to `uploadUrl`, without an Authorization header: `curl -T theme.zip "<uploadUrl>"`. The answer is the File, whose `id` is the `fileId` that other operations take. The address works once, for 15 minutes; anyone who has it can use it, so do not share it.',
         status: 201,
-        body: [f('file', 'binary', 'Multipart file.'), f('url', 'string', 'Alternatively, fetch from URL.'), f('projectId', 'string', 'Owner project (controls access).')],
+        body: [
+          f('name', 'string', 'File name, with its extension.', true),
+          f('mimeType', 'string', 'Default: the usual one for the extension.'),
+          f('projectId', 'string', 'Owner project (controls access). Without it, only you can read the file.'),
+          f('forImport', 'boolean', 'For `importProject`: up to 95 MB instead of 20, and deleted after 24 hours. Default false.'),
+        ],
+        bodyExample: { name: 'halloween.zip' },
+        responseExample: {
+          uploadUrl: 'https://<your-host>/api/v1/files/uploads/3f9c...',
+          method: 'PUT',
+          maxBytes: 20971520,
+          expiresAt: '2026-12-24T12:15:00Z',
+          example: "curl -T <path of the file> 'https://<your-host>/api/v1/files/uploads/3f9c...'",
+        },
+        flags: ['idempotent'],
+      }),
+      ep('uploadToLink', 'PUT', '/files/uploads/{token}', 'Upload the file to an address from `createUpload`', 'public', {
+        description: 'The body is the file itself. `403 invalid_upload_link` if the address expired or was used.',
+        status: 201,
+        returns: 'File',
+      }),
+      ep('uploadFile', 'POST', '/files', 'Upload a file (multipart `file`, or JSON with its `url` or `content`)', 'files:write', {
+        description: 'Up to 20 MB. `content` is meant for small files; for the rest use a form or `createUpload`.',
+        status: 201,
+        body: [
+          f('url', 'string', 'Public address to fetch it from.'),
+          f('content', 'string', 'Or the file itself, in Base64.'),
+          f('name', 'string', 'File name. Required with `content`.'),
+          f('mimeType', 'string', 'Default: the usual one for the extension.'),
+          f('projectId', 'string', 'Owner project (controls access).'),
+        ],
         returns: 'File',
         flags: ['idempotent'],
       }),
@@ -641,7 +696,10 @@ export const resources: Resource[] = [
         returns: 'File',
       }),
       ep('getFile', 'GET', '/files/{fileId}', 'File metadata and signed download URL', 'files:read', { returns: 'File' }),
-      ep('downloadFile', 'GET', '/files/{fileId}/content', 'Download the bytes (302 to signed URL)', 'files:read'),
+      ep('downloadFile', 'GET', '/files/{fileId}/content', 'Download the bytes', 'files:read', {
+        description: 'Without a token, use the `url` that `getFile` returns.',
+        params: [q('expires', 'string', 'From `url`.'), q('token', 'string', 'From `url`.')],
+      }),
       ep('deleteFile', 'DELETE', '/files/{fileId}', 'Delete a file and detach it everywhere', 'files:write', { status: 204 }),
       ep('listProjectFiles', 'GET', `${P}/files`, 'All files in a project', 'files:read', list({ params: [q('mimeType', 'string', 'Prefix match, e.g. `image/`.')], returns: 'File[]' })),
     ],
@@ -709,7 +767,7 @@ export const resources: Resource[] = [
         returns: 'Webhook (with secret)',
       }),
       ep('getWebhook', 'GET', '/webhooks/{webhookId}', 'Get a webhook', 'webhooks:manage', { returns: 'Webhook' }),
-      ep('updateWebhook', 'PATCH', '/webhooks/{webhookId}', 'Change URL, events, filters or pause it', 'webhooks:manage', { returns: 'Webhook' }),
+      ep('updateWebhook', 'PATCH', '/webhooks/{webhookId}', 'Change URL, events, filters or pause it', 'webhooks:manage', { body: [f('url', 'string', ''), f('events', 'string[]', 'Replaces them.'), f('projectIds', 'string[]', '`null` for all.'), f('description', 'string | null', ''), f('active', 'boolean', '`false` pauses it.')], returns: 'Webhook' }),
       ep('deleteWebhook', 'DELETE', '/webhooks/{webhookId}', 'Delete a webhook', 'webhooks:manage', { status: 204 }),
       ep('rotateWebhookSecret', 'POST', '/webhooks/{webhookId}/rotate-secret', 'New signing secret', 'webhooks:manage'),
       ep('pingWebhook', 'POST', '/webhooks/{webhookId}/ping', 'Send a test `ping` event', 'webhooks:manage'),

@@ -24,8 +24,11 @@ public class ThemeOps {
     private final Access access;
     private final ActivityService activity;
     private final LiveSync live;
+    private final FileStore fileStore;
 
-    public ThemeOps(ProjectThemeRepo themes, ProjectThemePackageRepo packages, Access access, ActivityService activity, LiveSync live) {
+    public ThemeOps(ProjectThemeRepo themes, ProjectThemePackageRepo packages, Access access, ActivityService activity, LiveSync live,
+                    FileStore fileStore) {
+        this.fileStore = fileStore;
         this.themes = themes;
         this.packages = packages;
         this.access = access;
@@ -40,6 +43,14 @@ public class ThemeOps {
     public ProjectTheme find(Project p, String themeId) {
         return themes.findById(Ids.dec(Ids.THEME, themeId)).filter(t -> t.projectId.equals(p.getId()))
                 .orElseThrow(() -> ApiException.notFound("Theme"));
+    }
+
+    /** For links signed by {@link FileStore#signature}, which need no caller. */
+    public ProjectTheme findSigned(String projectId, String themeId, String expires, String token) {
+        Long id = Ids.dec(Ids.THEME, themeId);
+        if (!fileStore.validSignature("theme:" + id, expires, token)) throw new ApiException(403, "invalid_signature", "The link is invalid or has expired");
+        Long project = Ids.dec(Ids.PROJECT, projectId);
+        return themes.findById(id).filter(t -> t.projectId.equals(project)).orElseThrow(() -> ApiException.notFound("Theme"));
     }
 
     /** The theme that is active, or null. */

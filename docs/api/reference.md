@@ -1,4 +1,4 @@
-# OurKanban API 1.5.0
+# OurKanban API 1.6.0
 
 > Available: every endpoint below is served at /api/v1.
 
@@ -55,7 +55,7 @@ A key never has more power than the user who owns it: the effective permission o
 | --- | --- |
 | `profile:read` / `profile:write` | Your own user profile, preferences and avatar |
 | `workgroups:read` / `workgroups:write` | Working groups, their members and invitations |
-| `projects:read` / `projects:write` | Projects, settings, themes, templates, export/import |
+| `projects:read` / `projects:write` | Projects, settings, themes, templates, export/import, and the arrangement of your personal space |
 | `members:read` / `members:write` | Project members, roles and permissions |
 | `tasks:read` / `tasks:write` | Columns, drawers, tasks, labels, comments, checklists, dependencies |
 | `events:read` / `events:write` | Calendar events and calendar feeds |
@@ -314,6 +314,10 @@ The API is designed so an LLM agent can operate a project safely with minimal co
 - **Attribute**: send `OurKanban-Agent: <agent name>/<version>` and optionally `OurKanban-Agent-Reason: <short why>`. Both are stored in the activity log so humans can see what the agent did and why.
 - **Batch** related changes with `POST /batch` (up to 50 operations, optionally atomic).
 - **Stay scoped**: create a dedicated API key restricted to one project and only the scopes the agent needs.
+
+### Sending files
+
+A tool call can only carry text, so to send a .zip, an image, a PDF or a project to import: call `createUpload` with the file `name`, send the bytes to the `uploadUrl` it returns (`curl -T theme.zip "<uploadUrl>"`), and pass the `id` of the answer as `fileId` to `createTheme`, `attachToTask`, `createBlackboardElement` or `importProject`. The address works once, for 15 minutes, and needs no token. An agent that cannot make HTTP requests can use `uploadFile` with a public `url`, or with `content` in Base64 for small files.
 
 ### MCP server
 
@@ -701,6 +705,7 @@ A theme uploaded to a project. Its files never change.
 | `overlay` | string | null | Page shown in front of the app. |
 | `preview` | string | null | Image of the theme. |
 | `files` | object[] | `{ path, mimeType, size }`. |
+| `downloadUrl` | string | Address of the .zip, valid for an hour without a token. |
 | `createdAt` | datetime | ISO 8601 UTC timestamp. |
 | `lastActivatedAt` | datetime | Last time it was chosen. |
 
@@ -828,7 +833,7 @@ Returns: `200`
 ```json
 {
   "name": "OurKanban API",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "openapi": "/api/v1/openapi.json",
   "mcp": "/api/v1/mcp",
   "docs": "/docs/api"
@@ -971,6 +976,12 @@ operationId: `updateApiKey` · scope: `keys:manage`
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `keyId` | path | string | yes | ID |
+| `name` | body | string |  |  |
+| `scopes` | body | string[] |  | Replaces them. |
+| `projectIds` | body | string[] |  | `null` for no restriction. |
+| `workGroupIds` | body | string[] |  | `null` for no restriction. |
+| `expiresAt` | body | datetime | null |  |  |
+| `ipAllowlist` | body | string[] |  | CIDR ranges. |
 
 Returns: `200` ApiKey
 
@@ -1075,8 +1086,12 @@ Returns: `204`
 
 #### `PUT /me/avatar`
 
-**Upload a profile picture (multipart `file`, PNG/JPEG/WebP, max 2 MB)**  
+**Upload a profile picture (multipart `file`, or JSON with a `fileId`; PNG/JPEG/WebP, max 2 MB)**  
 operationId: `uploadAvatar` · scope: `profile:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `fileId` | body | string | yes | An image uploaded to `/files`. |
 
 Returns: `200` User
 
@@ -1098,6 +1113,12 @@ Returns: `200`
 
 **Update preferences (theme, email digests, notification channels)**  
 operationId: `updatePreferences` · scope: `profile:write`
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `theme` | body | string |  | `LIGHT`, `DARK` or `SYSTEM`. |
+| `emailDigest` | body | string |  | `NONE`, `DAILY` or `WEEKLY`. |
+| `notifications` | body | object |  | Channels by kind: `{ "COMMENT": ["IN_APP", "EMAIL"] }`. |
 
 Returns: `200`
 
@@ -1161,7 +1182,7 @@ Returns: `200`
 #### `PUT /me/personal-space/layout`
 
 **Arrange your personal board**  
-operationId: `updatePersonalSpaceLayout` · scope: `profile:write`
+operationId: `updatePersonalSpaceLayout` · scope: `projects:write`
 
 Replaces the whole layout and returns the personal space. Columns that are repeated or not in your projects are left out.
 
@@ -1193,7 +1214,7 @@ Returns: `200`
 #### `DELETE /me/personal-space/layout`
 
 **Go back to the default arrangement**  
-operationId: `resetPersonalSpaceLayout` · scope: `profile:write`
+operationId: `resetPersonalSpaceLayout` · scope: `projects:write`
 
 Returns: `204`
 
@@ -1311,6 +1332,8 @@ operationId: `updateWorkGroup` · scope: `workgroups:write`
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `workGroupId` | path | string | yes | ID |
+| `name` | body | string |  |  |
+| `description` | body | string | null |  |  |
 
 Returns: `200` WorkGroup
 
@@ -1550,6 +1573,11 @@ operationId: `updateProject` · scope: `projects:write` · concurrency
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `name` | body | string |  |  |
+| `description` | body | string | null |  | Markdown. |
+| `color` | body | string | null |  | Like `#3b82f6`. |
+| `archived` | body | boolean |  |  |
+| `settings` | body | object |  | `{ defaultColumnId, wipLimitsEnabled, allowGuestComments, estimateUnit }`, with `estimateUnit` `POINTS` or `HOURS`. What you leave out does not change. |
 
 Returns: `200` Project
 
@@ -1725,7 +1753,8 @@ Only the group leader. With `dryRun=true` it answers `{ wouldCreate, people }`, 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `workGroupId` | path | string | yes | ID |
-| `fileId` | body | string | yes | A file uploaded with `/files/import` or `/files`. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+| `fileId` | body | string | yes | A file uploaded with `createUpload`, `/files/import` or `/files`. |
 | `source` | body | string | yes | `OURKANBAN`, `CSV`, `TRELLO`, `JIRA`. |
 | `name` | body | string |  | Name of the new project. Default: the one in the file. |
 | `people` | body | object |  | Which user of the group each person in the file is: `{ "mem_3": "usr_12" }`. The rest become temporary names. |
@@ -1894,6 +1923,7 @@ operationId: `updateMember` · scope: `members:write`
 | `projectId` | path | string | yes | ID |
 | `memberId` | path | string | yes | ID |
 | `displayName` | body | string |  |  |
+| `avatarUrl` | body | string | null |  | https address of an image. |
 | `roleIds` | body | string[] |  | Replaces the role set. |
 
 Returns: `200` Member
@@ -1909,6 +1939,7 @@ Only the group leader, and only for members with `placeholder: true`. Their task
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `memberId` | path | string | yes | ID |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
 | `toMemberId` | body | string | yes | Another member of the project. |
 
 Returns: `200`
@@ -1986,6 +2017,8 @@ operationId: `updateRole` · scope: `members:write`
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `roleId` | path | string | yes | ID |
+| `name` | body | string |  |  |
+| `permissions` | body | string[] |  | Replaces them. See `listPermissions`. |
 
 Returns: `200` Role
 
@@ -2055,6 +2088,11 @@ operationId: `updateColumn` · scope: `tasks:write` · concurrency
 | `projectId` | path | string | yes | ID |
 | `columnId` | path | string | yes | ID |
 | `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `name` | body | string |  |  |
+| `position` | body | integer |  | From 0. |
+| `color` | body | string | null |  | Like `#3b82f6`. |
+| `wipLimit` | body | integer | null |  |  |
+| `isDone` | body | boolean |  | Whether its tasks count as finished. |
 
 Returns: `200` Column
 
@@ -2222,16 +2260,19 @@ operationId: `createTask` · scope: `tasks:write` · idempotent, dry-run
 | `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
 | `title` | body | string | yes |  |
 | `columnId` | body | string |  | Default: project default column. |
-| `drawerId` | body | string | null |  | Default: no drawer. |
-| `description` | body | string |  | Markdown. |
-| `priority` | body | string |  | Default `MEDIUM`. |
-| `startDate` | body | date |  |  |
-| `endDate` | body | date |  |  |
-| `assigneeIds` | body | string[] |  |  |
-| `labelIds` | body | string[] |  |  |
+| `description` | body | string | null |  | Markdown. |
+| `priority` | body | string |  | `LOW`, `MEDIUM`, `HIGH` or `CRITICAL`. Default `MEDIUM`. |
+| `startDate` | body | date | null |  |  |
+| `endDate` | body | date | null |  | Not before `startDate`. |
+| `assigneeIds` | body | string[] |  | `mem_` ids. For now at most one; an empty list leaves it unassigned. |
+| `labelIds` | body | string[] |  | Replaces the labels. |
+| `drawerId` | body | string | null |  | `null` for no drawer. |
+| `estimate` | body | number | null |  | In the unit of the project settings. |
 | `position` | body | string | number |  | `top`, `bottom` or a fractional index. |
+| `beforeTaskId` | body | string |  | Place before this task. |
+| `afterTaskId` | body | string |  | Place after this task. |
+| `customFields` | body | object |  | Values by field `key`. |
 | `checklist` | body | string[] |  | Initial checklist items. |
-| `customFields` | body | object |  |  |
 
 Request example:
 ```json
@@ -2269,12 +2310,29 @@ Returns: `200` Task
 **Update any task field**  
 operationId: `updateTask` · scope: `tasks:write` · concurrency, dry-run
 
+Only the fields you send change. `null` clears a field.
+
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `taskId` | path | string | yes | ID |
 | `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
 | `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+| `title` | body | string |  |  |
+| `columnId` | body | string |  | Moves it to that column. |
+| `description` | body | string | null |  | Markdown. |
+| `priority` | body | string |  | `LOW`, `MEDIUM`, `HIGH` or `CRITICAL`. Default `MEDIUM`. |
+| `startDate` | body | date | null |  |  |
+| `endDate` | body | date | null |  | Not before `startDate`. |
+| `assigneeIds` | body | string[] |  | `mem_` ids. For now at most one; an empty list leaves it unassigned. |
+| `labelIds` | body | string[] |  | Replaces the labels. |
+| `drawerId` | body | string | null |  | `null` for no drawer. |
+| `estimate` | body | number | null |  | In the unit of the project settings. |
+| `position` | body | string | number |  | `top`, `bottom` or a fractional index. |
+| `beforeTaskId` | body | string |  | Place before this task. |
+| `afterTaskId` | body | string |  | Place after this task. |
+| `customFields` | body | object |  | Values by field `key`. |
+| `archived` | body | boolean |  |  |
 
 Request example:
 ```json
@@ -2380,6 +2438,7 @@ operationId: `bulkCreateTasks` · scope: `tasks:write` · bulk, idempotent, dry-
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
 | `tasks` | body | object[] | yes | Same shape as createTask. |
 | `atomic` | body | boolean |  | All or nothing. Default true. |
 
@@ -2393,6 +2452,7 @@ operationId: `bulkUpdateTasks` · scope: `tasks:write` · bulk, dry-run
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
 | `ids` | body | string[] |  | Task ids. |
 | `filter` | body | object |  | Same filters as listTasks. |
 | `patch` | body | object | yes | Fields to set, incl. `columnId` and `drawerId`. |
@@ -2420,6 +2480,7 @@ operationId: `bulkDeleteTasks` · scope: `tasks:write` · bulk, dry-run
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
 | `ids` | body | string[] | yes |  |
 
 Returns: `200`
@@ -2502,6 +2563,8 @@ operationId: `updateLabel` · scope: `tasks:write`
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `labelId` | path | string | yes | ID |
+| `name` | body | string |  |  |
+| `color` | body | string |  | Like `#3b82f6`. |
 
 Returns: `200` Label
 
@@ -2571,6 +2634,7 @@ operationId: `updateComment` · scope: `tasks:write`
 | `projectId` | path | string | yes | ID |
 | `taskId` | path | string | yes | ID |
 | `commentId` | path | string | yes | ID |
+| `body` | body | string | yes | Markdown. |
 
 Returns: `200` Comment
 
@@ -2651,6 +2715,10 @@ operationId: `updateChecklistItem` · scope: `tasks:write`
 | `projectId` | path | string | yes | ID |
 | `taskId` | path | string | yes | ID |
 | `itemId` | path | string | yes | ID |
+| `text` | body | string |  |  |
+| `done` | body | boolean |  |  |
+| `position` | body | integer |  |  |
+| `assigneeId` | body | string | null |  | `mem_` id. |
 
 Returns: `200` ChecklistItem
 
@@ -2816,16 +2884,17 @@ operationId: `createEvent` · scope: `events:write` · idempotent, dry-run
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
 | `title` | body | string | yes |  |
-| `type` | body | string |  | Default `MEETING`. |
 | `startsAt` | body | datetime | yes |  |
-| `endsAt` | body | datetime |  |  |
+| `type` | body | string |  | `MEETING`, `MILESTONE`, `DEADLINE`, `REMINDER` or `OTHER`. Default `MEETING`. |
+| `endsAt` | body | datetime | null |  | Not before `startsAt`. |
 | `allDay` | body | boolean |  |  |
-| `description` | body | string |  |  |
-| `location` | body | string |  |  |
-| `recurrence` | body | string |  | RRULE. |
-| `attendeeIds` | body | string[] |  |  |
-| `linkedTaskIds` | body | string[] |  |  |
+| `description` | body | string | null |  |  |
+| `location` | body | string | null |  |  |
+| `recurrence` | body | string | null |  | RRULE. |
+| `attendeeIds` | body | string[] |  | `mem_` ids. Replaces the list. |
+| `linkedTaskIds` | body | string[] |  | Replaces the list. |
 
 Request example:
 ```json
@@ -2848,33 +2917,49 @@ operationId: `getEvent` · scope: `events:read`
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `eventId` | path | string | yes | ID |
+| `expand` | query | string |  | `rsvps`. |
 
 Returns: `200` Event
 
 #### `PATCH /projects/{projectId}/events/{eventId}`
 
 **Update an event (`scope=this|following|all` for recurring)**  
-operationId: `updateEvent` · scope: `events:write` · concurrency
+operationId: `updateEvent` · scope: `events:write` · concurrency, dry-run
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `eventId` | path | string | yes | ID |
 | `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
-| `scope` | query | string |  |  |
+| `scope` | query | string |  | For recurring events: `this`, `following` or `all` (default). |
+| `occurrenceDate` | query | date |  | Which occurrence. Required with `this` and `following`. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
+| `title` | body | string |  |  |
+| `startsAt` | body | datetime |  |  |
+| `type` | body | string |  | `MEETING`, `MILESTONE`, `DEADLINE`, `REMINDER` or `OTHER`. Default `MEETING`. |
+| `endsAt` | body | datetime | null |  | Not before `startsAt`. |
+| `allDay` | body | boolean |  |  |
+| `description` | body | string | null |  |  |
+| `location` | body | string | null |  |  |
+| `recurrence` | body | string | null |  | RRULE. |
+| `attendeeIds` | body | string[] |  | `mem_` ids. Replaces the list. |
+| `linkedTaskIds` | body | string[] |  | Replaces the list. |
 
 Returns: `200` Event
 
 #### `DELETE /projects/{projectId}/events/{eventId}`
 
 **Delete an event**  
-operationId: `deleteEvent` · scope: `events:write`
+operationId: `deleteEvent` · scope: `events:write` · concurrency, dry-run
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `eventId` | path | string | yes | ID |
-| `scope` | query | string |  |  |
+| `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `scope` | query | string |  | For recurring events: `this`, `following` or `all` (default). |
+| `occurrenceDate` | query | date |  | Which occurrence. Required with `this` and `following`. |
+| `dryRun` | query | boolean |  | Validate and return the would-be result without persisting. |
 
 Returns: `204`
 
@@ -3210,6 +3295,14 @@ Geometry changes that would overlap other elements return 409.
 | `projectId` | path | string | yes | ID |
 | `elementId` | path | string | yes | ID |
 | `If-Match` | header | string |  | Current `version` (ETag) of the object. Mismatch returns 412. |
+| `text` | body | string | null |  |  |
+| `fileId` | body | string |  | Another image or PDF, for those elements. |
+| `url` | body | string |  | For link and image elements. |
+| `reference` | body | object |  | `{ type, id }`, for reference elements. |
+| `row` | body | integer |  | Always with `col`. |
+| `col` | body | integer |  |  |
+| `width` | body | integer |  | In cells. |
+| `height` | body | integer |  | In cells. |
 
 Returns: `200` BlackboardElement
 
@@ -3279,7 +3372,7 @@ As multipart with `file` (a .zip, or a single .css) and optional `name`, `descri
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `files` | body | object[] |  | `{ path, content, encoding }`, with `encoding` `UTF8` (default) or `BASE64`. |
-| `fileId` | body | string |  | Alternatively, a .zip or .css uploaded to `/files`. |
+| `fileId` | body | string |  | Alternatively, a .zip or .css uploaded with `createUpload` or `/files`. |
 | `name` | body | string |  | Default: the one in theme.json. |
 | `description` | body | string |  |  |
 | `activate` | body | boolean |  | Default true. |
@@ -3370,10 +3463,14 @@ Returns: `204`
 **Download the .zip of a theme**  
 operationId: `downloadTheme` · scope: `projects:read`
 
+Without a token, use the `downloadUrl` that `getTheme` returns.
+
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `themeId` | path | string | yes | ID |
+| `expires` | query | string |  | From `downloadUrl`. |
+| `token` | query | string |  | From `downloadUrl`. |
 
 Returns: `200`
 
@@ -3424,15 +3521,64 @@ Returns: `200`
 
 Upload once, reference everywhere by `fileId`.
 
-#### `POST /files`
+#### `POST /files/uploads`
 
-**Upload a file (multipart `file`, or JSON `{ url }` to import)**  
-operationId: `uploadFile` · scope: `files:write` · idempotent
+**Get a one-time address to upload a file to**  
+operationId: `createUpload` · scope: `files:write` · idempotent
+
+For when the call itself cannot carry the file, as with MCP tools. Send the bytes as the body of a `PUT` to `uploadUrl`, without an Authorization header: `curl -T theme.zip "<uploadUrl>"`. The answer is the File, whose `id` is the `fileId` that other operations take. The address works once, for 15 minutes; anyone who has it can use it, so do not share it.
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
-| `file` | body | binary |  | Multipart file. |
-| `url` | body | string |  | Alternatively, fetch from URL. |
+| `name` | body | string | yes | File name, with its extension. |
+| `mimeType` | body | string |  | Default: the usual one for the extension. |
+| `projectId` | body | string |  | Owner project (controls access). Without it, only you can read the file. |
+| `forImport` | body | boolean |  | For `importProject`: up to 95 MB instead of 20, and deleted after 24 hours. Default false. |
+
+Request example:
+```json
+{
+  "name": "halloween.zip"
+}
+```
+
+Returns: `201`
+```json
+{
+  "uploadUrl": "https://<your-host>/api/v1/files/uploads/3f9c...",
+  "method": "PUT",
+  "maxBytes": 20971520,
+  "expiresAt": "2026-12-24T12:15:00Z",
+  "example": "curl -T <path of the file> 'https://<your-host>/api/v1/files/uploads/3f9c...'"
+}
+```
+
+#### `PUT /files/uploads/{token}`
+
+**Upload the file to an address from `createUpload`**  
+operationId: `uploadToLink` · scope: `public`
+
+The body is the file itself. `403 invalid_upload_link` if the address expired or was used.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `token` | path | string | yes | ID |
+
+Returns: `201` File
+
+#### `POST /files`
+
+**Upload a file (multipart `file`, or JSON with its `url` or `content`)**  
+operationId: `uploadFile` · scope: `files:write` · idempotent
+
+Up to 20 MB. `content` is meant for small files; for the rest use a form or `createUpload`.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `url` | body | string |  | Public address to fetch it from. |
+| `content` | body | string |  | Or the file itself, in Base64. |
+| `name` | body | string |  | File name. Required with `content`. |
+| `mimeType` | body | string |  | Default: the usual one for the extension. |
 | `projectId` | body | string |  | Owner project (controls access). |
 
 Returns: `201` File
@@ -3463,12 +3609,16 @@ Returns: `200` File
 
 #### `GET /files/{fileId}/content`
 
-**Download the bytes (302 to signed URL)**  
+**Download the bytes**  
 operationId: `downloadFile` · scope: `files:read`
+
+Without a token, use the `url` that `getFile` returns.
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `fileId` | path | string | yes | ID |
+| `expires` | query | string |  | From `url`. |
+| `token` | query | string |  | From `url`. |
 
 Returns: `200`
 
@@ -3752,6 +3902,11 @@ operationId: `updateWebhook` · scope: `webhooks:manage`
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `webhookId` | path | string | yes | ID |
+| `url` | body | string |  |  |
+| `events` | body | string[] |  | Replaces them. |
+| `projectIds` | body | string[] |  | `null` for all. |
+| `description` | body | string | null |  |  |
+| `active` | body | boolean |  | `false` pauses it. |
 
 Returns: `200` Webhook
 

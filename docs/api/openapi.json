@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OurKanban API",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "description": "Available: every endpoint below is served at /api/v1."
   },
   "servers": [
@@ -1001,6 +1001,10 @@
             },
             "description": "`{ path, mimeType, size }`."
           },
+          "downloadUrl": {
+            "type": "string",
+            "description": "Address of the .zip, valid for an hour without a token."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -1282,7 +1286,7 @@
               "application/json": {
                 "example": {
                   "name": "OurKanban API",
-                  "version": "1.5.0",
+                  "version": "1.6.0",
                   "openapi": "/api/v1/openapi.json",
                   "mcp": "/api/v1/mcp",
                   "docs": "/docs/api"
@@ -1662,6 +1666,55 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Replaces them."
+                  },
+                  "projectIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "`null` for no restriction."
+                  },
+                  "workGroupIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "`null` for no restriction."
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": ""
+                  },
+                  "ipAllowlist": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "CIDR ranges."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -2064,7 +2117,7 @@
     "/me/avatar": {
       "put": {
         "operationId": "uploadAvatar",
-        "summary": "Upload a profile picture (multipart `file`, PNG/JPEG/WebP, max 2 MB)",
+        "summary": "Upload a profile picture (multipart `file`, or JSON with a `fileId`; PNG/JPEG/WebP, max 2 MB)",
         "tags": [
           "Me & users"
         ],
@@ -2082,6 +2135,24 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fileId"
+                ],
+                "properties": {
+                  "fileId": {
+                    "type": "string",
+                    "description": "An image uploaded to `/files`."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -2153,6 +2224,30 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "theme": {
+                    "type": "string",
+                    "description": "`LIGHT`, `DARK` or `SYSTEM`."
+                  },
+                  "emailDigest": {
+                    "type": "string",
+                    "description": "`NONE`, `DAILY` or `WEEKLY`."
+                  },
+                  "notifications": {
+                    "type": "object",
+                    "description": "Channels by kind: `{ \"COMMENT\": [\"IN_APP\", \"EMAIL\"] }`."
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2329,7 +2424,7 @@
         "security": [
           {
             "bearer": [
-              "profile:write"
+              "projects:write"
             ]
           }
         ],
@@ -2394,7 +2489,7 @@
         "security": [
           {
             "bearer": [
-              "profile:write"
+              "projects:write"
             ]
           }
         ],
@@ -2842,6 +2937,26 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": ""
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -3820,6 +3935,38 @@
           "default": {
             "$ref": "#/components/responses/Problem"
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "Markdown."
+                  },
+                  "color": {
+                    "type": "string",
+                    "description": "Like `#3b82f6`."
+                  },
+                  "archived": {
+                    "type": "boolean",
+                    "description": ""
+                  },
+                  "settings": {
+                    "type": "object",
+                    "description": "`{ defaultColumnId, wipLimitsEnabled, allowGuestComments, estimateUnit }`, with `estimateUnit` `POINTS` or `HOURS`. What you leave out does not change."
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "delete": {
@@ -4317,6 +4464,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "security": [
@@ -4350,7 +4506,7 @@
                 "properties": {
                   "fileId": {
                     "type": "string",
-                    "description": "A file uploaded with `/files/import` or `/files`."
+                    "description": "A file uploaded with `createUpload`, `/files/import` or `/files`."
                   },
                   "source": {
                     "type": "string",
@@ -4936,6 +5092,10 @@
                     "type": "string",
                     "description": ""
                   },
+                  "avatarUrl": {
+                    "type": "string",
+                    "description": "https address of an image."
+                  },
                   "roleIds": {
                     "type": "array",
                     "items": {
@@ -5034,6 +5194,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -5256,6 +5425,29 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Replaces them. See `listPermissions`."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -5502,6 +5694,38 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "position": {
+                    "type": "integer",
+                    "description": "From 0."
+                  },
+                  "color": {
+                    "type": "string",
+                    "description": "Like `#3b82f6`."
+                  },
+                  "wipLimit": {
+                    "type": "integer",
+                    "description": ""
+                  },
+                  "isDone": {
+                    "type": "boolean",
+                    "description": "Whether its tasks count as finished."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -6224,17 +6448,13 @@
                     "type": "string",
                     "description": "Default: project default column."
                   },
-                  "drawerId": {
-                    "type": "string",
-                    "description": "Default: no drawer."
-                  },
                   "description": {
                     "type": "string",
                     "description": "Markdown."
                   },
                   "priority": {
                     "type": "string",
-                    "description": "Default `MEDIUM`."
+                    "description": "`LOW`, `MEDIUM`, `HIGH` or `CRITICAL`. Default `MEDIUM`."
                   },
                   "startDate": {
                     "type": "string",
@@ -6244,24 +6464,44 @@
                   "endDate": {
                     "type": "string",
                     "format": "date",
-                    "description": ""
+                    "description": "Not before `startDate`."
                   },
                   "assigneeIds": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     },
-                    "description": ""
+                    "description": "`mem_` ids. For now at most one; an empty list leaves it unassigned."
                   },
                   "labelIds": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     },
-                    "description": ""
+                    "description": "Replaces the labels."
+                  },
+                  "drawerId": {
+                    "type": "string",
+                    "description": "`null` for no drawer."
+                  },
+                  "estimate": {
+                    "type": "number",
+                    "description": "In the unit of the project settings."
                   },
                   "position": {
                     "description": "`top`, `bottom` or a fractional index."
+                  },
+                  "beforeTaskId": {
+                    "type": "string",
+                    "description": "Place before this task."
+                  },
+                  "afterTaskId": {
+                    "type": "string",
+                    "description": "Place after this task."
+                  },
+                  "customFields": {
+                    "type": "object",
+                    "description": "Values by field `key`."
                   },
                   "checklist": {
                     "type": "array",
@@ -6269,10 +6509,6 @@
                       "type": "string"
                     },
                     "description": "Initial checklist items."
-                  },
-                  "customFields": {
-                    "type": "object",
-                    "description": ""
                   }
                 }
               },
@@ -6346,6 +6582,7 @@
       "patch": {
         "operationId": "updateTask",
         "summary": "Update any task field",
+        "description": "Only the fields you send change. `null` clears a field.",
         "tags": [
           "Tasks"
         ],
@@ -6402,6 +6639,89 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "columnId": {
+                    "type": "string",
+                    "description": "Moves it to that column."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "Markdown."
+                  },
+                  "priority": {
+                    "type": "string",
+                    "description": "`LOW`, `MEDIUM`, `HIGH` or `CRITICAL`. Default `MEDIUM`."
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "format": "date",
+                    "description": ""
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Not before `startDate`."
+                  },
+                  "assigneeIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "`mem_` ids. For now at most one; an empty list leaves it unassigned."
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Replaces the labels."
+                  },
+                  "drawerId": {
+                    "type": "string",
+                    "description": "`null` for no drawer."
+                  },
+                  "estimate": {
+                    "type": "number",
+                    "description": "In the unit of the project settings."
+                  },
+                  "position": {
+                    "description": "`top`, `bottom` or a fractional index."
+                  },
+                  "beforeTaskId": {
+                    "type": "string",
+                    "description": "Place before this task."
+                  },
+                  "afterTaskId": {
+                    "type": "string",
+                    "description": "Place after this task."
+                  },
+                  "customFields": {
+                    "type": "object",
+                    "description": "Values by field `key`."
+                  },
+                  "archived": {
+                    "type": "boolean",
+                    "description": ""
+                  }
+                }
+              },
+              "example": {
+                "priority": "CRITICAL",
+                "endDate": null
+              }
+            }
           }
         }
       },
@@ -6804,6 +7124,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "security": [
@@ -6865,6 +7194,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -6941,6 +7279,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -7289,6 +7636,26 @@
           "default": {
             "$ref": "#/components/responses/Problem"
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "color": {
+                    "type": "string",
+                    "description": "Like `#3b82f6`."
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "delete": {
@@ -7596,6 +7963,24 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "description": "Markdown."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -7912,6 +8297,34 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "done": {
+                    "type": "boolean",
+                    "description": ""
+                  },
+                  "position": {
+                    "type": "integer",
+                    "description": ""
+                  },
+                  "assigneeId": {
+                    "type": "string",
+                    "description": "`mem_` id."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -8545,6 +8958,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "security": [
@@ -8580,19 +9002,19 @@
                     "type": "string",
                     "description": ""
                   },
-                  "type": {
-                    "type": "string",
-                    "description": "Default `MEETING`."
-                  },
                   "startsAt": {
                     "type": "string",
                     "format": "date-time",
                     "description": ""
                   },
+                  "type": {
+                    "type": "string",
+                    "description": "`MEETING`, `MILESTONE`, `DEADLINE`, `REMINDER` or `OTHER`. Default `MEETING`."
+                  },
                   "endsAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": ""
+                    "description": "Not before `startsAt`."
                   },
                   "allDay": {
                     "type": "boolean",
@@ -8615,14 +9037,14 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": ""
+                    "description": "`mem_` ids. Replaces the list."
                   },
                   "linkedTaskIds": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     },
-                    "description": ""
+                    "description": "Replaces the list."
                   }
                 }
               },
@@ -8657,6 +9079,15 @@
             "name": "eventId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "required": false,
+            "description": "`rsvps`.",
             "schema": {
               "type": "string"
             }
@@ -8714,9 +9145,28 @@
             "name": "scope",
             "in": "query",
             "required": false,
-            "description": "",
+            "description": "For recurring events: `this`, `following` or `all` (default).",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "occurrenceDate",
+            "in": "query",
+            "required": false,
+            "description": "Which occurrence. Required with `this` and `following`.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -8728,7 +9178,8 @@
           }
         ],
         "x-flags": [
-          "concurrency"
+          "concurrency",
+          "dry-run"
         ],
         "responses": {
           "200": {
@@ -8736,6 +9187,66 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": ""
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "`MEETING`, `MILESTONE`, `DEADLINE`, `REMINDER` or `OTHER`. Default `MEETING`."
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Not before `startsAt`."
+                  },
+                  "allDay": {
+                    "type": "boolean",
+                    "description": ""
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "location": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "recurrence": {
+                    "type": "string",
+                    "description": "RRULE."
+                  },
+                  "attendeeIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "`mem_` ids. Replaces the list."
+                  },
+                  "linkedTaskIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Replaces the list."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -8763,12 +9274,40 @@
             }
           },
           {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Current `version` (ETag) of the object. Mismatch returns 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "scope",
             "in": "query",
             "required": false,
-            "description": "",
+            "description": "For recurring events: `this`, `following` or `all` (default).",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "occurrenceDate",
+            "in": "query",
+            "required": false,
+            "description": "Which occurrence. Required with `this` and `following`.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "description": "Validate and return the would-be result without persisting.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -8778,6 +9317,10 @@
               "events:write"
             ]
           }
+        ],
+        "x-flags": [
+          "concurrency",
+          "dry-run"
         ],
         "responses": {
           "204": {
@@ -10156,6 +10699,50 @@
           "default": {
             "$ref": "#/components/responses/Problem"
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "fileId": {
+                    "type": "string",
+                    "description": "Another image or PDF, for those elements."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "For link and image elements."
+                  },
+                  "reference": {
+                    "type": "object",
+                    "description": "`{ type, id }`, for reference elements."
+                  },
+                  "row": {
+                    "type": "integer",
+                    "description": "Always with `col`."
+                  },
+                  "col": {
+                    "type": "integer",
+                    "description": ""
+                  },
+                  "width": {
+                    "type": "integer",
+                    "description": "In cells."
+                  },
+                  "height": {
+                    "type": "integer",
+                    "description": "In cells."
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "delete": {
@@ -10408,7 +10995,7 @@
                   },
                   "fileId": {
                     "type": "string",
-                    "description": "Alternatively, a .zip or .css uploaded to `/files`."
+                    "description": "Alternatively, a .zip or .css uploaded with `createUpload` or `/files`."
                   },
                   "name": {
                     "type": "string",
@@ -10650,6 +11237,7 @@
       "get": {
         "operationId": "downloadTheme",
         "summary": "Download the .zip of a theme",
+        "description": "Without a token, use the `downloadUrl` that `getTheme` returns.",
         "tags": [
           "Project themes"
         ],
@@ -10666,6 +11254,24 @@
             "name": "themeId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expires",
+            "in": "query",
+            "required": false,
+            "description": "From `downloadUrl`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "description": "From `downloadUrl`.",
             "schema": {
               "type": "string"
             }
@@ -10823,10 +11429,113 @@
         }
       }
     },
+    "/files/uploads": {
+      "post": {
+        "operationId": "createUpload",
+        "summary": "Get a one-time address to upload a file to",
+        "description": "For when the call itself cannot carry the file, as with MCP tools. Send the bytes as the body of a `PUT` to `uploadUrl`, without an Authorization header: `curl -T theme.zip \"<uploadUrl>\"`. The answer is the File, whose `id` is the `fileId` that other operations take. The address works once, for 15 minutes; anyone who has it can use it, so do not share it.",
+        "tags": [
+          "Files"
+        ],
+        "parameters": [],
+        "security": [
+          {
+            "bearer": [
+              "files:write"
+            ]
+          }
+        ],
+        "x-flags": [
+          "idempotent"
+        ],
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "example": {
+                  "uploadUrl": "https://<your-host>/api/v1/files/uploads/3f9c...",
+                  "method": "PUT",
+                  "maxBytes": 20971520,
+                  "expiresAt": "2026-12-24T12:15:00Z",
+                  "example": "curl -T <path of the file> 'https://<your-host>/api/v1/files/uploads/3f9c...'"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "File name, with its extension."
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "description": "Default: the usual one for the extension."
+                  },
+                  "projectId": {
+                    "type": "string",
+                    "description": "Owner project (controls access). Without it, only you can read the file."
+                  },
+                  "forImport": {
+                    "type": "boolean",
+                    "description": "For `importProject`: up to 95 MB instead of 20, and deleted after 24 hours. Default false."
+                  }
+                }
+              },
+              "example": {
+                "name": "halloween.zip"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files/uploads/{token}": {
+      "put": {
+        "operationId": "uploadToLink",
+        "summary": "Upload the file to an address from `createUpload`",
+        "description": "The body is the file itself. `403 invalid_upload_link` if the address expired or was used.",
+        "tags": [
+          "Files"
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "201": {
+            "description": "File"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/files": {
       "post": {
         "operationId": "uploadFile",
-        "summary": "Upload a file (multipart `file`, or JSON `{ url }` to import)",
+        "summary": "Upload a file (multipart `file`, or JSON with its `url` or `content`)",
+        "description": "Up to 20 MB. `content` is meant for small files; for the rest use a form or `createUpload`.",
         "tags": [
           "Files"
         ],
@@ -10856,14 +11565,21 @@
                 "type": "object",
                 "required": [],
                 "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary",
-                    "description": "Multipart file."
-                  },
                   "url": {
                     "type": "string",
-                    "description": "Alternatively, fetch from URL."
+                    "description": "Public address to fetch it from."
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "Or the file itself, in Base64."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "File name. Required with `content`."
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "description": "Default: the usual one for the extension."
                   },
                   "projectId": {
                     "type": "string",
@@ -10981,7 +11697,8 @@
     "/files/{fileId}/content": {
       "get": {
         "operationId": "downloadFile",
-        "summary": "Download the bytes (302 to signed URL)",
+        "summary": "Download the bytes",
+        "description": "Without a token, use the `url` that `getFile` returns.",
         "tags": [
           "Files"
         ],
@@ -10990,6 +11707,24 @@
             "name": "fileId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expires",
+            "in": "query",
+            "required": false,
+            "description": "From `url`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "description": "From `url`.",
             "schema": {
               "type": "string"
             }
@@ -12164,6 +12899,44 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Replaces them."
+                  },
+                  "projectIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "`null` for all."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "active": {
+                    "type": "boolean",
+                    "description": "`false` pauses it."
+                  }
+                }
+              }
+            }
           }
         }
       },

@@ -45,7 +45,7 @@ public class PersonalSpaceApiController {
     }
 
     @PutMapping("/layout")
-    @RequireScope("profile:write")
+    @RequireScope("projects:write")
     public Map<String, Object> saveLayout(@RequestBody(required = false) JsonNode body) {
         Patch b = new Patch(body);
         List<Patch> lanes = b.objList("lanes");
@@ -57,7 +57,7 @@ public class PersonalSpaceApiController {
     }
 
     @DeleteMapping("/layout")
-    @RequireScope("profile:write")
+    @RequireScope("projects:write")
     public ResponseEntity<Void> resetLayout() {
         space.resetLayout(username());
         return ResponseEntity.noContent().build();

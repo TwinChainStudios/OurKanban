@@ -7,6 +7,8 @@ import com.twinchainstudios.ourkanban.api.core.J;
 import com.twinchainstudios.ourkanban.api.model.StoredFile;
 import com.twinchainstudios.ourkanban.api.repo.StoredFileRepo;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedOutputStream;
@@ -88,7 +90,7 @@ public class FileStore {
             f.ownerUserId = ownerUserId;
             f.projectId = projectId;
             f.name = sanitize(name);
-            f.mimeType = mimeType == null || mimeType.isBlank() ? "application/octet-stream" : mimeType;
+            f.mimeType = mimeType == null || mimeType.isBlank() ? guessType(name) : mimeType;
             f.size = Files.size(target);
             f.storagePath = key;
             f.sha256 = HexFormat.of().formatHex(sha256.digest());
@@ -154,6 +156,10 @@ public class FileStore {
         repo.delete(f);
     }
 
+    private static String guessType(String name) {
+        return MediaTypeFactory.getMediaType(name).map(MediaType::toString).orElse("application/octet-stream");
+    }
+
     private static String sanitize(String name) {
         if (name == null || name.isBlank()) return "file";
         String n = name.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_");
@@ -161,22 +167,27 @@ public class FileStore {
     }
 
     public String signedUrl(StoredFile f) {
-        long expires = Instant.now().plusSeconds(3600).getEpochSecond();
-        return "/api/v1/files/" + Ids.enc(Ids.FILE, f.id) + "/content?expires=" + expires + "&token=" + sign(f.id, expires);
+        return "/api/v1/files/" + Ids.enc(Ids.FILE, f.id) + "/content?" + signature("file:" + f.id);
     }
 
-    public boolean validSignature(Long fileId, String expires, String token) {
+    /** The query that lets a link to {@code subject} (such as "file:12") be downloaded for an hour without a token. */
+    public String signature(String subject) {
+        long expires = Instant.now().plusSeconds(3600).getEpochSecond();
+        return "expires=" + expires + "&token=" + sign(subject, expires);
+    }
+
+    public boolean validSignature(String subject, String expires, String token) {
         if (expires == null || token == null) return false;
         try {
             long exp = Long.parseLong(expires);
-            return exp > Instant.now().getEpochSecond() && Hashing.safeEquals(sign(fileId, exp), token);
+            return exp > Instant.now().getEpochSecond() && Hashing.safeEquals(sign(subject, exp), token);
         } catch (NumberFormatException e) {
             return false;
         }
     }
 
-    private String sign(Long fileId, long expires) {
-        return Hashing.hmacSha256Hex(signingSecret, "file:" + fileId + ":" + expires).substring(0, 32);
+    private String sign(String subject, long expires) {
+        return Hashing.hmacSha256Hex(signingSecret, subject + ":" + expires).substring(0, 32);
     }
 
     public Map<String, Object> view(StoredFile f) {
