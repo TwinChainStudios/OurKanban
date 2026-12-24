@@ -6,6 +6,7 @@ import com.twinchainstudios.ourkanban.api.repo.*;
 import com.twinchainstudios.ourkanban.model.domain.*;
 import com.twinchainstudios.ourkanban.repository.domain.DashboardColumnRepository;
 import com.twinchainstudios.ourkanban.repository.domain.ProjectMemberRepository;
+import com.twinchainstudios.ourkanban.repository.domain.TaskDrawerRepository;
 import com.twinchainstudios.ourkanban.repository.domain.TaskRepository;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +20,7 @@ public class TaskOps {
 
     private final TaskRepository tasks;
     private final DashboardColumnRepository columns;
+    private final TaskDrawerRepository drawers;
     private final ProjectMemberRepository members;
     private final TaskExtRepo taskExt;
     private final LabelRepo labels;
@@ -37,13 +39,14 @@ public class TaskOps {
     private final CustomFields customFields;
     @org.springframework.beans.factory.annotation.Autowired private EventTaskLinkRepo links;
 
-    public TaskOps(TaskRepository tasks, DashboardColumnRepository columns, ProjectMemberRepository members,
+    public TaskOps(TaskRepository tasks, DashboardColumnRepository columns, TaskDrawerRepository drawers, ProjectMemberRepository members,
                    TaskExtRepo taskExt, LabelRepo labels, TaskLabelRepo taskLabels, ChecklistRepo checklist,
                    CommentRepo comments, DependencyRepo dependencies, WatcherRepo watchers, AttachmentRepo attachments,
                    TrashRepo trash, Views views, Access access, ActivityService activity, LiveSync live,
                    Notifier notifier, CustomFields customFields) {
         this.tasks = tasks;
         this.columns = columns;
+        this.drawers = drawers;
         this.members = members;
         this.taskExt = taskExt;
         this.labels = labels;
@@ -83,6 +86,17 @@ public class TaskOps {
                 .orElseThrow(() -> field == null ? ApiException.notFound("Column") : ApiException.invalid(field, "not_found", "refers to a column that is not in this project"));
     }
 
+    public TaskDrawer drawer(Project p, Long drawerId, String field) {
+        return drawers.findByIdAndProjectId(drawerId, p.getId())
+                .orElseThrow(() -> field == null ? ApiException.notFound("Drawer") : ApiException.invalid(field, "not_found", "refers to a drawer that is not in this project"));
+    }
+
+    /** The drawer named by the body's {@code drawerId}, or null for none. */
+    private TaskDrawer drawer(Project p, Patch b) {
+        Long id = b.id("drawerId", Ids.DRAWER);
+        return id == null ? null : drawer(p, id, "drawerId");
+    }
+
     public DashboardColumn defaultColumn(Project p) {
         Object def = views.settings(p).get("defaultColumnId");
         if (def instanceof String s) {
@@ -110,6 +124,7 @@ public class TaskOps {
         t.setPriority(prio == null ? TaskPriority.MEDIUM : prio);
         DashboardColumn col = b.has("columnId") && !b.isNull("columnId") ? column(p, b.id("columnId", Ids.COLUMN), "columnId") : defaultColumn(p);
         t.setColumn(col);
+        t.setDrawer(drawer(p, b));
         t.setStartDate(b.date("startDate"));
         t.setEndDate(b.date("endDate"));
         checkDates(t.getStartDate(), t.getEndDate());
@@ -232,6 +247,11 @@ public class TaskOps {
             ProjectMember a = assignee(p, b);
             d.put("assigneeIds", previousAssignee == null ? null : Ids.enc(Ids.MEMBER, previousAssignee.getId()), a == null ? null : Ids.enc(Ids.MEMBER, a.getId()));
             t.setAssignee(a);
+        }
+        if (b.has("drawerId")) {
+            TaskDrawer v = drawer(p, b);
+            d.put("drawerId", t.getDrawer() == null ? null : Ids.enc(Ids.DRAWER, t.getDrawer().getId()), v == null ? null : Ids.enc(Ids.DRAWER, v.getId()));
+            t.setDrawer(v);
         }
         if (b.has("estimate")) { Double v = b.num("estimate"); d.put("estimate", e.estimate, v); e.estimate = v; }
         if (b.has("customFields")) {
@@ -384,12 +404,14 @@ public class TaskOps {
         if (colId == null || columns.findById(colId).filter(c -> c.getProject().getId().equals(p.getId())).isEmpty()) {
             task.put("columnId", Ids.enc(Ids.COLUMN, defaultColumn(p).getId()));
         }
+        Long drawerId = Ids.tryDec(Ids.DRAWER, (String) task.get("drawerId"));
+        if (drawerId == null || drawers.findByIdAndProjectId(drawerId, p.getId()).isEmpty()) task.remove("drawerId");
         List<String> labelIds = ((List<String>) task.getOrDefault("labelIds", List.of())).stream()
                 .filter(l -> labels.findById(Ids.tryDec(Ids.LABEL, l)).isPresent()).toList();
         List<String> assignees = ((List<String>) task.getOrDefault("assigneeIds", List.of())).stream()
                 .filter(a -> members.findById(Ids.tryDec(Ids.MEMBER, a)).filter(m -> m.getProject().getId().equals(p.getId())).isPresent()).toList();
         Map<String, Object> body = J.obj("title", task.get("title"), "description", task.get("description"),
-                "priority", task.get("priority"), "columnId", task.get("columnId"), "startDate", task.get("startDate"),
+                "priority", task.get("priority"), "columnId", task.get("columnId"), "drawerId", task.get("drawerId"), "startDate", task.get("startDate"),
                 "endDate", task.get("endDate"), "assigneeIds", assignees, "labelIds", labelIds, "estimate", task.get("estimate"),
                 "position", task.get("position"));
         Task t = create(p, Patch.of(body));

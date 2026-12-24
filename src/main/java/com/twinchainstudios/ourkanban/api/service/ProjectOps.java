@@ -7,6 +7,7 @@ import com.twinchainstudios.ourkanban.dto.domain.projects.CreateProjectRequest;
 import com.twinchainstudios.ourkanban.model.domain.*;
 import com.twinchainstudios.ourkanban.repository.domain.*;
 import com.twinchainstudios.ourkanban.service.domain.ProjectService;
+import com.twinchainstudios.ourkanban.service.domain.TaskDrawerService;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -40,6 +41,7 @@ public class ProjectOps {
     private final ProjectRepository projects;
     private final WorkGroupRepository groups;
     private final DashboardColumnRepository columns;
+    private final TaskDrawerService drawers;
     private final LabelRepo labels;
     private final TemplateRepo templates;
     private final ChecklistRepo checklist;
@@ -60,7 +62,7 @@ public class ProjectOps {
     private final ActivityService activity;
 
     public ProjectOps(ProjectService projectService, ProjectRepository projects, WorkGroupRepository groups,
-                      DashboardColumnRepository columns, LabelRepo labels, TemplateRepo templates, ChecklistRepo checklist,
+                      DashboardColumnRepository columns, TaskDrawerService drawers, LabelRepo labels, TemplateRepo templates, ChecklistRepo checklist,
                       CommentRepo comments, TaskLabelRepo taskLabels, EventRepository eventRepo, BlackboardOps blackboards,
                       BlackboardElementRepository elements, StoredFileRepo files, ActivityRepo activityRepo, Views views,
                       Access access, RoleOps roles, TaskOps taskOps, EventOps eventOps, CustomFields customFields,
@@ -69,6 +71,7 @@ public class ProjectOps {
         this.projects = projects;
         this.groups = groups;
         this.columns = columns;
+        this.drawers = drawers;
         this.labels = labels;
         this.templates = templates;
         this.checklist = checklist;
@@ -220,6 +223,7 @@ public class ProjectOps {
         project.put("structure", structure(p));
         out.put("project", project);
         out.put("columns", columns.findByProjectIdOrderByPositionAscIdAsc(p.getId()).stream().map(c -> views.column(c, views.doneColumnIds(p))).toList());
+        out.put("drawers", views.drawers(p));
         out.put("labels", labels.findByProjectIdOrderByName(p.getId()).stream().map(views::label).toList());
         out.put("members", p.getMembers().stream().map(views::member).toList());
         if (include.isEmpty() || include.contains("tasks")) {
@@ -289,11 +293,16 @@ public class ProjectOps {
 
     /** A parsed import: what will be created. */
     public record ImportPlan(String name, Map<String, Object> structure, List<Map<String, Object>> tasks,
-                             List<Map<String, Object>> events, List<Map<String, Object>> blackboards) {
+                             List<Map<String, Object>> events, List<Map<String, Object>> blackboards,
+                             List<Map<String, Object>> drawers) {
+        ImportPlan(String name, Map<String, Object> structure, List<Map<String, Object>> tasks) {
+            this(name, structure, tasks, List.of(), List.of(), List.of());
+        }
+
         public Map<String, Object> summary() {
             return J.obj("name", name, "columns", ((List<?>) structure.getOrDefault("columns", List.of())).size(),
                     "labels", ((List<?>) structure.getOrDefault("labels", List.of())).size(),
-                    "tasks", tasks.size(), "events", events.size(), "blackboards", blackboards.size(),
+                    "tasks", tasks.size(), "drawers", drawers.size(), "events", events.size(), "blackboards", blackboards.size(),
                     "blackboardElements", blackboards.stream().mapToInt(b -> elementsOf(b).size()).sum());
         }
     }
@@ -325,7 +334,8 @@ public class ProjectOps {
                 return new ImportPlan(nameOverride != null ? nameOverride : (String) project.get("name"), structure,
                         (List<Map<String, Object>>) data.getOrDefault("tasks", List.of()),
                         (List<Map<String, Object>>) data.getOrDefault("events", List.of()),
-                        blackboards);
+                        blackboards,
+                        (List<Map<String, Object>>) data.getOrDefault("drawers", List.of()));
             }
             case "TRELLO" -> {
                 Object parsed = views.readJson(text);
@@ -359,7 +369,7 @@ public class ProjectOps {
                             "checklistItems", checks.getOrDefault((String) card.get("id"), List.of())));
                 }
                 return new ImportPlan(nameOverride != null ? nameOverride : Objects.toString(board.get("name"), "Trello import"),
-                        J.obj("columns", cols, "labels", lbls), tasks, List.of(), List.of());
+                        J.obj("columns", cols, "labels", lbls), tasks);
             }
             case "CSV", "JIRA" -> {
                 List<List<String>> rows = Csv.parse(text);
@@ -393,7 +403,7 @@ public class ProjectOps {
                 List<Object> cols = colNames.stream().map(n -> (Object) J.obj("id", "name:" + n, "name", n)).toList();
                 List<Object> lbls = labelNames.stream().map(n -> (Object) J.obj("id", "name:" + n, "name", n, "color", "#a3a3a3")).toList();
                 return new ImportPlan(nameOverride != null ? nameOverride : (source.equals("JIRA") ? "Jira import" : "CSV import"),
-                        J.obj("columns", cols, "labels", lbls), tasks, List.of(), List.of());
+                        J.obj("columns", cols, "labels", lbls), tasks);
             }
             default -> throw ApiException.invalid("source", "enum", "must be OURKANBAN, CSV, TRELLO or JIRA");
         }
@@ -467,12 +477,19 @@ public class ProjectOps {
         Long firstCol = created.isEmpty() ? null : created.get(0).getId();
 
         if (include.isEmpty() || include.contains("tasks")) {
+            Map<String, Long> drawerMap = new HashMap<>();
+            for (Map<String, Object> d : plan.drawers()) {
+                Patch b = Patch.of(d);
+                TaskDrawer drawer = drawers.create(p, b.requireStr("name"), b.date("startDate"), b.date("endDate"));
+                if (d.get("id") != null) drawerMap.put(d.get("id").toString(), drawer.getId());
+            }
             for (Map<String, Object> t : plan.tasks()) {
                 Long colId = colMap.getOrDefault(Objects.toString(t.get("columnId"), ""), firstCol);
                 List<String> labelIds = ((List<Object>) t.getOrDefault("labelIds", List.of())).stream()
                         .map(x -> labelMap.get(x.toString())).filter(Objects::nonNull).map(id -> Ids.enc(Ids.LABEL, id)).toList();
                 Map<String, Object> body = J.obj("title", t.get("title"), "description", t.get("description"),
                         "priority", t.get("priority"), "columnId", colId == null ? null : Ids.enc(Ids.COLUMN, colId),
+                        "drawerId", Ids.enc(Ids.DRAWER, drawerMap.get(Objects.toString(t.get("drawerId"), ""))),
                         "startDate", t.get("startDate"), "endDate", t.get("endDate"), "labelIds", labelIds,
                         "estimate", t.get("estimate"));
                 Task task = taskOps.create(p, Patch.of(body));

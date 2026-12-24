@@ -1,6 +1,7 @@
 /** Turns what the server sends, over REST or live, into the tasks and events the views show. */
 
 import type { EventDto, TaskDto } from '@/components/webSockets/useStomp'
+import type { Drawer } from '@app-types/drawer'
 import type { CalendarEvent } from '@components/board/CalendarView'
 import type { Priority, Task } from '@components/board/KanbanView'
 
@@ -9,6 +10,7 @@ export function taskFromDto(dto: TaskDto): Task {
     id: String(dto.id),
     projectId: dto.projectId,
     columnId: dto.columnId != null ? Number(dto.columnId) : -1,
+    drawerId: dto.drawerId ?? null,
     title: String(dto.title || ''),
     description: String(dto.description || ''),
     startDate: dto.startDate ? String(dto.startDate) : '',
@@ -49,6 +51,14 @@ export function applyTaskMessage(tasks: Task[], dto: TaskDto): Task[] {
     moverName: beingMoved ? dto.moverName : undefined,
   }
   return index === -1 ? [...tasks, task] : tasks.map((t, i) => (i === index ? task : t))
+}
+
+/** The tasks after the project's drawers change: the ones of a drawer that is gone are in none. */
+export function releaseTasks(tasks: Task[], projectId: number, drawers: Drawer[]): Task[] {
+  const ids = new Set(drawers.map((drawer) => drawer.id))
+  return tasks.map((task) =>
+    task.projectId === projectId && task.drawerId != null && !ids.has(task.drawerId) ? { ...task, drawerId: null } : task,
+  )
 }
 
 export function eventFromDto(dto: EventDto): CalendarEvent {

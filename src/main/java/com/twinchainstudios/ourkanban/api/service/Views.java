@@ -344,6 +344,36 @@ public class Views {
                 "version", e.revision);
     }
 
+    // ---------- drawers ----------
+
+    public Map<String, Object> drawer(TaskDrawer d) {
+        return drawer(d, doneColumnIds(d.getProject()));
+    }
+
+    /** A project's drawers in order. */
+    public List<Map<String, Object>> drawers(Project p) {
+        Set<Long> done = doneColumnIds(p);
+        return p.getDrawers().stream()
+                .sorted(Comparator.comparingInt(TaskDrawer::getPosition).thenComparing(TaskDrawer::getId))
+                .map(d -> drawer(d, done)).toList();
+    }
+
+    private Map<String, Object> drawer(TaskDrawer d, Set<Long> doneColumns) {
+        List<Task> inside = d.getProject().getTasks().stream()
+                .filter(t -> t.getDrawer() != null && t.getDrawer().getId().equals(d.getId())).toList();
+        return J.obj(
+                "id", Ids.enc(Ids.DRAWER, d.getId()),
+                "name", d.getName(),
+                "position", d.getPosition(),
+                "startDate", d.getStartDate(),
+                "endDate", d.getEndDate(),
+                "taskCount", inside.size(),
+                "doneCount", inside.stream().filter(t -> t.getColumn() != null && doneColumns.contains(t.getColumn().getId())).count(),
+                "version", d.getVersion(),
+                "createdAt", d.getCreatedAt(),
+                "updatedAt", d.getUpdatedAt());
+    }
+
     // ---------- tasks ----------
 
     public Map<String, Object> task(Task t) {
@@ -383,6 +413,7 @@ public class Views {
                     "number", e.number,
                     "projectId", Ids.enc(Ids.PROJECT, t.getProject().getId()),
                     "columnId", t.getColumn() == null ? null : Ids.enc(Ids.COLUMN, t.getColumn().getId()),
+                    "drawerId", t.getDrawer() == null ? null : Ids.enc(Ids.DRAWER, t.getDrawer().getId()),
                     "position", e.position,
                     "title", t.getTitle(),
                     "description", t.getDescription(),
