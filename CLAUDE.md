@@ -18,6 +18,16 @@ The same goes the other way: renaming or removing something removes it everywher
 
 Design decisions of the API are in `docs/api/README.md`.
 
+### The exception: what the connector must not do
+
+Decided by the owner of the project. It is not a gap, so do not "fix" it. Apps connected with OAuth, such as Claude, cannot:
+
+- delete or move projects, or delete or transfer groups (`admin`)
+- change the account: username, password, profile picture, preferences, sessions, deletion (`profile:write`, `admin`)
+- manage API keys, connected apps or webhooks (`keys:manage`, `webhooks:manage`)
+
+These are still in the API and its docs, for API keys that were given those scopes. The limit is `Scopes.expandForApp`, and `ApiParityTest.connectedAppsCannotDoTheseOnPurpose` has the exact list. Change it only if the owner asks for it in so many words.
+
 ## Checks
 
 - Backend: `mvn -B verify` (H2 in memory, no setup needed)

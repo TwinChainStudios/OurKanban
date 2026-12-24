@@ -2,6 +2,7 @@ package com.twinchainstudios.ourkanban.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.twinchainstudios.ourkanban.api.core.RequireScope;
+import com.twinchainstudios.ourkanban.api.core.Scopes;
 import com.twinchainstudios.ourkanban.api.web.MetaController;
 import com.twinchainstudios.ourkanban.model.auth.User;
 import org.junit.jupiter.api.Test;
@@ -233,5 +234,23 @@ class ApiParityTest extends ApiTestSupport {
         // The protocol itself, streams, and binary bodies or answers, which have a tool that gives a link or an id.
         assertThat(missing).containsExactlyInAnyOrder("mcpEndpoint", "batch", "streamEvents", "getOpenApi", "getIcsFeed",
                 "downloadFile", "uploadToLink", "uploadImportFile", "getThemeContent", "downloadTheme");
+    }
+
+    /** The one exception to parity, decided by the project's owner. Do not shorten this list to make the connector do more. */
+    @Test
+    void connectedAppsCannotDoTheseOnPurpose() throws Exception {
+        Set<String> app = Scopes.expandForApp(List.of("read", "write"));
+        Set<String> refused = new TreeSet<>();
+        operations().values().forEach(o -> {
+            String scope = o.path("security").path(0).path("bearer").path(0).asText("public");
+            if (!Scopes.satisfies(app, scope)) refused.add(o.path("operationId").asText());
+        });
+        assertThat(refused).containsExactlyInAnyOrder(
+                "deleteProject", "moveProject", "deleteWorkGroup", "transferWorkGroup",
+                "updateMe", "changePassword", "uploadAvatar", "deleteAvatar", "updatePreferences", "revokeAllSessions", "deleteMe", "cancelAccountDeletion",
+                "listApiKeys", "createApiKey", "getApiKey", "updateApiKey", "rotateApiKey", "revokeApiKey", "getApiKeyUsage",
+                "listOAuthGrants", "revokeOAuthGrant",
+                "listWebhooks", "createWebhook", "getWebhook", "updateWebhook", "deleteWebhook", "rotateWebhookSecret", "pingWebhook",
+                "listDeliveries", "redeliver");
     }
 }
