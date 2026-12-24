@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -90,21 +91,24 @@ public class FilesController {
         return ResponseEntity.status(201).body(created(f, p));
     }
 
-    /** Owner, or a member of the file's project, can see a file. */
-    private StoredFile visible(String fileId) {
-        StoredFile f = files.findById(Ids.dec(Ids.FILE, fileId)).orElseThrow(() -> ApiException.notFound("File"));
-        if (f.projectId != null) {
-            access.projectById(f.projectId, "PROJECT_VIEW");
-        } else if (!f.ownerUserId.equals(access.ctx().userId)) {
-            throw ApiException.notFound("File");
+    /** The body is the file itself: these can be much bigger than what a form upload may have. */
+    @PostMapping("/files/import")
+    @RequireScope("files:write")
+    public ResponseEntity<Object> uploadForImport(@RequestParam(required = false) String name, HttpServletRequest req) throws IOException {
+        InputStream in = req.getInputStream();
+        StoredFile f = store.storeTemporary(out -> FileStore.copy(in, out, FileStore.MAX_PROJECT_BYTES),
+                name == null || name.isBlank() ? "project.json" : name, "application/octet-stream", access.ctx().userId);
+        if (f.size == 0) {
+            store.discard(f);
+            throw ApiException.invalid("body", "empty", "the file is empty");
         }
-        return f;
+        return ResponseEntity.status(201).body(store.view(f));
     }
 
     @GetMapping("/files/{fileId}")
     @RequireScope("files:read")
     public Map<String, Object> get(@PathVariable String fileId) {
-        StoredFile f = visible(fileId);
+        StoredFile f = access.file(fileId);
         Map<String, Object> m = store.view(f);
         m.put("attachedTo", attachments.findByFileId(f.id).stream().map(a -> Ids.enc(Ids.TASK, a.taskId)).toList());
         return m;
@@ -123,7 +127,7 @@ public class FilesController {
             ApiContext c = ApiContext.current();
             if (c == null) throw new ApiException(401, "unauthenticated", "Pass a signed link or an Authorization header");
             c.requireScope("files:read");
-            f = visible(fileId);
+            f = access.file(fileId);
         }
         String etag = "\"" + f.sha256 + "\"";
         if (etag.equals(req.getHeader("If-None-Match"))) return ResponseEntity.status(304).eTag(etag).build();
@@ -143,7 +147,7 @@ public class FilesController {
     @DeleteMapping("/files/{fileId}")
     @RequireScope("files:write")
     public ResponseEntity<Void> delete(@PathVariable String fileId) {
-        StoredFile f = visible(fileId);
+        StoredFile f = access.file(fileId);
         boolean own = f.ownerUserId.equals(access.ctx().userId);
         Project p = f.projectId == null ? null : access.projectById(f.projectId, "PROJECT_VIEW");
         if (!own && p != null && !p.getWorkGroup().isLeader(access.ctx().userId) && !access.has(p, "PROJECT_EDIT")) {

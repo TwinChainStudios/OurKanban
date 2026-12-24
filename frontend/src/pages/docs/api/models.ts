@@ -97,10 +97,11 @@ export const models: Model[] = [
   },
   {
     name: 'Member',
-    description: 'A user\'s membership in a project.',
+    description: 'A user\'s membership in a project, or a temporary name: someone an imported project mentions who has no account here.',
     fields: [
       f('id', 'string', '`mem_` id.'),
-      f('user', 'PublicUser', ''),
+      f('user', 'PublicUser | null', '`null` for a temporary name.'),
+      f('placeholder', 'boolean', 'Whether it is a temporary name. It can be the author or assignee of things, but has no roles or permissions. The leader can give what it has to a member with `assignTemporaryName`.'),
       f('displayName', 'string', 'Per-project display name.'),
       f('avatarUrl', 'string | null', 'Per-project avatar override.'),
       f('roleIds', 'string[]', ''),
@@ -335,6 +336,7 @@ export const models: Model[] = [
       f('url', 'string', 'Download URL (short-lived signed URL for private files).'),
       f('thumbnailUrl', 'string | null', ''),
       ts('createdAt'),
+      ts('expiresAt', 'When it will be deleted, for exports and files uploaded to import. Attaching it to a task keeps it. `null` for the rest.'),
     ],
   },
   {
@@ -402,7 +404,7 @@ export const models: Model[] = [
       f('kind', 'string', '`EXPORT`, `IMPORT`, `DUPLICATE`, `BULK`.'),
       f('status', 'string', '`QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`.'),
       f('progress', 'number', '0-1.'),
-      f('result', 'object | null', 'e.g. `{ fileId }` or `{ projectId }`.'),
+      f('result', 'object | null', 'e.g. `{ fileId, file, omittedFiles }` or `{ projectId, warnings }`.'),
       f('error', 'Problem | null', ''),
       ts('createdAt'),
       ts('finishedAt'),

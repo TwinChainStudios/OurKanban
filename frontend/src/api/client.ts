@@ -69,6 +69,21 @@ export function apiDelete<TResponse>(path: string, body?: unknown): Promise<TRes
   return request<TResponse>(path, 'DELETE', body)
 }
 
+/** Sends the file as the whole body, for endpoints that take more than a form upload may have. */
+export async function apiSendFile<TResponse>(path: string, file: File): Promise<TResponse> {
+  const token = getToken()
+  const res = await fetch(`${API_PREFIX}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: file,
+  })
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => null)
+    throw new Error(errorBody?.detail ?? `Request failed with status ${res.status}`)
+  }
+  return res.json() as Promise<TResponse>
+}
+
 /** Downloads a file that needs the session, which a plain link would not send. */
 export async function apiDownload(path: string, fileName: string): Promise<void> {
   const token = getToken()

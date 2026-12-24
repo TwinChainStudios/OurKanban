@@ -55,8 +55,9 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             ApiPaths.problem(response, 400, "bad_request", "Idempotency-Key must be 1-255 characters");
             return;
         }
-        boolean multipart = request.getContentType() != null && request.getContentType().startsWith("multipart/");
-        byte[] body = multipart ? new byte[0] : StreamUtils.copyToByteArray(request.getInputStream());
+        boolean upload = ApiPaths.path(request).equals("/v1/files/import")
+                || request.getContentType() != null && request.getContentType().startsWith("multipart/");
+        byte[] body = upload ? new byte[0] : StreamUtils.copyToByteArray(request.getInputStream());
         String hash = Hashing.sha256(request.getMethod() + " " + ApiPaths.path(request) + "?" + request.getQueryString() + "\n"
                 + new String(body, StandardCharsets.UTF_8));
 
@@ -95,7 +96,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             return;
         }
 
-        HttpServletRequest replayable = multipart ? request : new CachedBodyRequest(request, body);
+        HttpServletRequest replayable = upload ? request : new CachedBodyRequest(request, body);
         ContentCachingResponseWrapper wrapped = new ContentCachingResponseWrapper(response);
         boolean ok = false;
         try {

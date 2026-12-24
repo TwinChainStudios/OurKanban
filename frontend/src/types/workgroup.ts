@@ -3,6 +3,8 @@ export interface ProjectSummary {
   name: string
   workGroupId: number
   isLeader: boolean
+  /** An import left names in it that nobody has been given yet. */
+  hasTemporaryNames: boolean
 }
 
 export interface ProjectDetails extends ProjectSummary {
@@ -13,6 +15,8 @@ export interface Member {
   id: number
   username: string
   profilePicture: string | null
+  /** A temporary name from an import: someone without an account. */
+  placeholder?: boolean
 }
 
 export interface WorkGroup {

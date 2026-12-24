@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Iterator;
+import java.util.Optional;
 
 @Service
 public class BlackboardImageStorageService {
@@ -58,6 +59,15 @@ public class BlackboardImageStorageService {
         }
 
         return "/uploads/blackboard/" + filename;
+    }
+
+    /** The stored file behind a "/uploads/blackboard/..." address (image, PDF or thumbnail), if it is one of ours. */
+    public Optional<Path> find(String url) {
+        String prefix = "/uploads/blackboard/";
+        if (url == null || !url.startsWith(prefix)) return Optional.empty();
+        String filename = url.substring(prefix.length());
+        if (!filename.matches("[A-Za-z0-9._-]+")) return Optional.empty();
+        return Optional.of(Path.of(uploadDir, filename)).filter(Files::isRegularFile);
     }
 
     public void delete(Long elementId) {

@@ -209,7 +209,7 @@ public class MeController {
         List<Task> mine = new ArrayList<>();
         Map<Long, Set<Long>> done = new HashMap<>();
         for (var m : members.findAll()) {
-            if (!m.getUser().getId().equals(access.ctx().userId)) continue;
+            if (!m.belongsTo(access.ctx().userId)) continue;
             Project p = m.getProject();
             if (!access.canSee(p) || (onlyProject != null && !onlyProject.equals(p.getId()))) continue;
             Set<Long> doneCols = done.computeIfAbsent(p.getId(), k -> views.doneColumnIds(p));

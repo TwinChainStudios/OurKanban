@@ -27,12 +27,12 @@ public class ThemesController {
 
     private final Access access;
     private final ThemeOps themes;
-    private final ProjectOps projects;
+    private final FileStore fileStore;
 
-    public ThemesController(Access access, ThemeOps themes, ProjectOps projects) {
+    public ThemesController(Access access, ThemeOps themes, FileStore fileStore) {
         this.access = access;
         this.themes = themes;
-        this.projects = projects;
+        this.fileStore = fileStore;
     }
 
     @GetMapping("/themes")
@@ -64,8 +64,9 @@ public class ThemesController {
         Patch b = new Patch(body);
         ThemePackage content;
         if (b.str("fileId") != null) {
-            StoredFile f = projects.readableFile(b.str("fileId"));
-            content = ThemePackage.read(projects.fileContent(f), f.name);
+            StoredFile f = access.file(b.str("fileId"));
+            if (f.size > ThemePackage.MAX_BYTES) throw new ApiException(413, "payload_too_large", "Themes can have at most 10 MB");
+            content = ThemePackage.read(fileStore.read(f), f.name);
         } else {
             List<Patch> files = b.has("files") ? b.objList("files") : null;
             if (files == null || files.isEmpty()) throw ApiException.invalid("files", "required", "or fileId is required");

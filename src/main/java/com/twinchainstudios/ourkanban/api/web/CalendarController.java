@@ -220,7 +220,7 @@ public class CalendarController {
             List<String> allowed = J.csv(feed.projectIds);
             if (!allowed.isEmpty() && !allowed.contains(Ids.enc(Ids.PROJECT, id))) throw ApiException.notFound("Project");
             p = projects.findById(id).orElseThrow(() -> ApiException.notFound("Project"));
-            boolean member = p.getWorkGroup().isLeader(feed.userId) || p.getMembers().stream().anyMatch(m -> m.getUser().getId().equals(feed.userId));
+            boolean member = p.getWorkGroup().isLeader(feed.userId) || p.getMembers().stream().anyMatch(m -> m.belongsTo(feed.userId));
             if (!member) throw ApiException.notFound("Project");
         } else {
             ApiContext c = ApiContext.current();

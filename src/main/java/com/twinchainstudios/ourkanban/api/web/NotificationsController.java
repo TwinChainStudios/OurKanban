@@ -140,7 +140,7 @@ public class NotificationsController {
             boolean byRole = m.getRoles().stream().anyMatch(r -> roleSet.contains(r.getId()));
             if (all || byRole || memberIds.contains(m.getId())) recipients.add(m);
         }
-        recipients.removeIf(m -> m.getId().equals(author.getId()));
+        recipients.removeIf(m -> m.isPlaceholder() || m.getId().equals(author.getId()));
 
         Announcement a = new Announcement();
         a.projectId = p.getId();

@@ -567,7 +567,7 @@ public class BlackboardController {
     public ResponseEntity<Void> delete(@PathVariable String projectId, @PathVariable String elementId) {
         Project p = locked(projectId);
         BlackboardElement el = element(p, elementId);
-        boolean creator = el.getCreator() != null && el.getCreator().getUser().getId().equals(access.ctx().userId);
+        boolean creator = el.getCreator() != null && el.getCreator().belongsTo(access.ctx().userId);
         if (!creator && !p.getWorkGroup().isLeader(access.ctx().userId) && !access.has(p, "PROJECT_EDIT")) {
             throw ApiException.forbidden("Only the creator, the group leader or project editors can delete this element");
         }

@@ -19,7 +19,7 @@ export const guides: Guide[] = [
             ['Format', 'JSON (`application/json`), UTF-8, camelCase keys'],
             ['Auth', 'API key or OAuth access token in `Authorization: Bearer ...`'],
             ['Machine-readable spec', '`GET /api/v1/openapi.json` (OpenAPI 3.1) and the Markdown / OpenAPI export on this page'],
-            ['Status', 'Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB.'],
+            ['Status', 'Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB, or 95 MB for projects to import.'],
           ],
         },
       },
@@ -280,6 +280,7 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
         list: [
           '**Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.',
           '**WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` or `/drawers` (the ordered list, after any change to it), `/events`, `/theme` (`{ activeThemeId }`), `/blackboards` or `/blackboards/live`.',
+          'Your own personal space sends `/topic/users/{userId}/personal-space`: `PROJECTS` when the projects you are in change, and `LAYOUT` when you rearrange it in another tab.',
           '`/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.',
           'Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.',
         ],
@@ -354,6 +355,66 @@ const stop = theme.on('task-moved', ({ column, from, done, priority }) => { /* .
       },
       {
         p: 'Read it at project, working-group or user level (`GET /projects/{projectId}/activity`, ...). Members need the `ACTIVITY_VIEW` permission; API keys need `activity:read`. Retention is 365 days, exportable through `POST /projects/{projectId}/exports`.',
+      },
+    ],
+  },
+  {
+    id: 'export-import',
+    title: 'Export & import',
+    blocks: [
+      {
+        p: 'A project can be downloaded as one JSON file and imported into another working group, account or server. In the web app: "Export" in the menu of a project, and "Import" in a working group you lead. With the API:',
+      },
+      {
+        lang: 'bash',
+        code: `# 1. Export: poll the job until SUCCEEDED, then download result.file.url
+curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/exports \\
+  -H "Authorization: Bearer $OKB_KEY" -H "Content-Type: application/json" -d '{"format":"JSON"}'
+
+# 2. Upload it wherever you want the project
+curl -X POST "https://<other-host>/api/v1/files/import?name=project.json" \\
+  -H "Authorization: Bearer $OTHER_KEY" -H "Content-Type: application/octet-stream" --data-binary @project.json
+
+# 3. See what it has and who is in it, then import it
+curl -X POST "https://<other-host>/api/v1/workgroups/wg_2/imports?dryRun=true" \\
+  -H "Authorization: Bearer $OTHER_KEY" -H "Content-Type: application/json" -d '{"fileId":"fil_31","source":"OURKANBAN"}'`,
+      },
+      { h: 'People' },
+      {
+        p: 'Nobody needs an account where a project is imported. Each person the file mentions becomes a temporary name (`placeholder: true`), so authors, assignees and comments read as they did. Pass `people` to say which of them are users of the group: the dry run suggests those with the same username, but does not assume it. Later, the leader can give a temporary name, with all it has, to a member: `POST /projects/{projectId}/members/{memberId}/assign`.',
+      },
+      { h: 'The file' },
+      {
+        p: 'Objects look as they do in this API. Ids only mean something inside the file; importing gives everything a new one. New fields can be added without changing `format`, so ignore the ones you do not know.',
+      },
+      {
+        lang: 'json',
+        code: `{
+  "format": "ourkanban/v2",
+  "exportedAt": "2026-12-24T09:00:00Z",
+  "project": { "name": "Website relaunch", "description": null, "color": "#3b82f6",
+               "structure": { "roles": [], "customFields": [], "settings": {} } },
+  "columns": [ { "id": "col_1", "name": "To do", "isDone": false } ],
+  "drawers": [ { "id": "drw_1", "name": "Sprint 1", "startDate": "2026-12-21", "endDate": "2027-01-04" } ],
+  "labels": [ { "id": "lbl_1", "name": "bug", "color": "#ef4444" } ],
+  "members": [ { "id": "mem_1", "displayName": "Ana", "username": "ana", "placeholder": false, "roles": ["Admin"] } ],
+  "tasks": [ { "id": "tsk_1", "number": 1, "title": "Fix login bug", "columnId": "col_1", "drawerId": "drw_1",
+               "authorId": "mem_1", "assigneeIds": ["mem_1"], "labelIds": ["lbl_1"], "blockedBy": [],
+               "checklistItems": [], "comments": [], "attachments": [ { "fileId": "fil_1" } ], "watcherIds": [] } ],
+  "events": [], "blackboards": [], "announcements": [], "themes": [],
+  "files": [ { "id": "fil_1", "name": "log.txt", "mimeType": "text/plain", "size": 2, "data": "aGk=" } ]
+}`,
+      },
+      {
+        list: [
+          '`files` holds images, PDFs, attachments and the packages of themes in base64.',
+          'Imported themes are checked like an upload and none is active, whichever was. Activate one with `PUT /projects/{projectId}/theme`.',
+          'Never in the file: email addresses, API keys, webhooks, the trash, and announcements sent only to some people.',
+          'Roles are imported, but nobody gets one because of what a file says: members start with the default ones.',
+          'The activity log is only exported if asked for, and never imported.',
+          'Values that make no sense are left out and reported in `warnings`; a file that cannot be read fails with `422`.',
+          'Files exported before this version (`ourkanban/v1`) can still be imported. At most 10,000 tasks, 10,000 events and 500 people.',
+        ],
       },
     ],
   },

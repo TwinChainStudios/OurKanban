@@ -37,7 +37,7 @@ public class ActivityService {
             "project.created", "project.updated", "project.deleted", "project.archived", "project.unarchived",
             "project.moved", "project.duplicated", "project.exported", "project.imported", "project.template_saved",
             "project.custom_fields_updated",
-            "member.added", "member.updated", "member.removed", "member.left",
+            "member.added", "member.updated", "member.assigned", "member.removed", "member.left",
             "role.created", "role.updated", "role.deleted",
             "column.created", "column.updated", "column.deleted", "column.reordered",
             "drawer.created", "drawer.updated", "drawer.deleted", "drawer.reordered", "blackboard.reordered",

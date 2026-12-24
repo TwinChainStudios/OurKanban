@@ -2,10 +2,8 @@ package com.twinchainstudios.ourkanban.api;
 
 import com.twinchainstudios.ourkanban.api.core.ApiException;
 import com.twinchainstudios.ourkanban.api.service.ThemeCss;
-import com.twinchainstudios.ourkanban.api.service.ThemeOps;
 import com.twinchainstudios.ourkanban.api.service.ThemePackage;
 import com.twinchainstudios.ourkanban.model.auth.User;
-import com.twinchainstudios.ourkanban.model.domain.Project;
 import com.twinchainstudios.ourkanban.repository.domain.ProjectRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,7 +26,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 class ThemesTest extends ApiTestSupport {
 
-    @Autowired ThemeOps themeOps;
     @Autowired ProjectRepository projects;
     @Autowired TransactionTemplate tx;
 
@@ -144,27 +141,6 @@ class ThemesTest extends ApiTestSupport {
         assertThat(call(other, "DELETE", path, null).status()).isEqualTo(403);
         assertThat(call(auth, "DELETE", "/v1/projects/" + prj + "/themes/" + theirs.str("/id"), null).status()).isEqualTo(204);
         assertThat(call(key(member, "read"), "PUT", "/v1/projects/" + prj + "/theme", "{\"themeId\":null}").status()).isEqualTo(403);
-    }
-
-    @Test
-    void exportedThemesComeBackInactive() throws Exception {
-        User u = user("xena");
-        String auth = jwt(u);
-        String from = project(auth, "From"), to = project(auth, "To");
-        call(auth, "POST", "/v1/projects/" + from + "/themes", cssTheme("Old", "a{color:red}"));
-        call(auth, "POST", "/v1/projects/" + from + "/themes", cssTheme("New", "a{color:blue}"));
-        tx.executeWithoutResult(s -> {
-            Project source = projects.findById(Long.valueOf(from.substring(4))).orElseThrow();
-            Project target = projects.findById(Long.valueOf(to.substring(4))).orElseThrow();
-            List<Map<String, Object>> exported = themeOps.exportThemes(source);
-            assertThat(exported).extracting(m -> m.get("active")).containsExactly(false, true);
-            exported.forEach(m -> m.put("createdAt", m.get("createdAt").toString())); // as in JSON
-            themeOps.importThemes(target, exported);
-        });
-        Res list = call(auth, "GET", "/v1/projects/" + to + "/themes", null);
-        assertThat(list.str("/data/0/name")).isEqualTo("New");
-        assertThat(list.str("/data/0/uploadedBy")).isEqualTo(u.getUsername());
-        assertThat(call(auth, "GET", "/v1/projects/" + to + "/theme", null).body().get("activeThemeId").isNull()).isTrue();
     }
 
     // ---------- what a package may contain ----------

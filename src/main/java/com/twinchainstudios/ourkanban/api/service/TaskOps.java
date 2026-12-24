@@ -194,7 +194,7 @@ public class TaskOps {
     }
 
     private void notifyAssigned(Project p, Task t, TaskExt e) {
-        notifier.notify(t.getAssignee().getUser().getId(), access.ctx().userId, "ASSIGNED",
+        notifier.notify(t.getAssignee().accountId(), access.ctx().userId, "ASSIGNED",
                 "You were assigned " + label(t, e), null, p.getId(), "TASK", Ids.enc(Ids.TASK, t.getId()));
     }
 

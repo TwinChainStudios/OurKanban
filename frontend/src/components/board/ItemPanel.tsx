@@ -3,6 +3,7 @@ import { Pencil, Trash2, X } from 'lucide-react'
 import type { Member } from '@app-types/workgroup'
 import { Button } from '@components/shared/ui/button'
 import { Input } from '@components/shared/ui/input'
+import { memberLabel } from '@lib/memberLabel'
 import { priorityStyle } from '@lib/priorityStyles'
 import type { CalendarEvent } from './CalendarView'
 import type { Task } from './KanbanView'
@@ -163,7 +164,7 @@ export function ItemPanel({
                   <option value="">Unassigned</option>
                   {members.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.username} {m.id === currentUserId ? '(You)' : ''}
+                      {memberLabel(m, currentUserId)}
                     </option>
                   ))}
                 </select>

@@ -1,4 +1,4 @@
-# OurKanban API 1.4.0
+# OurKanban API 1.5.0
 
 > Available: every endpoint below is served at /api/v1.
 
@@ -16,7 +16,7 @@ It is a resource-oriented JSON-over-HTTPS API with predictable URLs, standard HT
 | Format | JSON (`application/json`), UTF-8, camelCase keys |
 | Auth | API key or OAuth access token in `Authorization: Bearer ...` |
 | Machine-readable spec | `GET /api/v1/openapi.json` (OpenAPI 3.1) and the Markdown / OpenAPI export on this page |
-| Status | Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB. |
+| Status | Available. All `/api/v1` endpoints are served. Create an API key in Account settings → API keys (or with `POST /api-keys`). Uploads are limited to 20 MB, or 95 MB for projects to import. |
 
 ## Quickstart
 
@@ -195,6 +195,7 @@ Two ways to receive live changes without polling. The SSE stream emits the same 
 
 - **Server-Sent Events**: `GET /api/v1/stream?projects=prj_7Hq2,prj_9x&events=task.*`. Plain HTTP, works with curl and most agent runtimes. Supports `Last-Event-ID` for resuming.
 - **WebSocket (STOMP)**: connect to `/ws`, send a session token in the `Authorization` connect header (API keys are not accepted; use SSE), and subscribe to `/topic/projects/{projectId}/tasks`, `/columns` or `/drawers` (the ordered list, after any change to it), `/events`, `/theme` (`{ activeThemeId }`), `/blackboards` or `/blackboards/live`.
+- Your own personal space sends `/topic/users/{userId}/personal-space`: `PROJECTS` when the projects you are in change, and `LAYOUT` when you rearrange it in another tab.
 - `/blackboards` carries saved changes: `ELEMENT_SAVED`, `ELEMENT_DELETED` and `BOARDS_CHANGED` (the list of blackboards). `/blackboards/live` carries what people are doing right now and is never stored: pointers, elements being dragged and text being typed. Publish yours to `/app/blackboard`.
 - Blackboard events for SSE and webhooks: `blackboard.created`, `blackboard.updated`, `blackboard.deleted`, `blackboard.restored`, and `element.*` for what is on them.
 
@@ -249,6 +250,58 @@ const stop = theme.on('task-moved', ({ column, from, done, priority }) => { /* .
 Every state change in OurKanban, whether it comes from the web app, the API, the WebSocket channel, an agent or the system, is recorded as an immutable activity entry. Entries record who did it (`actor`), through what (`source`: `WEB`, `API`, `WEBSOCKET`, `MCP`, `SYSTEM`), which key or OAuth app was used, the request id, and a before/after diff of changed fields.
 
 Read it at project, working-group or user level (`GET /projects/{projectId}/activity`, ...). Members need the `ACTIVITY_VIEW` permission; API keys need `activity:read`. Retention is 365 days, exportable through `POST /projects/{projectId}/exports`.
+
+## Export & import
+
+A project can be downloaded as one JSON file and imported into another working group, account or server. In the web app: "Export" in the menu of a project, and "Import" in a working group you lead. With the API:
+
+```bash
+# 1. Export: poll the job until SUCCEEDED, then download result.file.url
+curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/exports \
+  -H "Authorization: Bearer $OKB_KEY" -H "Content-Type: application/json" -d '{"format":"JSON"}'
+
+# 2. Upload it wherever you want the project
+curl -X POST "https://<other-host>/api/v1/files/import?name=project.json" \
+  -H "Authorization: Bearer $OTHER_KEY" -H "Content-Type: application/octet-stream" --data-binary @project.json
+
+# 3. See what it has and who is in it, then import it
+curl -X POST "https://<other-host>/api/v1/workgroups/wg_2/imports?dryRun=true" \
+  -H "Authorization: Bearer $OTHER_KEY" -H "Content-Type: application/json" -d '{"fileId":"fil_31","source":"OURKANBAN"}'
+```
+
+### People
+
+Nobody needs an account where a project is imported. Each person the file mentions becomes a temporary name (`placeholder: true`), so authors, assignees and comments read as they did. Pass `people` to say which of them are users of the group: the dry run suggests those with the same username, but does not assume it. Later, the leader can give a temporary name, with all it has, to a member: `POST /projects/{projectId}/members/{memberId}/assign`.
+
+### The file
+
+Objects look as they do in this API. Ids only mean something inside the file; importing gives everything a new one. New fields can be added without changing `format`, so ignore the ones you do not know.
+
+```json
+{
+  "format": "ourkanban/v2",
+  "exportedAt": "2026-12-24T09:00:00Z",
+  "project": { "name": "Website relaunch", "description": null, "color": "#3b82f6",
+               "structure": { "roles": [], "customFields": [], "settings": {} } },
+  "columns": [ { "id": "col_1", "name": "To do", "isDone": false } ],
+  "drawers": [ { "id": "drw_1", "name": "Sprint 1", "startDate": "2026-12-21", "endDate": "2027-01-04" } ],
+  "labels": [ { "id": "lbl_1", "name": "bug", "color": "#ef4444" } ],
+  "members": [ { "id": "mem_1", "displayName": "Ana", "username": "ana", "placeholder": false, "roles": ["Admin"] } ],
+  "tasks": [ { "id": "tsk_1", "number": 1, "title": "Fix login bug", "columnId": "col_1", "drawerId": "drw_1",
+               "authorId": "mem_1", "assigneeIds": ["mem_1"], "labelIds": ["lbl_1"], "blockedBy": [],
+               "checklistItems": [], "comments": [], "attachments": [ { "fileId": "fil_1" } ], "watcherIds": [] } ],
+  "events": [], "blackboards": [], "announcements": [], "themes": [],
+  "files": [ { "id": "fil_1", "name": "log.txt", "mimeType": "text/plain", "size": 2, "data": "aGk=" } ]
+}
+```
+
+- `files` holds images, PDFs, attachments and the packages of themes in base64.
+- Imported themes are checked like an upload and none is active, whichever was. Activate one with `PUT /projects/{projectId}/theme`.
+- Never in the file: email addresses, API keys, webhooks, the trash, and announcements sent only to some people.
+- Roles are imported, but nobody gets one because of what a file says: members start with the default ones.
+- The activity log is only exported if asked for, and never imported.
+- Values that make no sense are left out and reported in `warnings`; a file that cannot be read fails with `422`.
+- Files exported before this version (`ourkanban/v1`) can still be imported. At most 10,000 tasks, 10,000 events and 500 people.
 
 ## Using the API with LLM agents
 
@@ -389,12 +442,13 @@ A kanban project inside a working group, with columns, tasks, calendar and black
 
 ### Member
 
-A user's membership in a project.
+A user's membership in a project, or a temporary name: someone an imported project mentions who has no account here.
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `id` | string | `mem_` id. |
-| `user` | PublicUser |  |
+| `user` | PublicUser | null | `null` for a temporary name. |
+| `placeholder` | boolean | Whether it is a temporary name. It can be the author or assignee of things, but has no roles or permissions. The leader can give what it has to a member with `assignTemporaryName`. |
 | `displayName` | string | Per-project display name. |
 | `avatarUrl` | string | null | Per-project avatar override. |
 | `roleIds` | string[] |  |
@@ -663,6 +717,7 @@ An uploaded file (avatar, attachment, blackboard image/PDF).
 | `url` | string | Download URL (short-lived signed URL for private files). |
 | `thumbnailUrl` | string | null |  |
 | `createdAt` | datetime | ISO 8601 UTC timestamp. |
+| `expiresAt` | datetime | When it will be deleted, for exports and files uploaded to import. Attaching it to a task keeps it. `null` for the rest. |
 
 ### Notification
 
@@ -753,7 +808,7 @@ A long-running asynchronous operation (export, import, bulk change, duplication)
 | `kind` | string | `EXPORT`, `IMPORT`, `DUPLICATE`, `BULK`. |
 | `status` | string | `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`. |
 | `progress` | number | 0-1. |
-| `result` | object | null | e.g. `{ fileId }` or `{ projectId }`. |
+| `result` | object | null | e.g. `{ fileId, file, omittedFiles }` or `{ projectId, warnings }`. |
 | `error` | Problem | null |  |
 | `createdAt` | datetime | ISO 8601 UTC timestamp. |
 | `finishedAt` | datetime | ISO 8601 UTC timestamp. |
@@ -773,7 +828,7 @@ Returns: `200`
 ```json
 {
   "name": "OurKanban API",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "openapi": "/api/v1/openapi.json",
   "mcp": "/api/v1/mcp",
   "docs": "/docs/api"
@@ -1064,6 +1119,84 @@ operationId: `listMyTasks` · scope: `tasks:read` · paginated
 
 Returns: `200` Task[]
 
+#### `GET /me/personal-space`
+
+**Your personal board: the columns of all your projects and how you arranged them**  
+operationId: `getPersonalSpace` · scope: `projects:read`
+
+Read the tasks themselves with `listTasks` or `listMyTasks`. `layout` is `null` until you arrange the board; columns in neither a lane nor `hiddenColumnIds`, such as new ones, are placed by the web app. Not available to API keys restricted to some projects or groups.
+
+Returns: `200`
+```json
+{
+  "projects": [
+    {
+      "id": "prj_7Hq2",
+      "name": "Website relaunch",
+      "color": "#3b82f6",
+      "workGroupName": "Design",
+      "columns": [
+        {
+          "id": "col_todo",
+          "name": "To do",
+          "position": 0
+        }
+      ]
+    }
+  ],
+  "layout": {
+    "lanes": [
+      {
+        "name": "Now",
+        "columnIds": [
+          "col_todo"
+        ]
+      }
+    ],
+    "hiddenColumnIds": []
+  }
+}
+```
+
+#### `PUT /me/personal-space/layout`
+
+**Arrange your personal board**  
+operationId: `updatePersonalSpaceLayout` · scope: `profile:write`
+
+Replaces the whole layout and returns the personal space. Columns that are repeated or not in your projects are left out.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `lanes` | body | object[] | yes | 1-500 lanes, in order: `{ name, columnIds }`. `name` is at most 60 characters and can be `null`. |
+| `hiddenColumnIds` | body | string[] |  | Columns to leave out. |
+
+Request example:
+```json
+{
+  "lanes": [
+    {
+      "name": "Now",
+      "columnIds": [
+        "col_todo",
+        "col_doing"
+      ]
+    }
+  ],
+  "hiddenColumnIds": [
+    "col_done"
+  ]
+}
+```
+
+Returns: `200`
+
+#### `DELETE /me/personal-space/layout`
+
+**Go back to the default arrangement**  
+operationId: `resetPersonalSpaceLayout` · scope: `profile:write`
+
+Returns: `204`
+
 #### `GET /me/sessions`
 
 **Active browser sessions**  
@@ -1096,7 +1229,7 @@ Returns: `202`
 #### `POST /me/cancel-deletion`
 
 **Cancel a scheduled account deletion**  
-operationId: `cancelAccountDeletion` · scope: `profile:write`
+operationId: `cancelAccountDeletion` · scope: `admin`
 
 Returns: `200`
 
@@ -1465,7 +1598,7 @@ operationId: `duplicateProject` · scope: `projects:write` · async, idempotent
 | `projectId` | path | string | yes | ID |
 | `name` | body | string | yes |  |
 | `workGroupId` | body | string |  | Target group. |
-| `include` | body | string[] |  | `tasks`, `events`, `blackboard` (all blackboards), `members`, `labels`. |
+| `include` | body | string[] |  | `tasks`, `events`, `blackboard` (all blackboards), `labels`, `themes` (none is active in the copy) and `members`. Default: all but `members`. With `members`, authors and assignees stay the same, under a temporary name if they are not in the target group; without it, everything becomes yours and unassigned. |
 
 Returns: `202` Job
 
@@ -1572,25 +1705,42 @@ Returns: `200`
 **Export as JSON, CSV or ICS (async)**  
 operationId: `exportProject` · scope: `projects:read` · async
 
+`JSON` is the whole project, and `importProject` can read it back here or on another server. The file is private to you and deleted after 24 hours. The job result is `{ fileId, file, exported, omittedFiles }`: `omittedFiles` names the images, PDFs and attachments that did not fit (68 MB in total). See "Export & import".
+
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
-| `format` | body | string | yes | `JSON`, `CSV`, `ICS`. |
-| `include` | body | string[] |  | Sections, incl. `activity`. |
+| `format` | body | string | yes | `JSON`, `CSV` (tasks), `ICS` (calendar). |
+| `include` | body | string[] |  | For `JSON`: `tasks`, `events`, `blackboard`, `files`, `announcements`, `themes`, `activity`. Default: all but `activity`, which needs `ACTIVITY_VIEW`. |
 
 Returns: `202` Job
 
 #### `POST /workgroups/{workGroupId}/imports`
 
-**Import from an OurKanban JSON export, CSV or Trello/Jira export file**  
+**Create a project from an OurKanban JSON export, CSV or Trello/Jira export file**  
 operationId: `importProject` · scope: `projects:write` · async, dry-run
+
+Only the group leader. With `dryRun=true` it answers `{ wouldCreate, people }`, where `people` lists everyone the file mentions as `{ id, name, username, suggestedUserId }`. The job result is `{ projectId, created, warnings }`: `warnings` says what was left out, such as links that are not web addresses.
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `workGroupId` | path | string | yes | ID |
-| `fileId` | body | string | yes | Uploaded file. |
+| `fileId` | body | string | yes | A file uploaded with `/files/import` or `/files`. |
 | `source` | body | string | yes | `OURKANBAN`, `CSV`, `TRELLO`, `JIRA`. |
+| `name` | body | string |  | Name of the new project. Default: the one in the file. |
+| `people` | body | object |  | Which user of the group each person in the file is: `{ "mem_3": "usr_12" }`. The rest become temporary names. |
 | `mapping` | body | object |  | Column/field mapping for CSV. |
+
+Request example:
+```json
+{
+  "fileId": "fil_31",
+  "source": "OURKANBAN",
+  "people": {
+    "mem_3": "usr_12"
+  }
+}
+```
 
 Returns: `202` Job
 
@@ -1640,6 +1790,7 @@ operationId: `putCustomFields` · scope: `projects:write`
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
+| `fields` | body | object[] | yes | Definitions: `{ key, name, type, options }`. |
 
 Returns: `200`
 
@@ -1746,6 +1897,36 @@ operationId: `updateMember` · scope: `members:write`
 | `roleIds` | body | string[] |  | Replaces the role set. |
 
 Returns: `200` Member
+
+#### `POST /projects/{projectId}/members/{memberId}/assign`
+
+**Give everything under a temporary name to a member**  
+operationId: `assignTemporaryName` · scope: `members:write` · dry-run
+
+Only the group leader, and only for members with `placeholder: true`. Their tasks, authorship, comments, mentions, reactions, events, attendance, blackboard elements, attachments and custom fields pass to the other member, and the temporary name disappears. It cannot be undone: preview it with `dryRun=true`.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | string | yes | ID |
+| `memberId` | path | string | yes | ID |
+| `toMemberId` | body | string | yes | Another member of the project. |
+
+Returns: `200`
+```json
+{
+  "member": {
+    "id": "mem_5",
+    "displayName": "ana"
+  },
+  "passedOn": {
+    "tasksAssigned": 4,
+    "tasksCreated": 7,
+    "events": 1,
+    "comments": 12,
+    "blackboardElements": 3
+  }
+}
+```
 
 #### `DELETE /projects/{projectId}/members/{memberId}`
 
@@ -2177,7 +2358,7 @@ Returns: `200` Task
 #### `GET /projects/{projectId}/tasks/{taskId}/history`
 
 **Activity entries for this task**  
-operationId: `getTaskHistory` · scope: `activity:read` · paginated
+operationId: `getTaskHistory` · scope: `tasks:read` · paginated
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2489,19 +2670,21 @@ Returns: `204`
 #### `GET /projects/{projectId}/tasks/{taskId}/attachments`
 
 **Files and links attached to a task**  
-operationId: `listTaskAttachments` · scope: `files:read`
+operationId: `listTaskAttachments` · scope: `tasks:read`
+
+Each has `type` (`FILE` or `LINK`), `url`, `name`, `file` and who added it: `addedById`, a user, or `addedByMemberId` when it came in an import under a temporary name.
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `projectId` | path | string | yes | ID |
 | `taskId` | path | string | yes | ID |
 
-Returns: `200` File[]
+Returns: `200`
 
 #### `POST /projects/{projectId}/tasks/{taskId}/attachments`
 
 **Attach an uploaded file or a URL**  
-operationId: `attachToTask` · scope: `files:write`
+operationId: `attachToTask` · scope: `tasks:write`
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2515,7 +2698,7 @@ Returns: `201`
 #### `DELETE /projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}`
 
 **Remove an attachment**  
-operationId: `detachFromTask` · scope: `files:write`
+operationId: `detachFromTask` · scope: `tasks:write`
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2566,7 +2749,7 @@ Returns: `204`
 #### `PUT /projects/{projectId}/tasks/{taskId}/watchers/me`
 
 **Get notified about changes to a task**  
-operationId: `watchTask` · scope: `tasks:write`
+operationId: `watchTask` · scope: `tasks:read`
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2578,7 +2761,7 @@ Returns: `204`
 #### `DELETE /projects/{projectId}/tasks/{taskId}/watchers/me`
 
 **Stop watching**  
-operationId: `unwatchTask` · scope: `tasks:write`
+operationId: `unwatchTask` · scope: `tasks:read`
 
 | Name | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -3254,6 +3437,19 @@ operationId: `uploadFile` · scope: `files:write` · idempotent
 
 Returns: `201` File
 
+#### `POST /files/import`
+
+**Upload a big file to import (up to 95 MB)**  
+operationId: `uploadImportFile` · scope: `files:write`
+
+The request body is the file itself, not a form: `curl --data-binary @project.json -H "Content-Type: application/octet-stream"`. Only you can read it, and it is deleted after 24 hours. Of these and your exports, the newest 5 are kept.
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `name` | query | string |  | File name. Default `project.json`. |
+
+Returns: `201` File
+
 #### `GET /files/{fileId}`
 
 **File metadata and signed download URL**  
@@ -3627,7 +3823,7 @@ Streaming changes, combining calls and tracking long-running work.
 #### `GET /stream`
 
 **Server-Sent Events stream of activity**  
-operationId: `streamEvents` · scope: `read`
+operationId: `streamEvents` · scope: `activity:read`
 
 Response is `text/event-stream`. Each message: `id: act_..`, `event: task.moved`, `data: <ActivityEntry JSON>`. A `heartbeat` comment is sent every 25 s.
 

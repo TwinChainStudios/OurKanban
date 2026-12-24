@@ -8,6 +8,9 @@ import { recordGroupOpened, recordProjectOpened } from '@lib/recentActivity'
 import { useAuth } from '@/context/AuthContext'
 import { ConfirmActionDialog } from '../ConfirmActionDialog'
 import { deleteProject } from '@/api/homeManagement/projectAPI'
+import { exportProject } from '@api/homeManagement/transferAPI'
+import { TemporaryNamesDialog } from '@components/homeManagement/projects/TemporaryNamesDialog'
+import { toast } from 'sonner'
 interface Props {
   project: ProjectSummary
   canManage: boolean
@@ -18,6 +21,7 @@ export const ProjectCard: React.FC<Props> = ({ project, canManage, onChanged }) 
   const navigate = useNavigate()
   const [renameOpen, setRenameOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [namesOpen, setNamesOpen] = useState(false)
   const { user } = useAuth()
   function handleOpen() {
     navigate(`/board/${project.id}`)
@@ -33,35 +37,63 @@ export const ProjectCard: React.FC<Props> = ({ project, canManage, onChanged }) 
     onChanged()
   }
 
+  async function handleExport() {
+    const notice = toast.loading(`Exporting ${project.name}…`)
+    try {
+      const { file, omittedFiles } = await exportProject(project.id)
+      const link = document.createElement('a')
+      link.href = file.url
+      link.download = file.name
+      link.click()
+      if (omittedFiles.length > 0) {
+        toast.warning(`${project.name} exported without ${omittedFiles.length} of its files, which did not fit`, { id: notice, description: omittedFiles.slice(0, 10).join(', ') })
+      } else {
+        toast.success(`${project.name} exported`, { id: notice })
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to export the project', { id: notice })
+    }
+  }
+
   return (
     <>
       <div
         className="group relative flex h-40 flex-col justify-between rounded-xl border border-border bg-card/40 p-5 transition-transform transition-colors duration-200 ease-out hover:-translate-y-1 hover:border-border-hover"
         data-testid={`project-card-${project.id}`}
       >
-        {canManage && (
-          <div className="absolute right-3 top-3 opacity-70 transition-opacity group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/70 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
-                  data-testid={`project-menu-${project.id}`}
-                  aria-label="Project actions"
-                >
-                  <MoreHorizontal className="h-4 w-4" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="border-border bg-background text-foreground-secondary">
-                <DropdownMenuItem onClick={() => setRenameOpen(true)} data-testid={`project-rename-${project.id}`} className="focus:bg-accent focus:text-accent-foreground">
-                  Rename
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setDeleteOpen(true)} data-testid={`project-delete-${project.id}`} className="text-destructive focus:bg-destructive/10 focus:text-destructive">
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )}
+        <div className="absolute right-3 top-3 opacity-70 transition-opacity group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/70 text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:text-foreground"
+                data-testid={`project-menu-${project.id}`}
+                aria-label="Project actions"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="border-border bg-background text-foreground-secondary">
+              <DropdownMenuItem onClick={() => void handleExport()} data-testid={`project-export-${project.id}`} className="focus:bg-accent focus:text-accent-foreground">
+                Export
+              </DropdownMenuItem>
+              {canManage && (
+                <>
+                  {project.hasTemporaryNames && (
+                    <DropdownMenuItem onClick={() => setNamesOpen(true)} data-testid={`project-names-${project.id}`} className="focus:bg-accent focus:text-accent-foreground">
+                      Temporary names
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem onClick={() => setRenameOpen(true)} data-testid={`project-rename-${project.id}`} className="focus:bg-accent focus:text-accent-foreground">
+                    Rename
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setDeleteOpen(true)} data-testid={`project-delete-${project.id}`} className="text-destructive focus:bg-destructive/10 focus:text-destructive">
+                    Delete
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
 
         <button type="button" onClick={() => handleOpen()} className="text-left" data-testid={`project-open-${project.id}`}>
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Project</p>
@@ -75,6 +107,7 @@ export const ProjectCard: React.FC<Props> = ({ project, canManage, onChanged }) 
       </div>
 
       <RenameProjectDialog project={project} open={renameOpen} onOpenChange={setRenameOpen} onDone={onChanged} />
+      {canManage && <TemporaryNamesDialog project={project} open={namesOpen} onOpenChange={setNamesOpen} onChanged={onChanged} />}
       
       <ConfirmActionDialog
         open={deleteOpen}

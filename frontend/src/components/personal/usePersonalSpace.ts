@@ -4,6 +4,7 @@ import { getPersonalSpace, savePersonalLayout } from '@api/personalSpaceAPI'
 import type { BoardColumn } from '@app-types/board'
 import type { Drawer } from '@app-types/drawer'
 import type { PersonalLayout, PersonalProject } from '@app-types/personal'
+import type { ProjectMember } from '@app-types/projectMember'
 import type { CalendarEvent } from '@components/board/CalendarView'
 import type { Task } from '@components/board/KanbanView'
 import stompService from '@components/webSockets/StompService'
@@ -170,10 +171,16 @@ export function usePersonalSpace() {
   )
 }
 
-/** The member's user id. Someone who joined a moment ago gets a number that is nobody's until the next load. */
+/** What tells people apart across projects: their user, or the member itself for a temporary name. */
+export function personIdOf(member: Pick<ProjectMember, 'id' | 'userId'>): number {
+  return member.userId ?? -member.id
+}
+
+/** The member's person id. Someone who joined a moment ago gets a number that is nobody's until the next load. */
 function userIdOf(projects: PersonalProject[], projectId: number | undefined, memberId: number): number {
   const members = projects.find((project) => project.id === projectId)?.members
-  return members?.find((member) => member.id === memberId)?.userId ?? -memberId
+  const member = members?.find((m) => m.id === memberId)
+  return member ? personIdOf(member) : -memberId
 }
 
 function withUserIds<T extends TaskDto | EventDto>(dto: T, projects: PersonalProject[]): T {

@@ -138,48 +138,19 @@ public class ThemeOps {
                 "lastActivatedAt", t.lastActivatedAt);
     }
 
-    // ---------- project export and import ----------
-
-    /** Every theme of a project, oldest first, to put in an export. */
-    public List<Map<String, Object>> exportThemes(Project p) {
-        Long active = access.projectExt(p).activeThemeId;
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (ProjectTheme t : list(p)) {
-            out.add(J.obj("name", t.name, "description", t.description, "uploadedBy", t.uploadedByName, "createdAt", t.createdAt,
-                    "active", t.id.equals(active), "package", Base64.getEncoder().encodeToString(zip(t))));
-        }
-        Collections.reverse(out);
-        return out;
-    }
-
     /**
-     * Adds exported themes to a project. They are checked like any upload, because the export may
-     * have been edited, and none becomes active: a member does that after seeing what they are.
+     * Adds a theme that came with a project from elsewhere. It is checked like any upload, because
+     * the file may have been edited, and it is not active: a member does that after seeing what it is.
      */
-    public void importThemes(Project p, List<Map<String, Object>> exported) {
-        for (Map<String, Object> item : exported) {
-            byte[] zip;
-            try {
-                zip = Base64.getDecoder().decode(String.valueOf(item.get("package")));
-            } catch (IllegalArgumentException e) {
-                throw ApiException.invalid("themes", "package", "contains a theme that can't be read");
-            }
-            ThemePackage content = ThemePackage.read(zip, null);
-            ProjectTheme t = new ProjectTheme();
-            t.name = limited(item.get("name"), 100, content.name != null ? content.name : "Theme");
-            t.description = limited(item.get("description"), 1000, null);
-            t.uploadedByName = limited(item.get("uploadedBy"), 255, null);
-            try {
-                t.createdAt = Instant.parse(String.valueOf(item.get("createdAt")));
-            } catch (java.time.format.DateTimeParseException e) {
-                t.createdAt = Instant.now();
-            }
-            save(p, t, content);
-        }
-    }
-
-    private static String limited(Object value, int max, String fallback) {
-        if (!(value instanceof String s) || s.isBlank()) return fallback;
-        return s.length() > max ? s.substring(0, max) : s;
+    public ProjectTheme restore(Project p, byte[] zip, String name, String description, ProjectMember uploadedBy, Instant createdAt) {
+        ThemePackage content = ThemePackage.read(zip, null);
+        ProjectTheme t = new ProjectTheme();
+        t.name = name != null ? name : content.name != null ? content.name : "Theme";
+        t.description = description;
+        t.uploadedByMemberId = uploadedBy.getId();
+        t.uploadedByName = uploadedBy.getDisplayName();
+        if (createdAt != null) t.createdAt = createdAt;
+        save(p, t, content);
+        return t;
     }
 }
