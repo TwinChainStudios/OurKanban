@@ -15,7 +15,7 @@ export function DrawerSelect({ drawers, value, onChange }: Props) {
       <select
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
-        className="mt-1 w-full rounded-md border border-border bg-card p-2 text-xs text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring"
+        className="mt-1 w-full rounded-md border border-border bg-card p-2 text-xs max-md:h-11 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring"
         data-testid="task-drawer"
       >
         <option value="">No drawer</option>

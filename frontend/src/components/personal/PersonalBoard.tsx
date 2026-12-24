@@ -5,6 +5,10 @@ import { BoardScrollbar } from '@components/board/BoardScrollbar'
 import { AddLane } from '@components/personal/AddLane'
 import { LaneName } from '@components/personal/LaneName'
 import type { Task } from '@components/board/KanbanView'
+import { ColumnDots } from '@components/board/ColumnDots'
+import { DropDock } from '@components/board/DropDock'
+import { useTaskDrop } from '@components/board/useTaskDrop'
+import { usePhone } from '@hooks/usePhone'
 import { TaskCard } from '@components/board/TaskCard'
 import { dropColumn, laneTitle, type Lane } from '@lib/personalLanes'
 import type { ProjectTags } from '@lib/projectTags'
@@ -45,6 +49,8 @@ export function PersonalBoard({
   onAddLane,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null)
+  const phone = usePhone()
+  const drop = useTaskDrop(phone, scrollerRef)
   // Changes by others wait until the drag ends, because it needs lists that stay still.
   const [drag, setDrag] = useState<{ task: Task; lanes: Lane[]; tasks: Task[] } | null>(null)
   const shown = drag ?? { lanes, tasks }
@@ -56,24 +62,32 @@ export function PersonalBoard({
   function handleDragStart({ draggableId }: DragStart) {
     const task = tasks.find((t) => t.id === draggableId)
     if (!task) return
+    if (phone) drop.start()
     setDrag({ task, lanes, tasks })
     onHoldTask(task)
   }
 
-  function handleDragEnd({ destination }: DropResult) {
+  function handleDragEnd({ destination, reason }: DropResult) {
+    const pointed = drop.end().column
     if (!drag) return
-    const target = destination && dropColumn(drag.lanes[Number(destination.droppableId)], drag.task)
+    // On phones the library loses track of the lanes once the board has moved.
+    const lane = phone ? (reason === 'DROP' ? pointed : null) : destination?.droppableId
+    const target = lane != null ? dropColumn(drag.lanes[Number(lane)], drag.task) : undefined
     setDrag(null)
     onMoveTask(drag.task, target?.id ?? drag.task.columnId)
   }
 
   return (
-    <div className="flex w-full min-w-0 flex-1 flex-col">
-      <BoardScrollbar scrollerRef={scrollerRef} />
-      <DragDropContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+    <div className="flex w-full min-w-0 flex-1 flex-col max-md:min-h-0">
+      {!phone && <BoardScrollbar scrollerRef={scrollerRef} />}
+      {/* On phones it would scroll the lane on the way to the dock. */}
+      <DragDropContext onDragStart={handleDragStart} onDragEnd={handleDragEnd} autoScrollerOptions={{ disabled: phone }}>
         <div
           ref={scrollerRef}
-          className="scrollbar-none flex w-full flex-1 snap-x snap-mandatory gap-5 overflow-x-auto pb-4 sm:snap-none"
+          className={`scrollbar-none flex w-full flex-1 gap-5 overflow-x-auto pb-4 max-md:-mx-4 max-md:min-h-0 max-md:w-auto max-md:gap-3 max-md:px-4 max-md:pb-2 md:snap-none ${
+            // Snapping would fight a task held at the edge.
+            drag ? '' : 'snap-x snap-mandatory'
+          }`}
           data-testid="personal-board"
         >
           {shown.lanes.map((lane, index) => {
@@ -92,10 +106,15 @@ export function PersonalBoard({
             return (
               <section
                 key={index}
-                className={`flex max-w-[85vw] shrink-0 snap-center flex-col rounded-xl border bg-card/40 transition-opacity ${
-                  blocked ? 'border-dashed border-border opacity-45' : 'border-border'
+                className={`flex max-w-[85vw] shrink-0 snap-center flex-col rounded-xl border bg-card/40 transition-opacity max-md:max-w-none ${
+                  blocked
+                    ? 'border-dashed border-border opacity-45'
+                    : drop.over.column === String(index)
+                      ? 'border-primary bg-accent/60'
+                      : 'border-border'
                 }`}
-                style={{ width }}
+                style={{ width: phone ? 'calc(100vw - 4rem)' : width }}
+                data-drop-column={blocked ? undefined : index}
                 aria-label={laneTitle(lane, index)}
                 data-testid={`lane-${index}`}
               >
@@ -130,8 +149,8 @@ export function PersonalBoard({
                     <div
                       ref={provided.innerRef}
                       {...provided.droppableProps}
-                      className={`flex-1 space-y-3 p-3 transition-colors ${
-                        snapshot.isDraggingOver ? 'rounded-b-xl bg-accent/60' : ''
+                      className={`flex-1 space-y-3 p-3 transition-colors max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-y-contain ${
+                        snapshot.isDraggingOver && !phone ? 'rounded-b-xl bg-accent/60' : ''
                       }`}
                     >
                       {visible.map((task, taskIndex) => {
@@ -143,6 +162,12 @@ export function PersonalBoard({
                                 ref={taskProvided.innerRef}
                                 {...taskProvided.draggableProps}
                                 {...taskProvided.dragHandleProps}
+                                style={
+                                  taskSnapshot.isDropAnimating && drop.over.column !== null
+                                    ? // Already where it was dropped, so it must not be seen flying back.
+                                      { ...taskProvided.draggableProps.style, opacity: 0, transitionDuration: '0.001s' }
+                                    : taskProvided.draggableProps.style
+                                }
                                 task={task}
                                 project={projects.get(task.projectId!)}
                                 drawer={drawerNames.get(task.drawerId ?? 0)}
@@ -174,6 +199,19 @@ export function PersonalBoard({
           <AddLane count={shown.lanes.length} onAdd={onAddLane} />
         </div>
       </DragDropContext>
+      {phone && <ColumnDots scrollerRef={scrollerRef} names={shown.lanes.map(laneTitle)} />}
+      {phone && drag && (
+        <DropDock
+          task={drag.task}
+          columns={drag.lanes.map((lane, index) => ({
+            id: String(index),
+            name: laneTitle(lane, index),
+            current: lane.columns.some((column) => column.id === drag.task.columnId),
+            disabled: !dropColumn(lane, drag.task),
+          }))}
+          over={drop.over}
+        />
+      )}
     </div>
   )
 }

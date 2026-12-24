@@ -12,18 +12,23 @@ interface Props {
   children: ReactNode
 }
 
-/** An element following the pointer outside the board. Moved without rendering, so it keeps up with the mouse. */
+/** An element following the pointer outside the board. Moved without rendering, so it keeps up with the pointer. */
 export function CarriedElement({ start, grab, width, height, zoom, children }: Props) {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    function follow(e: MouseEvent) {
+    function follow({ clientX, clientY }: { clientX: number; clientY: number }) {
       if (!ref.current) return
-      ref.current.style.left = `${e.clientX}px`
-      ref.current.style.top = `${e.clientY}px`
+      ref.current.style.left = `${clientX}px`
+      ref.current.style.top = `${clientY}px`
     }
+    const followTouch = (e: TouchEvent) => follow(e.touches[0])
     window.addEventListener('mousemove', follow)
-    return () => window.removeEventListener('mousemove', follow)
+    window.addEventListener('touchmove', followTouch)
+    return () => {
+      window.removeEventListener('mousemove', follow)
+      window.removeEventListener('touchmove', followTouch)
+    }
   }, [])
 
   return createPortal(

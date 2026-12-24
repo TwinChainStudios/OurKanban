@@ -11,6 +11,7 @@ import type { Member, ProjectDetails } from '@app-types/workgroup'
 import type { BoardColumn } from '@app-types/board'
 import type { Drawer } from '@app-types/drawer'
 import { DrawerPanel } from '@components/board/drawers/DrawerPanel'
+import { ColumnSelect } from '@components/board/ColumnSelect'
 import { DrawerSelect } from '@components/board/drawers/DrawerSelect'
 import { TopBar } from '@components/shared/TopBar'
 import { Button } from '@components/shared/ui/button'
@@ -36,6 +37,7 @@ import { ProjectThemes } from '@components/themes/ProjectThemes'
 import { AlertTriangle } from 'lucide-react'
 import type { ProjectMember } from '@/types/projectMember'
 import { useAuth } from '@context/AuthContext'
+import { usePhone } from '@hooks/usePhone'
 import stompService from '@/components/webSockets/StompService'
 import { toast } from 'sonner'
 
@@ -100,6 +102,8 @@ export default function BoardPage() {
 
   // Where the open tab can put its own controls, next to the tabs.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
+  const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null)
+  const phone = usePhone()
   const mainBoardRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -351,6 +355,14 @@ export default function BoardPage() {
     })
   }
 
+  function handlePutInColumn(taskId: string, columnId: number) {
+    if (!handleMoveTask(taskId, columnId, 0, 0)) {
+      toast.error('There is no connection with the server. The task was not moved.')
+      return
+    }
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, columnId } : t)))
+  }
+
   function handleDeleteTask(taskId: string) {
     sendTaskMessage({
       action: 'DELETE',
@@ -462,6 +474,7 @@ export default function BoardPage() {
         members={groupMembers}
         currentUserId={currentUserAsMember.id}
         drawers={drawers}
+        phoneSlot={phoneSlot}
       >
         {shown.includes('kanban') && (
           <TaskSizeSlider
@@ -488,6 +501,7 @@ export default function BoardPage() {
             isTaskInScope={(task) => inShownDrawers(task, filters)}
             drawerNames={openDrawer === null ? drawerNames : undefined}
             drawersAbove={view === 'split'}
+            drawers={drawers}
             renderDrawers={(dropTarget) => (
               <DrawerPanel
                 drawers={drawers}
@@ -571,28 +585,29 @@ export default function BoardPage() {
   const panelClass = view === 'split' ? 'max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-50 max-xl:shadow-xl' : ''
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground relative" data-part="page">
-      <TopBar />
+    // On phones the page itself doesn't scroll: each view does, between the top bar and the tabs.
+    <div className="flex min-h-screen flex-col bg-background text-foreground relative max-md:h-dvh max-md:min-h-0" data-part="page">
+      <TopBar title={project.name} slotRef={setPhoneSlot} />
 
-      <div ref={mainBoardRef} className="flex flex-1 flex-col mx-auto w-full max-w-[1800px] px-6 py-6 md:px-10 overflow-clip" data-part="main">
-        <Tabs value={view} onValueChange={openView} className="flex flex-1 flex-col overflow-clip">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between shrink-0 mb-6" data-part="project-header">
-            <div>
+      <div ref={mainBoardRef} className="flex flex-1 flex-col mx-auto w-full max-w-[1800px] px-6 py-6 md:px-10 overflow-clip max-md:min-h-0 max-md:px-0 max-md:pb-[var(--phone-nav)] max-md:pt-3" data-part="main">
+        <Tabs value={view} onValueChange={openView} className="flex flex-1 flex-col overflow-clip max-md:min-h-0">
+          <div className="flex flex-col gap-4 max-md:contents sm:flex-row sm:items-center sm:justify-between shrink-0 mb-6" data-part="project-header">
+            <div className="max-md:hidden">
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Project</p>
               <h1 className="font-heading text-3xl font-light tracking-tighter text-foreground sm:text-4xl" data-part="project-title">
                 {project.name}
               </h1>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 max-md:contents">
               <div ref={setHeaderSlot} className="contents" />
               <BoardTabs views={BOARD_VIEWS} />
-              <ProjectThemes projectId={projectId} view={view} tasks={tasks} events={events} columns={columns} doneColumnIds={doneColumnIds} />
+              <ProjectThemes projectId={projectId} view={view} tasks={tasks} events={events} columns={columns} doneColumnIds={doneColumnIds} slot={phone ? phoneSlot : undefined} />
             </div>
           </div>
 
           <div className="relative flex flex-1 gap-6 overflow-clip min-h-0">
-            <div className="flex-1 flex flex-col min-w-0 overflow-clip">
+            <div className="flex-1 flex flex-col min-w-0 overflow-clip max-md:px-4">
               {BOARD_VIEWS.map(({ id }) => (
                 <TabsContent key={id} value={id} className="m-0 flex-1 flex flex-col min-h-0 data-[state=inactive]:hidden">
                   {id !== 'blackboard' && filterBar([id])}
@@ -630,6 +645,9 @@ export default function BoardPage() {
                 onClose={() => selectItem(null, null)}
                 className={panelClass}
               >
+                {selectedTask && phone && (
+                  <ColumnSelect columns={columns} value={selectedTask.columnId} onChange={(columnId) => handlePutInColumn(selectedTask.id, columnId)} />
+                )}
                 {selectedTask && drawers.length > 0 && (
                   <div className="mt-4">
                     <DrawerSelect

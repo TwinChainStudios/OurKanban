@@ -63,7 +63,7 @@ export function BlackboardElementForm({
 }: Props) {
   return (
     <div
-      className={`fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 p-4 backdrop-blur-sm sm:absolute sm:inset-x-auto sm:w-full sm:max-w-md sm:rounded-2xl sm:border ${SPOT_CLASS[spot]}`}
+      className={`fixed inset-x-0 bottom-0 z-20 max-md:z-50 border-t border-border bg-background/95 p-4 backdrop-blur-sm sm:absolute sm:inset-x-auto sm:w-full sm:max-w-md sm:rounded-2xl sm:border ${SPOT_CLASS[spot]}`}
       data-testid="element-form"
     >
       <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">{titleText}</p>

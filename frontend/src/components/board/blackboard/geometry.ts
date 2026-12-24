@@ -45,15 +45,22 @@ export function boardSpotAt(board: BlackboardInfo, elements: PreviewElement[], r
   return null
 }
 
-/** The first free spot anywhere, preferring big ones. */
+/** The first free spot anywhere for something of this size. */
+export function firstFreeSpot(board: BlackboardInfo, elements: PreviewElement[], width: number, height: number): PlacementRect | null {
+  for (let row = board.minRow; row <= board.maxRow; row++) {
+    for (let col = board.minCol; col <= board.maxCol; col++) {
+      const rect = { row, col, width, height }
+      if (isFree(board, elements, rect)) return rect
+    }
+  }
+  return null
+}
+
+/** The first free spot anywhere for a board, preferring big ones. */
 export function firstBoardSpot(board: BlackboardInfo, elements: PreviewElement[]): PlacementRect | null {
   for (const [width, height] of BOARD_SIZES) {
-    for (let row = board.minRow; row <= board.maxRow; row++) {
-      for (let col = board.minCol; col <= board.maxCol; col++) {
-        const rect = { row, col, width, height }
-        if (isFree(board, elements, rect)) return rect
-      }
-    }
+    const rect = firstFreeSpot(board, elements, width, height)
+    if (rect) return rect
   }
   return null
 }

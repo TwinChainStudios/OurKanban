@@ -162,7 +162,7 @@ export function TimelineView({
 
       <div
         ref={scrollerRef}
-        className="relative max-h-[calc(100vh-15rem)] min-h-[20rem] overflow-auto rounded-xl border border-border bg-background [--names:9rem] [@container(min-width:40rem)]:[--names:17rem]"
+        className="relative max-h-[calc(100vh-15rem)] min-h-[20rem] overflow-auto overscroll-contain max-md:mb-3 max-md:max-h-none max-md:min-h-0 max-md:flex-1 rounded-xl border border-border bg-background [--names:8.5rem] [@container(min-width:40rem)]:[--names:17rem]"
       >
         <div className="relative min-h-full" style={{ width: `calc(var(--names) + ${width}px)` }}>
           {/* Lines behind the bars */}
@@ -335,7 +335,10 @@ function TaskRow({ task, project, member, done, checklist, selected, onSelect, p
           <span title={project.name} className="h-2 w-2 shrink-0 rounded-full" style={{ background: project.color }} />
         )}
         <span className="min-w-0 flex-1 truncate">{task.title}</span>
-        <PersonAvatar member={member} />
+        {/* No room for it next to the name on phones. */}
+        <span className="contents max-md:hidden">
+          <PersonAvatar member={member} />
+        </span>
       </button>
 
       {span && bar ? (

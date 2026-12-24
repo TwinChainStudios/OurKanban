@@ -55,6 +55,8 @@
     --input: 240 6% 80%;
     --ring: 240 10% 4%;
     --radius: 0.5rem;
+    /* Height of the bar with the views at the bottom of phones. */
+    --phone-nav: 3.75rem;
   }
 
   .dark {
@@ -155,4 +157,21 @@ html[data-theme-background] {
 html[data-theme-background] body,
 html[data-theme-background] [data-part='page'] {
   background: transparent;
+}
+
+
+@media (max-width: 767px) {
+  /* Safari on iPhone zooms in on fields with smaller text. */
+  input:not([type='range']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Dragging starts by holding, which would also select text or open the menu of the browser. */
+  [data-holdable] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }

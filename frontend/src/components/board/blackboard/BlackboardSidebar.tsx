@@ -20,6 +20,8 @@ import type { Peer } from './useBlackboardLive'
 interface Props {
   /** Only for opening and reordering boards. Shown as a column at every screen size. */
   readOnly: boolean
+  /** In a sheet on phones: the boards two by two. */
+  inSheet?: boolean
   boards: BlackboardSummary[]
   activeId: number | null
   peers: Peer[]
@@ -33,7 +35,7 @@ interface Props {
   onReorder: (ids: number[]) => void
 }
 
-export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, onCreate, onRename, onMakeMain, onDelete, onNest, onReorder }: Props) {
+export function BlackboardSidebar({ readOnly, inSheet = false, boards, activeId, peers, onOpen, onCreate, onRename, onMakeMain, onDelete, onNest, onReorder }: Props) {
   const [creating, setCreating] = useState(false)
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null)
   const [deleting, setDeleting] = useState<BlackboardInfo | null>(null)
@@ -60,7 +62,7 @@ export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, o
 
   return (
     <aside
-      className={`flex shrink-0 flex-col gap-2 rounded-xl border border-border bg-card/20 p-2 ${readOnly ? 'w-48' : 'md:w-48'}`}
+      className={`flex shrink-0 flex-col gap-2 rounded-xl border border-border ${inSheet ? 'border-0' : 'bg-card/20 p-2'} ${readOnly ? 'w-48' : 'md:w-48'}`}
       data-testid="blackboard-sidebar"
       aria-label="Blackboards"
     >
@@ -87,7 +89,7 @@ export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, o
           if (!reorder.drop() && dropTarget !== null) onNest(shown, dropTarget)
         }}
         // The padding gives the drop line room before the first item.
-        className={`-m-1.5 flex gap-2 overflow-auto p-1.5 ${readOnly ? 'min-h-0 flex-1 flex-col' : 'md:min-h-0 md:flex-1 md:flex-col'}`}
+        className={`-m-1.5 gap-2 overflow-auto p-1.5 ${inSheet ? 'grid grid-cols-2' : 'flex'} ${readOnly ? 'min-h-0 flex-1 flex-col' : 'md:min-h-0 md:flex-1 md:flex-col'}`}
       >
         {boards.map((summary, index) => {
           const { info } = summary
@@ -97,7 +99,7 @@ export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, o
             <li
               key={info.id}
               data-reorder={info.id}
-              draggable={renaming?.id !== info.id}
+              draggable={!inSheet && renaming?.id !== info.id}
               onDragStart={(e) => {
                 e.dataTransfer.setData(BOARD_DRAG_TYPE, String(info.id))
                 reorder.start(info.id)
@@ -107,7 +109,7 @@ export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, o
                 setDropTarget(null)
               }}
               className={`group relative shrink-0 cursor-grab rounded-lg border p-1.5 transition active:cursor-grabbing ${
-                readOnly ? '' : 'w-36 md:w-auto'
+                readOnly || inSheet ? '' : 'w-36 md:w-auto'
               } ${
                 active ? 'border-primary bg-accent' : 'border-border hover:border-border-hover'
               } ${dropTarget === info.id ? 'ring-2 ring-primary' : ''}`}
@@ -167,7 +169,7 @@ export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, o
                       <button
                         type="button"
                         aria-label={`Options for ${info.name}`}
-                        className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground max-md:-my-2 max-md:-mr-1 max-md:p-3"
                       >
                         <MoreVertical className="h-3.5 w-3.5" />
                       </button>
@@ -210,7 +212,7 @@ export function BlackboardSidebar({ readOnly, boards, activeId, peers, onOpen, o
           )
         })}
         {!readOnly && (
-          <li className="flex w-36 shrink-0 md:w-auto">
+          <li className={`flex shrink-0 ${inSheet ? '' : 'w-36 md:w-auto'}`}>
             <button
               type="button"
               onClick={create}

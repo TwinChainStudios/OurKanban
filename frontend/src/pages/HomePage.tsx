@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { TopBar } from '@components/shared/TopBar'
 import { WorkingGroupSection } from '@components/homeManagement/workgroups/WorkingGroupSection'
+import { GroupInvites } from '@components/homeManagement/workgroups/GroupInvites'
 import { AccountSidebar } from '@components/account/accountSettings/AccountSidebar'
 import { CreateProjectDialog } from '@components/homeManagement/projects/CreateProjectDialog'
 import { CreateGroupDialog } from '@components/homeManagement/workgroups/CreateGroupDialog'
@@ -88,7 +89,7 @@ const msg = err instanceof Error ? err.message : 'Failed to load groups'
      
       <TopBar />
 
-      <div className="mx-auto flex max-w-[1600px] gap-8 px-6 py-10 md:px-10">
+      <div className="mx-auto flex max-w-[1600px] gap-8 px-6 py-10 max-md:px-4 max-md:py-6 md:px-10">
         <AccountSidebar groups={groups} refreshFunction={refresh} />
 
         <main className="flex-1 min-w-0">
@@ -105,7 +106,7 @@ const msg = err instanceof Error ? err.message : 'Failed to load groups'
                 {groups.length} working group{groups.length === 1 ? '' : 's'} · {projectCount} projects
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 max-md:w-full max-md:[&>*]:h-11 max-md:[&>*]:flex-1">
               <Link
                 to="/personal"
                 title="Your tasks from every project"
@@ -122,10 +123,12 @@ const msg = err instanceof Error ? err.message : 'Failed to load groups'
             </div>
           </div>
 
+          <GroupInvites onJoined={refresh} />
+
           {loading ? (
             <p className="text-muted-foreground">Loading...</p>
           ) : (
-            <div className="space-y-14">
+            <div className="space-y-14 max-md:space-y-8">
               {groups.length === 0 && (
                 <div className="rounded-xl border border-border bg-card/40 p-12 text-center text-muted-foreground">
                   You're not in any working groups yet.
