@@ -191,9 +191,10 @@ class DrawersTest extends RealtimeTestSupport {
     void outsidersCannotTouchDrawers() throws Exception {
         String sprint = drawer("Sprint 1");
         String mallory = jwt(user("mallory"));
-        assertThat(call(mallory, "GET", web, null).status()).isEqualTo(403);
-        assertThat(call(mallory, "POST", web, Map.of("name", "Mine")).status()).isEqualTo(403);
-        assertThat(call(mallory, "DELETE", web + "/" + raw(sprint), null).status()).isEqualTo(403);
+        // A non-member gets 404 (not 403) so project ids can't be probed. See ProjectService.
+        assertThat(call(mallory, "GET", web, null).status()).isEqualTo(404);
+        assertThat(call(mallory, "POST", web, Map.of("name", "Mine")).status()).isEqualTo(404);
+        assertThat(call(mallory, "DELETE", web + "/" + raw(sprint), null).status()).isEqualTo(404);
         assertThat(call(mallory, "GET", base + "/drawers", null).status()).isEqualTo(404);
 
         String reader = key(ana, "tasks:read");

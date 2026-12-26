@@ -65,7 +65,7 @@ class DashboardColumnServiceTest extends IntegrationTest {
     @Test
     void nonMemberCannotReorderColumns() {
         assertThatThrownBy(() -> columnService.reorderColumns(project, List.of(firstColumnId(project)), "mallory"))
-                .isInstanceOf(ForbiddenOperationException.class);
+                .isInstanceOf(NotFoundException.class);
     }
 
     @Test
@@ -81,7 +81,7 @@ class DashboardColumnServiceTest extends IntegrationTest {
     @Test
     void nonMemberCannotDeleteColumns() {
         assertThatThrownBy(() -> columnService.deleteColumn(project, firstColumnId(project), "mallory"))
-                .isInstanceOf(ForbiddenOperationException.class);
+                .isInstanceOf(NotFoundException.class);
     }
 
     @Test

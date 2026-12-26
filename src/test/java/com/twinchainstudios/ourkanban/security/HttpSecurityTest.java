@@ -49,18 +49,20 @@ class HttpSecurityTest extends IntegrationTest {
     }
 
     @Test
-    void nonMemberGetsForbiddenOnAnotherProject() throws Exception {
+    void nonMemberGetsNotFoundOnAnotherProject() throws Exception {
         User alice = createUser("alice");
         User mallory = createUser("mallory");
         Long project = createProject(alice, "Kanban");
 
+        // A non-member gets 404, the same as for a project that does not exist, so project
+        // ids cannot be probed (matches the public API). See ProjectService.
         mvc.perform(get("/projects/" + project + "/columns").header("Authorization", bearer(alice)))
                 .andExpect(status().isOk());
         mvc.perform(get("/projects/" + project + "/columns").header("Authorization", bearer(mallory)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         mvc.perform(get("/projects/" + project + "/calendar").header("Authorization", bearer(mallory)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         mvc.perform(get("/projects/" + project + "/blackboard").header("Authorization", bearer(mallory)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
     }
 }
