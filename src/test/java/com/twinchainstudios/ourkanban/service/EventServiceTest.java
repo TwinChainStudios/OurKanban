@@ -3,6 +3,7 @@ package com.twinchainstudios.ourkanban.service;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Evets.EventDto;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Evets.EventMessage;
 import com.twinchainstudios.ourkanban.exception.ForbiddenOperationException;
+import com.twinchainstudios.ourkanban.exception.NotFoundException;
 import com.twinchainstudios.ourkanban.model.auth.User;
 import com.twinchainstudios.ourkanban.repository.domain.EventRepository;
 import com.twinchainstudios.ourkanban.service.domain.websockets.EventService;
@@ -81,6 +82,6 @@ class EventServiceTest extends IntegrationTest {
     @Test
     void nonMemberCannotReadCalendar() {
         assertThatThrownBy(() -> eventService.getProjectEvents(project, "mallory"))
-                .isInstanceOf(ForbiddenOperationException.class);
+                .isInstanceOf(NotFoundException.class);
     }
 }

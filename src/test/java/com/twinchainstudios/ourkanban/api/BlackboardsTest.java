@@ -196,10 +196,11 @@ class BlackboardsTest extends ApiTestSupport {
     void outsidersAndOtherProjectsAreKeptOut() throws Exception {
         String b = create("B");
         String stranger = jwt(user("mal"));
+        // A non-member gets 404 (not 403) so project ids can't be probed. See ProjectService.
         for (String path : List.of("/blackboards", "/blackboards/" + num(b))) {
-            assertThat(call(stranger, "GET", site(path), null).status()).isEqualTo(403);
+            assertThat(call(stranger, "GET", site(path), null).status()).isEqualTo(404);
         }
-        assertThat(call(stranger, "POST", site("/blackboards"), Map.of("name", "x")).status()).isEqualTo(403);
+        assertThat(call(stranger, "POST", site("/blackboards"), Map.of("name", "x")).status()).isEqualTo(404);
 
         String other = project(key, "Other");
         String foreign = ok(call(key, "GET", "/v1/projects/" + other + "/blackboard", null)).str("/id");
@@ -244,7 +245,7 @@ class BlackboardsTest extends ApiTestSupport {
         assertThat(viaApi.str("/data/0/id")).isEqualTo("bb_" + d);
         assertThat(order("/blackboards", "/info/id")).containsExactly(d, main, b, c);
         assertThat(call(key, "PUT", api("/blackboards/order"), Map.of("blackboardIds", List.of("bb_" + d))).status()).isEqualTo(422);
-        assertThat(call(jwt(user("nosy")), "POST", site("/blackboards/order"), Map.of("ids", List.of(d))).status()).isEqualTo(403);
+        assertThat(call(jwt(user("nosy")), "POST", site("/blackboards/order"), Map.of("ids", List.of(d))).status()).isEqualTo(404);
     }
 
     @Test

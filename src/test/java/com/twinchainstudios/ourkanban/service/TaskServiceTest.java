@@ -3,6 +3,7 @@ package com.twinchainstudios.ourkanban.service;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Tasks.TaskDto;
 import com.twinchainstudios.ourkanban.dto.domain.websockets.Tasks.TaskMessage;
 import com.twinchainstudios.ourkanban.exception.ForbiddenOperationException;
+import com.twinchainstudios.ourkanban.exception.NotFoundException;
 import com.twinchainstudios.ourkanban.model.auth.User;
 import com.twinchainstudios.ourkanban.repository.domain.TaskRepository;
 import com.twinchainstudios.ourkanban.service.domain.websockets.TaskService;
@@ -61,8 +62,9 @@ class TaskServiceTest extends IntegrationTest {
         TaskMessage m = msg("CREATE", project);
         m.title = "sneaky";
 
+        // A non-member gets 404 (not 403), so project ids can't be probed. See ProjectService.
         assertThatThrownBy(() -> taskService.handleMessage(m, principal(mallory)))
-                .isInstanceOf(ForbiddenOperationException.class);
+                .isInstanceOf(NotFoundException.class);
     }
 
     @Test
@@ -120,7 +122,7 @@ class TaskServiceTest extends IntegrationTest {
         flushAndClear();
 
         assertThatThrownBy(() -> createTask(bob, "after removal"))
-                .isInstanceOf(ForbiddenOperationException.class);
+                .isInstanceOf(NotFoundException.class);
     }
 
     @Test

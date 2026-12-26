@@ -129,7 +129,9 @@ public ProjectCapsuleResponse renameProject(Long projectId, UpdateProjectRequest
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new NotFoundException("Project not found"));
         if (!project.getWorkGroup().hasMember(userId)) {
-            throw new ForbiddenOperationException("You are not a member of this project's group");
+            // Hide existence: a non-member gets the same 404 as a project that does not exist,
+            // matching the public API (Access.projectById) so project ids cannot be probed.
+            throw new NotFoundException("Project not found");
         }
         return project;
     }
