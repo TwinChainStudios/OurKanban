@@ -118,6 +118,43 @@ curl -X POST https://<your-host>/api/v1/projects/prj_7Hq2/tasks \\
     ],
   },
   {
+    id: 'claude-connector',
+    title: 'Connecting Claude',
+    blocks: [
+      {
+        p: 'OurKanban has a connector for Claude: once it is connected, you can ask Claude about your projects, or have it create and move tasks, from any chat. You need an OurKanban account and this address:',
+      },
+      { code: 'https://twinchainstudiostesting.es/api/v1/mcp', lang: 'text' },
+      { h: 'Add the connector' },
+      {
+        steps: [
+          'In Claude on the web, open **Customize**, then **Connectors** (`https://claude.ai/customize/connectors`), and choose **Add custom connector**.',
+          'Paste the address above. If Claude asks how to sign in, choose OAuth or **Sign in now**, depending on what it shows. There is no client ID or secret to fill in.',
+          'Add it and press **Connect**. OurKanban opens: sign in, choose **Read and write** or **Read only**, and press **Connect**.',
+          'In a chat, press **+**, then **Connectors**, and turn it on. Try asking "What projects do I have in OurKanban?".',
+        ],
+      },
+      {
+        p: 'On Claude Team and Enterprise plans, an owner first adds the connector in **Organization settings**, then **Connectors**. After that, each member presses **Connect** and signs in with their own OurKanban account. Free Claude plans allow one custom connector. Names in Claude may change slightly over time.',
+      },
+      { h: 'Claude Code' },
+      { p: 'Run this in a terminal, then type `/mcp` inside Claude Code and choose `ourkanban` to sign in:' },
+      { code: 'claude mcp add --transport http ourkanban https://twinchainstudiostesting.es/api/v1/mcp', lang: 'bash' },
+      { h: 'What Claude can and cannot do' },
+      {
+        list: [
+          'It acts as the user who signed in: it sees what you see, has your permissions in each project, and its changes are recorded in the activity log under your name.',
+          'With **Read only** it cannot change anything. With **Read and write** it can also create, edit, move and delete things such as tasks, events and blackboards.',
+          'It can never delete or move projects, delete or transfer groups, change your account (username, password, picture, preferences), or manage API keys, connected apps or webhooks. This is on purpose.',
+        ],
+      },
+      { h: 'Disconnect it' },
+      {
+        p: 'In OurKanban, open Account settings and press **Disconnect** next to Claude under **Connected apps**. Its access stops at once. To change between read only and read and write, disconnect it and connect it again.',
+      },
+    ],
+  },
+  {
     id: 'conventions',
     title: 'Conventions',
     blocks: [
@@ -442,7 +479,7 @@ curl -X POST "https://<other-host>/api/v1/workgroups/wg_2/imports?dryRun=true" \
       },
       { h: 'MCP server' },
       {
-        p: 'OurKanban also exposes a Model Context Protocol server at `/api/v1/mcp` (Streamable HTTP transport). It publishes the same operations as MCP tools (named after `operationId`) and authenticates with OAuth or an API key. In Claude, add a custom connector with that URL and press Connect: you sign in to OurKanban and choose what Claude may do. Clients without OAuth can send an API key:',
+        p: 'OurKanban also exposes a Model Context Protocol server at `/api/v1/mcp` (Streamable HTTP transport). It publishes the same operations as MCP tools (named after `operationId`) and authenticates with OAuth or an API key. To use it from Claude, follow the "Connecting Claude" guide on this page. Clients without OAuth can send an API key:',
       },
       {
         lang: 'json',

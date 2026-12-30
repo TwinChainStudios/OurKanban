@@ -81,6 +81,16 @@ function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
 function GuideBlockView({ block }: { block: GuideBlock }) {
   if ('p' in block) return <p><Inline text={block.p} /></p>
   if ('h' in block) return <h3 className="pt-2 text-lg font-medium text-foreground">{block.h}</h3>
+  if ('steps' in block)
+    return (
+      <ol className="list-decimal space-y-1.5 pl-5">
+        {block.steps.map((item, i) => (
+          <li key={i}>
+            <Inline text={item} />
+          </li>
+        ))}
+      </ol>
+    )
   if ('list' in block)
     return (
       <ul className="list-disc space-y-1.5 pl-5">

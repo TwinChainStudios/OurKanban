@@ -85,6 +85,41 @@ Third-party apps use OAuth 2.1: authorization code with PKCE (S256), public clie
 - A token requested with the MCP server as `resource` works only there.
 - Users see and disconnect their apps in Account settings, or with `GET` and `DELETE /oauth/grants`.
 
+## Connecting Claude
+
+OurKanban has a connector for Claude: once it is connected, you can ask Claude about your projects, or have it create and move tasks, from any chat. You need an OurKanban account and this address:
+
+```text
+https://twinchainstudiostesting.es/api/v1/mcp
+```
+
+### Add the connector
+
+1. In Claude on the web, open **Customize**, then **Connectors** (`https://claude.ai/customize/connectors`), and choose **Add custom connector**.
+2. Paste the address above. If Claude asks how to sign in, choose OAuth or **Sign in now**, depending on what it shows. There is no client ID or secret to fill in.
+3. Add it and press **Connect**. OurKanban opens: sign in, choose **Read and write** or **Read only**, and press **Connect**.
+4. In a chat, press **+**, then **Connectors**, and turn it on. Try asking "What projects do I have in OurKanban?".
+
+On Claude Team and Enterprise plans, an owner first adds the connector in **Organization settings**, then **Connectors**. After that, each member presses **Connect** and signs in with their own OurKanban account. Free Claude plans allow one custom connector. Names in Claude may change slightly over time.
+
+### Claude Code
+
+Run this in a terminal, then type `/mcp` inside Claude Code and choose `ourkanban` to sign in:
+
+```bash
+claude mcp add --transport http ourkanban https://twinchainstudiostesting.es/api/v1/mcp
+```
+
+### What Claude can and cannot do
+
+- It acts as the user who signed in: it sees what you see, has your permissions in each project, and its changes are recorded in the activity log under your name.
+- With **Read only** it cannot change anything. With **Read and write** it can also create, edit, move and delete things such as tasks, events and blackboards.
+- It can never delete or move projects, delete or transfer groups, change your account (username, password, picture, preferences), or manage API keys, connected apps or webhooks. This is on purpose.
+
+### Disconnect it
+
+In OurKanban, open Account settings and press **Disconnect** next to Claude under **Connected apps**. Its access stops at once. To change between read only and read and write, disconnect it and connect it again.
+
 ## Conventions
 
 - **IDs** are opaque, prefixed strings: `usr_`, `wg_`, `prj_`, `col_`, `tsk_`, `evt_`, `mem_`, `rol_`, `lbl_`, `cmt_`, `bb_`, `el_`, `fil_`, `whk_`, `key_`, `act_`, `job_`, `ntf_`, `thm_`. Never parse them.
@@ -321,7 +356,7 @@ A tool call can only carry text, so to send a .zip, an image, a PDF or a project
 
 ### MCP server
 
-OurKanban also exposes a Model Context Protocol server at `/api/v1/mcp` (Streamable HTTP transport). It publishes the same operations as MCP tools (named after `operationId`) and authenticates with OAuth or an API key. In Claude, add a custom connector with that URL and press Connect: you sign in to OurKanban and choose what Claude may do. Clients without OAuth can send an API key:
+OurKanban also exposes a Model Context Protocol server at `/api/v1/mcp` (Streamable HTTP transport). It publishes the same operations as MCP tools (named after `operationId`) and authenticates with OAuth or an API key. To use it from Claude, follow the "Connecting Claude" guide on this page. Clients without OAuth can send an API key:
 
 ```json
 {

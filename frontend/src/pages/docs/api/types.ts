@@ -58,6 +58,7 @@ export type GuideBlock =
   | { p: string }
   | { h: string }
   | { list: string[] }
+  | { steps: string[] } // numbered
   | { code: string; lang?: string }
   | { table: { head: string[]; rows: string[][] } }
 
