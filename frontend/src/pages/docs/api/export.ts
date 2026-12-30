@@ -10,6 +10,7 @@ const fieldRows = (fields: Field[]) =>
 function blockToMd(b: GuideBlock): string {
   if ('p' in b) return b.p
   if ('h' in b) return `### ${b.h}`
+  if ('steps' in b) return b.steps.map((x, i) => `${i + 1}. ${x}`).join('\n')
   if ('list' in b) return b.list.map((i) => `- ${i}`).join('\n')
   if ('code' in b) return '```' + (b.lang ?? '') + '\n' + b.code + '\n```'
   return [`| ${b.table.head.join(' | ')} |`, `| ${b.table.head.map(() => '---').join(' | ')} |`, ...b.table.rows.map((r) => `| ${r.join(' | ')} |`)].join('\n')

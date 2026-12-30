@@ -31,7 +31,10 @@ export function ConnectedAppsSection() {
       <Label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Connected apps</Label>
       <p className="text-xs text-muted-foreground">
         To use OurKanban from Claude, add a custom connector there with this address:{' '}
-        <code className="break-all font-mono text-foreground-secondary">{window.location.origin}/api/v1/mcp</code>
+        <code className="break-all font-mono text-foreground-secondary">{window.location.origin}/api/v1/mcp</code>.{' '}
+        <a href="/docs/api#claude-connector" target="_blank" rel="noreferrer" className="underline hover:text-foreground">
+          See the steps
+        </a>
       </p>
       {apps === null ? (
         <p className="text-xs text-muted-foreground">Loading apps...</p>
