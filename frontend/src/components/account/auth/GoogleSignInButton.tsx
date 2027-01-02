@@ -46,5 +46,7 @@ export default function GoogleSignInButton({ onCredential }: GoogleSignInButtonP
     }
   }, [onCredential])
 
-  return <div ref={buttonRef} />
+  // Google's button is an iframe with a light color scheme. Inside a dark page the browser paints
+  // such an iframe on solid white, so the scheme has to match for it to stay transparent.
+  return <div ref={buttonRef} style={{ colorScheme: 'light' }} />
 }
